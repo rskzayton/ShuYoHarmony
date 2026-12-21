@@ -37,6 +37,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onDestroy(): void {
+    PreferencesService.flushSyncNow();
     hilog.info(DOMAIN, 'ShuYo', '%{public}s', 'Ability onDestroy');
   }
 
@@ -55,10 +56,13 @@ export default class EntryAbility extends UIAbility {
   }
 
   onForeground(): void {
+    NativeSystemService.setAppForeground(true);
     hilog.info(DOMAIN, 'ShuYo', '%{public}s', 'Ability onForeground');
   }
 
   onBackground(): void {
+    NativeSystemService.setAppForeground(false);
+    PreferencesService.flushSyncNow();
     hilog.info(DOMAIN, 'ShuYo', '%{public}s', 'Ability onBackground');
   }
 }

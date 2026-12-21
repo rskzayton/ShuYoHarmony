@@ -18,8 +18,21 @@ export struct OtpTokenPage {
   private store: ShuYoAppStore = ShuYoAppStore.instance();
   private timerId: number = -1;
   private pendingRefresh: boolean = false;
+  private isPageVisible: boolean = true;
+  private appVisibilityListener: (inForeground: boolean) => void = (inForeground: boolean) => {
+    if (!inForeground) {
+      this.stopCountdown();
+    } else if (this.isPageVisible) {
+      this.startCountdown();
+      if (!this.store.isDemoMode) {
+        this.refreshToken();
+      }
+    }
+  };
 
   aboutToAppear(): void {
+    this.isPageVisible = true;
+    NativeSystemService.addForegroundListener(this.appVisibilityListener);
     if (this.store.isDemoMode) {
       this.token = OtpTokenService.fetchDemoToken();
     }
@@ -28,6 +41,8 @@ export struct OtpTokenPage {
   }
 
   aboutToDisappear(): void {
+    this.isPageVisible = false;
+    NativeSystemService.removeForegroundListener(this.appVisibilityListener);
     this.stopCountdown();
   }
 
@@ -207,10 +222,14 @@ export struct OtpTokenPage {
     }
     .hideTitleBar(true)
     .onHidden(() => {
+      this.isPageVisible = false;
       this.stopCountdown();
     })
     .onShown(() => {
-      this.startCountdown();
+      this.isPageVisible = true;
+      if (NativeSystemService.isAppForeground()) {
+        this.startCountdown();
+      }
       if (this.errorMsg.length > 0 && !this.store.isDemoMode) {
         this.refreshToken();
       }

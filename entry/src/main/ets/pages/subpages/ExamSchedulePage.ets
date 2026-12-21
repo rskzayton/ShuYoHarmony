@@ -837,11 +837,14 @@ export struct ExamSchedulePage {
             .padding({ left: 24, right: 24 })
           } else {
             List({ space: 12 }) {
-              ForEach(this.filteredExams, (item: ShuYoExamItem) => {
-                ListItem() {
-                  this.renderExamCard(item)
-                }
-              }, (item: ShuYoExamItem): string => item.id)
+              Repeat<ShuYoExamItem>(this.filteredExams)
+                .each((ri: RepeatItem<ShuYoExamItem>) => {
+                  ListItem() {
+                    this.renderExamCard(ri.item)
+                  }
+                })
+                .key((item: ShuYoExamItem): string => item.id)
+                .virtualScroll({ totalCount: this.filteredExams.length })
             }
             .layoutWeight(1)
             .width('100%')

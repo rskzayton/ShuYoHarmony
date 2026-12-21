@@ -83,13 +83,16 @@ export class ShuYoCookieJar {
   }
 
   /**
-   * 防抖 250ms 合并刷盘，避免多跳重定向期间频繁同步写入 AssetStore 阻塞主线程。
+   * 防抖 250ms 合并刷盘，异步写入 AssetStore，避免多跳重定向期间阻塞主线程。
    */
   private static schedulePersist(): void {
     ShuYoCookieJar.cancelPersistTimer();
     ShuYoCookieJar.persistTimerId = setTimeout(() => {
       ShuYoCookieJar.persistTimerId = -1;
-      SecureStorageService.setString(ShuYoCookieJar.storageKey, JSON.stringify(ShuYoCookieJar.entries));
+      SecureStorageService.setStringAsync(
+        ShuYoCookieJar.storageKey,
+        JSON.stringify(ShuYoCookieJar.entries)
+      ).catch(() => {});
     }, 250);
   }
 

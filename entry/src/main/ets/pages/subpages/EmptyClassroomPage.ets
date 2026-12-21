@@ -93,7 +93,7 @@ export struct EmptyClassroomPage {
   }
 
   private ensureBuildingSelection(): void {
-    const filtered = this.getCampusBuildings();
+    const filtered = this.campusBuildings;
     let found = false;
     for (let i = 0; i < filtered.length; i++) {
       if (filtered[i].id === this.selectedBuildingId) {
@@ -106,7 +106,8 @@ export struct EmptyClassroomPage {
     }
   }
 
-  private getCampusBuildings(): ShuYoClassroomBuilding[] {
+  @Computed
+  get campusBuildings(): ShuYoClassroomBuilding[] {
     const list: ShuYoClassroomBuilding[] = [];
     for (let i = 0; i < this.buildings.length; i++) {
       if (this.buildings[i].campusName === this.selectedCampus) {
@@ -116,7 +117,8 @@ export struct EmptyClassroomPage {
     return list;
   }
 
-  private getDisplayedRooms(): ShuYoClassroomRoom[] {
+  @Computed
+  get displayedRooms(): ShuYoClassroomRoom[] {
     if (!this.onlyShowFree) {
       return this.rooms;
     }
@@ -218,7 +220,7 @@ export struct EmptyClassroomPage {
         // Building chips
         Scroll() {
           Row({ space: 8 }) {
-            ForEach(this.getCampusBuildings(), (b: ShuYoClassroomBuilding, idx: number) => {
+            ForEach(this.campusBuildings, (b: ShuYoClassroomBuilding, idx: number) => {
               Button(b.name)
                 .height(32)
                 .fontSize(12)
@@ -264,7 +266,7 @@ export struct EmptyClassroomPage {
 
         // Filter summary row
         Row() {
-          Text(`匹配教室 ${this.getDisplayedRooms().length} 间`)
+          Text(`匹配教室 ${this.displayedRooms.length} 间`)
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.store.colors.textSecondary)
@@ -307,7 +309,7 @@ export struct EmptyClassroomPage {
               this.loadOptionsAndRooms();
             }
           })
-        } else if (this.getDisplayedRooms().length === 0) {
+        } else if (this.displayedRooms.length === 0) {
           ShuYoEmptyState({
             emptyTitle: '所选节次暂无空闲教室',
             emptyHint: '尝试切换其他教学楼或减少节次筛选条件',
@@ -318,47 +320,51 @@ export struct EmptyClassroomPage {
           })
         } else {
           List({ space: 8 }) {
-            ForEach(this.getDisplayedRooms(), (room: ShuYoClassroomRoom, idx: number) => {
-              ListItem() {
-                Column({ space: 6 }) {
-                  Row() {
-                    Text(room.name)
-                      .fontSize(16)
-                      .fontWeight(FontWeight.Bold)
-                      .fontColor(this.store.colors.textPrimary)
-                    Text(` · ${room.floorName}`)
-                      .fontSize(12)
-                      .fontColor(this.store.colors.textTertiary)
-                    Blank()
-                    Text(this.isRoomFree(room) ? '空闲' : '有课')
-                      .fontSize(12)
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.isRoomFree(room) ? this.store.colors.success : this.store.colors.warning)
-                      .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                      .borderRadius(8)
-                      .backgroundColor(this.store.colors.surfaceAlt)
+            Repeat<ShuYoClassroomRoom>(this.displayedRooms)
+              .each((ri: RepeatItem<ShuYoClassroomRoom>) => {
+                ListItem() {
+                  Column({ space: 6 }) {
+                    Row() {
+                      Text(ri.item.name)
+                        .fontSize(16)
+                        .fontWeight(FontWeight.Bold)
+                        .fontColor(this.store.colors.textPrimary)
+                      Text(` · ${ri.item.floorName}`)
+                        .fontSize(12)
+                        .fontColor(this.store.colors.textTertiary)
+                      Blank()
+                      Text(this.isRoomFree(ri.item) ? '空闲' : '有课')
+                        .fontSize(12)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.isRoomFree(ri.item) ? this.store.colors.success : this.store.colors.warning)
+                        .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                        .borderRadius(8)
+                        .backgroundColor(this.store.colors.surfaceAlt)
+                    }
+                    .width('100%')
+
+                    if (ri.item.courseSlots.length > 0) {
+                      Text(`当日排课：${ri.item.courseSlots.map((c) => `${c.startSection}-${c.endSection}节 ${c.courseName}`).join('；')}`)
+                        .fontSize(12)
+                        .fontColor(this.store.colors.textTertiary)
+                    } else {
+                      Text('全天无排课安排')
+                        .fontSize(12)
+                        .fontColor(this.store.colors.textMuted)
+                    }
                   }
                   .width('100%')
-
-                  if (room.courseSlots.length > 0) {
-                    Text(`当日排课：${room.courseSlots.map((c) => `${c.startSection}-${c.endSection}节 ${c.courseName}`).join('；')}`)
-                      .fontSize(12)
-                      .fontColor(this.store.colors.textTertiary)
-                  } else {
-                    Text('全天无排课安排')
-                      .fontSize(12)
-                      .fontColor(this.store.colors.textMuted)
-                  }
+                  .padding(14)
+                  .borderRadius(12)
+                  .backgroundColor(this.store.colors.surface)
+                  .border({ width: 1, color: this.store.colors.border })
+                  .alignItems(HorizontalAlign.Start)
                 }
-                .width('100%')
-                .padding(14)
-                .borderRadius(12)
-                .backgroundColor(this.store.colors.surface)
-                .border({ width: 1, color: this.store.colors.border })
-                .alignItems(HorizontalAlign.Start)
-              }
-            }, (room: ShuYoClassroomRoom, idx: number): string => `rm-${room.id}-${idx}`)
+              })
+              .key((room: ShuYoClassroomRoom): string => `rm-${room.id}`)
+              .virtualScroll({ totalCount: this.displayedRooms.length })
           }
+          .cachedCount(6)
           .width('100%')
           .layoutWeight(1)
           .padding({ left: 16, right: 16, bottom: 16 })

@@ -934,15 +934,7 @@ export class ScheduleService {
     return JSON.stringify(sanitized);
   }
 
-  static importScheduleCode(rawText: string, preserveTermPii: boolean = false): ShuYoScheduleData | undefined {
-    const trimmed = rawText.trim();
-    if (trimmed.length === 0 || trimmed.length > ScheduleService.maxImportCodeLength) {
-      return undefined;
-    }
-    const obj = JsonHelpers.parseObject(trimmed);
-    if (obj === undefined) {
-      return undefined;
-    }
+  static parseScheduleObject(obj: Record<string, Object>, preserveTermPii: boolean = false): ShuYoScheduleData | undefined {
     if (obj['kbList'] !== undefined) {
       const parsed = ScheduleService.parseJwxtPayload(obj);
       if (!preserveTermPii) {
@@ -1030,6 +1022,18 @@ export class ScheduleService {
       fetchedAt: new Date().toISOString(),
       maxWeek: maxWeek
     };
+  }
+
+  static importScheduleCode(rawText: string, preserveTermPii: boolean = false): ShuYoScheduleData | undefined {
+    const trimmed = rawText.trim();
+    if (trimmed.length === 0 || trimmed.length > ScheduleService.maxImportCodeLength) {
+      return undefined;
+    }
+    const obj = JsonHelpers.parseObject(trimmed);
+    if (obj === undefined) {
+      return undefined;
+    }
+    return ScheduleService.parseScheduleObject(obj, preserveTermPii);
   }
 
   static createDefaultCollections(schedule: ShuYoScheduleData): ShuYoScheduleCollection[] {

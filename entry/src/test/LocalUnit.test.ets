@@ -6,12 +6,16 @@ import { AnnouncementService } from '../main/ets/services/AnnouncementService';
 import { AuthService } from '../main/ets/services/AuthService';
 import { BetaCampusRechargeService } from '../main/ets/services/BetaCampusRechargeService';
 import { CampusCardService } from '../main/ets/services/CampusCardService';
+import { ChaoxingBookingService } from '../main/ets/services/ChaoxingBookingService';
 import { ExamQueryService } from '../main/ets/services/ExamQueryService';
 import { HttpClientService, ShuYoCookieJar } from '../main/ets/services/HttpClientService';
 import { JsonHelpers } from '../main/ets/services/JsonHelpers';
+import { LibraryBookingService } from '../main/ets/services/LibraryBookingService';
 import { LibraryFloorPlanLayout } from '../main/ets/services/LibraryFloorPlanLayout';
 import { OtpTokenService } from '../main/ets/services/OtpTokenService';
 import { ScheduleService } from '../main/ets/services/ScheduleService';
+import { SecureStorageService } from '../main/ets/services/SecureStorageService';
+import { ShuYoConstants } from '../main/ets/core/ShuYoConstants';
 import { ShuYoAppStore } from '../main/ets/store/ShuYoAppStore';
 
 export default function localUnitTest() {
@@ -384,6 +388,101 @@ export default function localUnitTest() {
         .assertEqual('https://https-otp-shu-edu-cn-443.webvpn.shu.edu.cn/Default.aspx');
       expect(OtpTokenService.extractRefreshTarget('30', 'https://otp.shu.edu.cn/Default.aspx', true)).assertEqual('');
       expect(OtpTokenService.extractRefreshTarget('0;url=https://evil.example/steal', 'https://otp.shu.edu.cn/Callback.aspx', true)).assertEqual('');
+    });
+  });
+
+  describe('PerformanceRegressionSuite_v0_8_0', () => {
+    it('scheduleParseScheduleObjectMatchesImportCodeAndRedactsPii', 0, () => {
+      const sample: ShuYoScheduleData = {
+        term: {
+          yearCode: '2026',
+          termCode: '3',
+          academicYearName: '2026-2027',
+          termName: '秋',
+          studentName: '测试同学',
+          studentId: '24000001',
+          className: '软件241'
+        },
+        sessions: [
+          {
+            id: 'perf-s1',
+            courseName: '性能优化',
+            courseCode: 'CS499',
+            teachingClassId: 'tc1',
+            teacherName: '张老师',
+            campus: '宝山',
+            location: 'DJ102',
+            weekday: 2,
+            startSection: 3,
+            endSection: 4,
+            sections: [3, 4],
+            weeks: [1, 2, 3, 4],
+            weekText: '1-4周',
+            credit: '2',
+            note: '',
+            isManual: false
+          }
+        ],
+        untimedCourses: [],
+        fetchedAt: '2026-12-21T00:00:00.000Z',
+        maxWeek: 16
+      };
+      const parsedObj = JsonHelpers.parseObject(JSON.stringify(sample));
+      expect(parsedObj !== undefined).assertEqual(true);
+      const fromObjPublic = ScheduleService.parseScheduleObject(parsedObj!, false);
+      const fromObjTrusted = ScheduleService.parseScheduleObject(parsedObj!, true);
+      expect(fromObjPublic !== undefined && fromObjPublic.term.studentId === '').assertEqual(true);
+      expect(fromObjTrusted !== undefined && fromObjTrusted.term.studentId === '24000001').assertEqual(true);
+      expect(fromObjTrusted!.sessions.length).assertEqual(1);
+      expect(fromObjTrusted!.sessions[0].courseName).assertEqual('性能优化');
+    });
+
+    it('appStoreDomainRevisionsIsolateUnrelatedMutations', 0, () => {
+      const store = new ShuYoAppStore();
+      const sBefore = store.scheduleRevision;
+      const cBefore = store.cardRevision;
+      const pBefore = store.progressRevision;
+      const rBefore = store.rateRevision;
+      const aBefore = store.announcementsRevision;
+      const lBefore = store.homeLayoutRevision;
+      const bBefore = store.bookingsRevision;
+
+      store.setCustomNickname('性能测试');
+      store.setUseWebVpn(true);
+      expect(store.scheduleRevision).assertEqual(sBefore);
+      expect(store.cardRevision).assertEqual(cBefore);
+      expect(store.progressRevision).assertEqual(pBefore);
+      expect(store.rateRevision).assertEqual(rBefore);
+      expect(store.announcementsRevision).assertEqual(aBefore);
+      expect(store.homeLayoutRevision).assertEqual(lBefore);
+      expect(store.bookingsRevision).assertEqual(bBefore);
+
+      store.updateHomeLayout(ShuYoAppStore.defaultHomeLayout());
+      expect(store.homeLayoutRevision).assertEqual(lBefore + 1);
+      expect(store.scheduleRevision).assertEqual(sBefore);
+      expect(store.cardRevision).assertEqual(cBefore);
+      expect(store.progressRevision).assertEqual(pBefore);
+      expect(store.rateRevision).assertEqual(rBefore);
+    });
+
+    it('dateReuseHelpersReturnValidShanghaiDates', 0, () => {
+      const pattern = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+      expect(pattern.test(ChaoxingBookingService.todayDateStr())).assertEqual(true);
+      expect(pattern.test(LibraryBookingService.todayDateStr())).assertEqual(true);
+      expect(pattern.test(LibraryBookingService.tomorrowDateStr())).assertEqual(true);
+      expect(LibraryBookingService.todayDateStr() !== LibraryBookingService.tomorrowDateStr()).assertEqual(true);
+      expect(typeof ShuYoConstants.isClassroomExternalAccessOpen()).assertEqual('boolean');
+      const offsetStr = ShanghaiClock.dateStrWithOffset(1, Date.UTC(2026, 11, 31, 16, 0, 0));
+      expect(offsetStr).assertEqual('2027-01-02');
+    });
+
+    it('secureStorageAsyncApisHandleRemoveAndEpochCleanly', 0, async () => {
+      await SecureStorageService.setStringAsync('perf_test_key', '');
+      const emptyVal = await SecureStorageService.getStringAsync('perf_test_key', 'fallback');
+      expect(emptyVal).assertEqual('fallback');
+      await SecureStorageService.removeAsync('perf_test_key');
+      const afterRemove = await SecureStorageService.getStringAsync('perf_test_key', 'gone');
+      expect(afterRemove).assertEqual('gone');
     });
   });
 }

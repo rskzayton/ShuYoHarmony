@@ -398,6 +398,8 @@ export class CourseRecordingService {
     return 0;
   }
 
+  private static readonly formatDateScratch: Date = new Date();
+
   private static formatTimeRangeAndWeekday(
     beginMs: number,
     endMs: number
@@ -405,7 +407,7 @@ export class CourseRecordingService {
     if (beginMs <= 0) {
       return ['', '', '1'];
     }
-    const d = new Date();
+    const d = CourseRecordingService.formatDateScratch;
     d.setTime(beginMs);
     const m = CourseRecordingService.pad2(d.getMonth() + 1);
     const day = CourseRecordingService.pad2(d.getDate());

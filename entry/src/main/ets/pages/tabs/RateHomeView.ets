@@ -70,7 +70,7 @@ export struct RateHomeView {
 
   @Computed
   get displayedUnits(): ShuYoRateUnitItem[] {
-    const _rev = this.store.dataRevision;
+    const _rev = this.store.rateRevision;
     if (!this.store.isDemoMode && this.hasSearched && this.searchKeyword.trim().length > 0) {
       return this.searchResults;
     }

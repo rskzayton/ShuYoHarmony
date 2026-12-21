@@ -147,7 +147,8 @@ export struct CampusMapPage {
     return this.mapData.campuses.length > 0 ? this.mapData.campuses[0] : undefined;
   }
 
-  private getFilteredPlaces(): ShuYoCampusMapPlace[] {
+  @Computed
+  get filteredPlaces(): ShuYoCampusMapPlace[] {
     return CampusMapService.searchPlaces(this.mapData.places, this.selectedCampusId, this.searchQuery);
   }
 
@@ -531,38 +532,42 @@ export struct CampusMapPage {
 
           if (this.showPlaceList) {
             List({ space: 8 }) {
-              ForEach(this.getFilteredPlaces(), (place: ShuYoCampusMapPlace, idx: number) => {
-                ListItem() {
-                  Row({ space: 10 }) {
-                    Column({ space: 2 }) {
-                      Text(place.name)
-                        .fontSize(15)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(this.store.colors.textPrimary)
-                      Text(`${place.kind} · ${place.address}`)
-                        .fontSize(12)
-                        .fontColor(this.store.colors.textTertiary)
-                        .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    }
-                    .alignItems(HorizontalAlign.Start)
-                    .layoutWeight(1)
+              Repeat<ShuYoCampusMapPlace>(this.filteredPlaces)
+                .each((ri: RepeatItem<ShuYoCampusMapPlace>) => {
+                  ListItem() {
+                    Row({ space: 10 }) {
+                      Column({ space: 2 }) {
+                        Text(ri.item.name)
+                          .fontSize(15)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.store.colors.textPrimary)
+                        Text(`${ri.item.kind} · ${ri.item.address}`)
+                          .fontSize(12)
+                          .fontColor(this.store.colors.textTertiary)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      }
+                      .alignItems(HorizontalAlign.Start)
+                      .layoutWeight(1)
 
-                    Text('定位')
-                      .fontSize(12)
-                      .fontColor(this.store.colors.accent)
+                      Text('定位')
+                        .fontSize(12)
+                        .fontColor(this.store.colors.accent)
+                    }
+                    .width('100%')
+                    .padding(12)
+                    .borderRadius(12)
+                    .backgroundColor(this.store.colors.surface)
+                    .border({ width: 1, color: this.store.colors.border })
+                    .onClick(() => {
+                      this.selectPlaceById(ri.item.id, true);
+                    })
                   }
-                  .width('100%')
-                  .padding(12)
-                  .borderRadius(12)
-                  .backgroundColor(this.store.colors.surface)
-                  .border({ width: 1, color: this.store.colors.border })
-                  .onClick(() => {
-                    this.selectPlaceById(place.id, true);
-                  })
-                }
-              }, (place: ShuYoCampusMapPlace, idx: number): string => `${place.id}-${idx}`)
+                })
+                .key((place: ShuYoCampusMapPlace): string => place.id)
+                .virtualScroll({ totalCount: this.filteredPlaces.length })
             }
+            .cachedCount(6)
             .width('100%')
             .height('100%')
             .padding({ left: 16, right: 16, top: 8, bottom: 16 })

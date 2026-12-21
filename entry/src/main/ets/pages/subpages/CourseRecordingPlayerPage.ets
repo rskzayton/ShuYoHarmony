@@ -716,49 +716,53 @@ export struct CourseRecordingPlayerPage {
                 .padding(20)
             } else {
               List({ space: 8 }) {
-                ForEach(this.sortedLessons, (item: ShuYoVodLesson, idx: number) => {
-                  ListItem() {
-                    Row({ space: 10 }) {
-                      Column({ space: 4 }) {
-                        Text(item.name)
-                          .fontSize(14)
-                          .fontWeight(item.id === this.activeLessonId ? FontWeight.Bold : FontWeight.Medium)
-                          .fontColor(item.id === this.activeLessonId ? this.store.colors.accent : this.store.colors.textPrimary)
-                          .maxLines(1)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        Text(`第${item.weekNumber}周 ${this.getWeekdayText(item.weekday)} ${item.sectionLabel} · ${item.dateLabel} ${item.timeRangeLabel} · ${item.classroom}`)
-                          .fontSize(11)
-                          .fontColor(this.store.colors.textTertiary)
-                          .maxLines(1)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      }
-                      .alignItems(HorizontalAlign.Start)
-                      .layoutWeight(1)
+                Repeat<ShuYoVodLesson>(this.sortedLessons)
+                  .each((ri: RepeatItem<ShuYoVodLesson>) => {
+                    ListItem() {
+                      Row({ space: 10 }) {
+                        Column({ space: 4 }) {
+                          Text(ri.item.name)
+                            .fontSize(14)
+                            .fontWeight(ri.item.id === this.activeLessonId ? FontWeight.Bold : FontWeight.Medium)
+                            .fontColor(ri.item.id === this.activeLessonId ? this.store.colors.accent : this.store.colors.textPrimary)
+                            .maxLines(1)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          Text(`第${ri.item.weekNumber}周 ${this.getWeekdayText(ri.item.weekday)} ${ri.item.sectionLabel} · ${ri.item.dateLabel} ${ri.item.timeRangeLabel} · ${ri.item.classroom}`)
+                            .fontSize(11)
+                            .fontColor(this.store.colors.textTertiary)
+                            .maxLines(1)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        }
+                        .alignItems(HorizontalAlign.Start)
+                        .layoutWeight(1)
 
-                      Text(item.id === this.activeLessonId ? '当前播放' : item.statusLabel)
-                        .fontSize(11)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(item.id === this.activeLessonId ? this.store.colors.onAccent : this.store.colors.accent)
-                        .backgroundColor(item.id === this.activeLessonId ? this.store.colors.accent : this.store.colors.accentSoft)
-                        .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-                        .borderRadius(8)
-                    }
-                    .width('100%')
-                    .padding(12)
-                    .borderRadius(12)
-                    .backgroundColor(this.store.colors.surface)
-                    .border({
-                      width: 1,
-                      color: item.id === this.activeLessonId ? this.store.colors.accent : this.store.colors.border
-                    })
-                    .onClick(() => {
-                      if (item.id !== this.activeLessonId) {
-                        this.loadLessonPlaybackAndNotes(item.id, item.isLiveAvailable);
+                        Text(ri.item.id === this.activeLessonId ? '当前播放' : ri.item.statusLabel)
+                          .fontSize(11)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(ri.item.id === this.activeLessonId ? this.store.colors.onAccent : this.store.colors.accent)
+                          .backgroundColor(ri.item.id === this.activeLessonId ? this.store.colors.accent : this.store.colors.accentSoft)
+                          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                          .borderRadius(8)
                       }
-                    })
-                  }
-                }, (item: ShuYoVodLesson, idx: number): string => `ep-${item.id}-${idx}`)
+                      .width('100%')
+                      .padding(12)
+                      .borderRadius(12)
+                      .backgroundColor(this.store.colors.surface)
+                      .border({
+                        width: 1,
+                        color: ri.item.id === this.activeLessonId ? this.store.colors.accent : this.store.colors.border
+                      })
+                      .onClick(() => {
+                        if (ri.item.id !== this.activeLessonId) {
+                          this.loadLessonPlaybackAndNotes(ri.item.id, ri.item.isLiveAvailable);
+                        }
+                      })
+                    }
+                  })
+                  .key((item: ShuYoVodLesson): string => `ep-${item.id}`)
+                  .virtualScroll({ totalCount: this.sortedLessons.length })
               }
+              .cachedCount(4)
               .width('100%')
               .layoutWeight(1)
             }
@@ -816,54 +820,59 @@ export struct CourseRecordingPlayerPage {
               .alignItems(HorizontalAlign.Center)
             } else {
               List({ space: 10 }) {
-                ForEach(this.pptSlides, (slide: ShuYoVodPptSlide, idx: number) => {
-                  ListItem() {
-                    Column({ space: 8 }) {
-                      Row() {
-                        Text(`PPT 节点 #${idx + 1}`)
-                          .fontSize(12)
-                          .fontWeight(FontWeight.Bold)
-                          .fontColor(this.store.colors.textSecondary)
-                        Blank()
-                        Button(`跳转 ${slide.timeLabel}`)
-                          .height(24)
-                          .fontSize(11)
-                          .fontColor(this.store.colors.accent)
-                          .backgroundColor(this.store.colors.accentSoft)
-                          .borderRadius(12)
-                          .padding({ left: 10, right: 10 })
-                          .onClick(() => {
-                            this.seekToSeconds(slide.positionSec);
-                          })
+                Repeat<ShuYoVodPptSlide>(this.pptSlides)
+                  .each((ri: RepeatItem<ShuYoVodPptSlide>) => {
+                    ListItem() {
+                      Column({ space: 8 }) {
+                        Row() {
+                          Text(`PPT 节点 #${ri.index + 1}`)
+                            .fontSize(12)
+                            .fontWeight(FontWeight.Bold)
+                            .fontColor(this.store.colors.textSecondary)
+                          Blank()
+                          Button(`跳转 ${ri.item.timeLabel}`)
+                            .height(24)
+                            .fontSize(11)
+                            .fontColor(this.store.colors.accent)
+                            .backgroundColor(this.store.colors.accentSoft)
+                            .borderRadius(12)
+                            .padding({ left: 10, right: 10 })
+                            .onClick(() => {
+                              this.seekToSeconds(ri.item.positionSec);
+                            })
+                        }
+                        .width('100%')
+
+                        if (ri.item.imageUrl.length > 0) {
+                          Image(ri.item.imageUrl)
+                            .width('100%')
+                            .height(140)
+                            .sourceSize({ width: 720, height: 420 })
+                            .objectFit(ImageFit.Contain)
+                            .borderRadius(8)
+                            .backgroundColor(this.store.colors.surfaceAlt)
+                        }
+
+                        Text(ri.item.text)
+                          .fontSize(13)
+                          .fontColor(this.store.colors.textPrimary)
+                          .lineHeight(20)
                       }
                       .width('100%')
-
-                      if (slide.imageUrl.length > 0) {
-                        Image(slide.imageUrl)
-                          .width('100%')
-                          .height(140)
-                          .objectFit(ImageFit.Contain)
-                          .borderRadius(8)
-                          .backgroundColor(this.store.colors.surfaceAlt)
-                      }
-
-                      Text(slide.text)
-                        .fontSize(13)
-                        .fontColor(this.store.colors.textPrimary)
-                        .lineHeight(20)
+                      .padding(12)
+                      .borderRadius(12)
+                      .backgroundColor(this.store.colors.surface)
+                      .border({ width: 1, color: this.store.colors.border })
+                      .alignItems(HorizontalAlign.Start)
+                      .onClick(() => {
+                        this.seekToSeconds(ri.item.positionSec);
+                      })
                     }
-                    .width('100%')
-                    .padding(12)
-                    .borderRadius(12)
-                    .backgroundColor(this.store.colors.surface)
-                    .border({ width: 1, color: this.store.colors.border })
-                    .alignItems(HorizontalAlign.Start)
-                    .onClick(() => {
-                      this.seekToSeconds(slide.positionSec);
-                    })
-                  }
-                }, (slide: ShuYoVodPptSlide, idx: number): string => `${slide.id}-${idx}`)
+                  })
+                  .key((slide: ShuYoVodPptSlide): string => `ppt-${slide.id}-${slide.positionSec}`)
+                  .virtualScroll({ totalCount: this.pptSlides.length })
               }
+              .cachedCount(4)
               .width('100%')
               .layoutWeight(1)
             }

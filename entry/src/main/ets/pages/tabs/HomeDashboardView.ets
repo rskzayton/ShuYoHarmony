@@ -65,7 +65,9 @@ export struct HomeDashboardView {
     return `${ShuYoConstants.weekdayLabels[idx]}${lunar}`;
   }
 
-  private getMonthSpendText(): string {
+  @Computed
+  get recentMonthSpendText(): string {
+    const _rev = this.store.cardRevision;
     const total = CampusCardService.computeRecentSpend(this.store.cardBills, 30);
     return `¥${total.toFixed(2)}`;
   }
@@ -82,7 +84,7 @@ export struct HomeDashboardView {
 
   private getCardSubText(): string {
     if (this.store.cardInfo.isLoaded) {
-      return `近30天累计消费 ${this.getMonthSpendText()}`;
+      return `近30天累计消费 ${this.recentMonthSpendText}`;
     }
     if (this.store.isSyncingCampusCard) {
       return '正在查询校内一卡通余额与账单';
@@ -109,20 +111,20 @@ export struct HomeDashboardView {
 
   @Computed
   get todaySessions(): ShuYoCourseSession[] {
-    const _rev = this.store.dataRevision;
+    const _rev = this.store.scheduleRevision;
     const _wk = this.store.currentWeek;
     return this.store.sessionsForToday();
   }
 
   @Computed
   get previewAnnouncements(): ShuYoAnnouncementItem[] {
-    const _rev = this.store.dataRevision;
+    const _rev = this.store.announcementsRevision;
     return this.store.announcements.slice(0, 3);
   }
 
   @Computed
   get enabledModules(): ShuYoHomeLayoutItem[] {
-    const _rev = this.store.dataRevision;
+    const _rev = this.store.homeLayoutRevision;
     const list: ShuYoHomeLayoutItem[] = [];
     for (let i = 0; i < this.store.homeLayout.length; i++) {
       if (this.store.homeLayout[i].enabled) {
@@ -447,6 +449,7 @@ export struct HomeDashboardView {
             Image(this.store.customAvatarUri)
               .width(38)
               .height(38)
+              .sourceSize({ width: 120, height: 120 })
               .borderRadius(19)
               .objectFit(ImageFit.Cover)
               .onClick(() => {
@@ -456,6 +459,7 @@ export struct HomeDashboardView {
             Image($rawfile('images/icon.png'))
               .width(38)
               .height(38)
+              .sourceSize({ width: 120, height: 120 })
               .borderRadius(10)
               .onClick(() => {
                 this.navStack.pushDestination({ name: 'AvatarCropPage' });

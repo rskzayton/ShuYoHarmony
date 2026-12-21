@@ -87,7 +87,7 @@ export struct ScheduleCollectionPage {
                 this.navStack.pop();
               })
             }
-          }, (col: ShuYoScheduleCollection, idx: number): string => `${col.id}-${idx}-${this.store.activeCollectionId}-${this.store.dataRevision}`)
+          }, (col: ShuYoScheduleCollection): string => col.id)
         }
         .layoutWeight(1)
         .width('100%')

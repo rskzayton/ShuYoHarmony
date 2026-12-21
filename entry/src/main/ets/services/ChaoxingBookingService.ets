@@ -1,6 +1,7 @@
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { http } from '@kit.NetworkKit';
 import { util } from '@kit.ArkTS';
+import { ShanghaiClock } from '../core/ShanghaiClock';
 import { ShuYoConstants } from '../core/ShuYoConstants';
 import {
   ShuYoLibraryArea,
@@ -50,13 +51,7 @@ export class ChaoxingBookingService {
   }
 
   static todayDateStr(): string {
-    const d = new Date();
-    const utcMs = d.getTime() + d.getTimezoneOffset() * 60000;
-    const shanghai = new Date(utcMs + 8 * 3600000);
-    const y = shanghai.getFullYear();
-    const m = shanghai.getMonth() + 1;
-    const day = shanghai.getDate();
-    return `${y}-${m < 10 ? '0' + m : m}-${day < 10 ? '0' + day : day}`;
+    return ShanghaiClock.todayDateStr();
   }
 
   private static encodeForm(fields: Record<string, string>): string {

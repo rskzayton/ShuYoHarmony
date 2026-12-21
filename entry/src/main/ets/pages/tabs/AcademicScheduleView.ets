@@ -9,6 +9,13 @@ import {
 import { ScheduleService, ShuYoCalendarPreset } from '../../services/ScheduleService';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 
+interface ShuYoScheduleDayHeader {
+  dayNum: number;
+  weekdayLabel: string;
+  dateLabel: string;
+  isToday: boolean;
+}
+
 @ComponentV2
 export struct AcademicScheduleView {
   @Param navStack: NavPathStack = new NavPathStack();
@@ -35,13 +42,36 @@ export struct AcademicScheduleView {
     this.selectedDayFilter = jsDay === 0 ? 7 : jsDay;
   }
 
-  private getWeekList(): number[] {
+  @Computed
+  get weekNumbersList(): number[] {
+    const _rev = this.store.scheduleRevision;
     const maxW = this.store.getEffectiveMaxWeek();
     const arr: number[] = [];
     for (let i = 1; i <= maxW; i++) {
       arr.push(i);
     }
     return arr;
+  }
+
+  @Computed
+  get weekDayHeaders(): ShuYoScheduleDayHeader[] {
+    const _rev = this.store.scheduleRevision;
+    const week = this.store.currentWeek;
+    const today = this.todayDateStr;
+    const startStr = this.store.getEffectiveTermStartDate();
+    const headers: ShuYoScheduleDayHeader[] = [];
+    for (let i = 0; i < this.weekdayNumbers.length; i++) {
+      const dayNum = this.weekdayNumbers[i];
+      const offset = (week - 1) * 7 + (dayNum - 1);
+      const dateStr = ScheduleService.addDaysToDateStr(startStr, offset);
+      headers.push({
+        dayNum: dayNum,
+        weekdayLabel: ShuYoConstants.weekdayLabels[dayNum - 1],
+        dateLabel: ScheduleService.formatMonthDay(dateStr),
+        isToday: dateStr === today
+      });
+    }
+    return headers;
   }
 
   private isViewingActualWeek(): boolean {
@@ -114,7 +144,7 @@ export struct AcademicScheduleView {
 
   @Computed
   get weekSessionsByDay(): Map<number, ShuYoCourseSession[]> {
-    const _rev = this.store.dataRevision;
+    const _rev = this.store.scheduleRevision;
     const week = this.store.currentWeek;
     const grouped = new Map<number, ShuYoCourseSession[]>();
     for (let i = 0; i < this.store.scheduleData.sessions.length; i++) {
@@ -140,7 +170,7 @@ export struct AcademicScheduleView {
 
   @Computed
   get untimedForCurrentWeek(): ShuYoUntimedCourse[] {
-    const _rev = this.store.dataRevision;
+    const _rev = this.store.scheduleRevision;
     const week = this.store.currentWeek;
     const out: ShuYoUntimedCourse[] = [];
     for (let i = 0; i < this.store.scheduleData.untimedCourses.length; i++) {
@@ -662,7 +692,7 @@ export struct AcademicScheduleView {
       Row({ space: 8 }) {
         Scroll() {
           Row({ space: 6 }) {
-            ForEach(this.getWeekList(), (w: number, idx: number) => {
+            ForEach(this.weekNumbersList, (w: number, idx: number) => {
               Button(`第${w}周`)
                 .height(28)
                 .fontSize(12)
@@ -913,7 +943,7 @@ export struct AcademicScheduleView {
                 this.showDetailSheet = true;
               })
             }
-          }, (s: ShuYoCourseSession, idx: number): string => `list-${s.id}-${idx}-${this.store.currentWeek}-${this.store.dataRevision}`)
+          }, (s: ShuYoCourseSession): string => `list-${s.id}-${this.store.currentWeek}`)
         }
         .width('100%')
         .layoutWeight(1)
@@ -926,19 +956,19 @@ export struct AcademicScheduleView {
             .fontSize(11)
             .textAlign(TextAlign.Center)
             .fontColor(this.store.colors.textMuted)
-          ForEach(this.weekdayNumbers, (dayNum: number) => {
+          ForEach(this.weekDayHeaders, (hdr: ShuYoScheduleDayHeader) => {
             Column({ space: 1 }) {
-              Text(ShuYoConstants.weekdayLabels[dayNum - 1])
+              Text(hdr.weekdayLabel)
                 .fontSize(12)
-                .fontWeight(this.isTodayCell(dayNum) ? FontWeight.Bold : FontWeight.Medium)
-                .fontColor(this.isTodayCell(dayNum) ? this.store.colors.accent : this.store.colors.textSecondary)
-              Text(this.getHeaderDayDateLabel(dayNum))
+                .fontWeight(hdr.isToday ? FontWeight.Bold : FontWeight.Medium)
+                .fontColor(hdr.isToday ? this.store.colors.accent : this.store.colors.textSecondary)
+              Text(hdr.dateLabel)
                 .fontSize(9)
-                .fontColor(this.isTodayCell(dayNum) ? this.store.colors.accent : this.store.colors.textMuted)
+                .fontColor(hdr.isToday ? this.store.colors.accent : this.store.colors.textMuted)
             }
             .layoutWeight(1)
             .alignItems(HorizontalAlign.Center)
-          }, (dayNum: number): string => `hdr-${dayNum}`)
+          }, (hdr: ShuYoScheduleDayHeader): string => `hdr-${hdr.dayNum}`)
         }
         .width('100%')
         .padding({ left: 6, right: 6, top: 4, bottom: 4 })

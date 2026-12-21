@@ -22,6 +22,8 @@ export interface ShuYoBundleMeta {
 export class NativeSystemService {
   private static abilityContext: common.UIAbilityContext | undefined = undefined;
   private static pendingLaunchTab: string = '';
+  private static appInForeground: boolean = true;
+  private static foregroundListeners: ((inForeground: boolean) => void)[] = [];
 
   private static readonly lunarMonthNames: string[] = [
     '正月', '二月', '三月', '四月', '五月', '六月',
@@ -50,6 +52,37 @@ export class NativeSystemService {
     const val = NativeSystemService.pendingLaunchTab;
     NativeSystemService.pendingLaunchTab = '';
     return val;
+  }
+
+  static isAppForeground(): boolean {
+    return NativeSystemService.appInForeground;
+  }
+
+  static setAppForeground(inForeground: boolean): void {
+    if (NativeSystemService.appInForeground === inForeground) {
+      return;
+    }
+    NativeSystemService.appInForeground = inForeground;
+    for (let i = 0; i < NativeSystemService.foregroundListeners.length; i++) {
+      try {
+        NativeSystemService.foregroundListeners[i](inForeground);
+      } catch (_err) {
+        // Ignore listener callback error
+      }
+    }
+  }
+
+  static addForegroundListener(listener: (inForeground: boolean) => void): void {
+    if (!NativeSystemService.foregroundListeners.includes(listener)) {
+      NativeSystemService.foregroundListeners.push(listener);
+    }
+  }
+
+  static removeForegroundListener(listener: (inForeground: boolean) => void): void {
+    const idx = NativeSystemService.foregroundListeners.indexOf(listener);
+    if (idx >= 0) {
+      NativeSystemService.foregroundListeners.splice(idx, 1);
+    }
   }
 
   static getBundleMeta(): ShuYoBundleMeta {

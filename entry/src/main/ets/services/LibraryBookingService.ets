@@ -1,5 +1,6 @@
 import { http } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { ShanghaiClock } from '../core/ShanghaiClock';
 import { ShuYoConstants } from '../core/ShuYoConstants';
 import {
   ShuYoLibraryArea,
@@ -116,13 +117,7 @@ export class LibraryBookingService {
   }
 
   private static formatDateWithOffset(offsetDays: number): string {
-    const d = new Date();
-    const utcMs = d.getTime() + d.getTimezoneOffset() * 60000;
-    const shanghai = new Date(utcMs + 8 * 3600000 + offsetDays * 86400000);
-    const y = shanghai.getFullYear();
-    const m = shanghai.getMonth() + 1;
-    const day = shanghai.getDate();
-    return `${y}-${m < 10 ? '0' + m : m}-${day < 10 ? '0' + day : day}`;
+    return ShanghaiClock.dateStrWithOffset(offsetDays);
   }
 
   static isValidTimeSlot(startTime: string, endTime: string): boolean {

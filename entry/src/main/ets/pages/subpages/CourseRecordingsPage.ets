@@ -90,7 +90,8 @@ export struct CourseRecordingsPage {
     return this.selectedWeek === w ? this.store.colors.onSelectedFill : this.store.colors.textSecondary;
   }
 
-  private getWeekNumbers(): number[] {
+  @Computed
+  get weekNumbers(): number[] {
     const t = this.getCurrentTerm();
     const maxW = t !== undefined && t.teachingWeekCount > 0 ? t.teachingWeekCount : 16;
     const out: number[] = [];
@@ -100,7 +101,8 @@ export struct CourseRecordingsPage {
     return out;
   }
 
-  private getFilteredCourses(): ShuYoVodCourse[] {
+  @Computed
+  get filteredCourses(): ShuYoVodCourse[] {
     const q = this.catalogFilter.trim().toLowerCase();
     if (q.length === 0) {
       return this.courses;
@@ -118,7 +120,8 @@ export struct CourseRecordingsPage {
     return out;
   }
 
-  private getLessonsForSelectedWeek(): ShuYoVodLesson[] {
+  @Computed
+  get lessonsForSelectedWeek(): ShuYoVodLesson[] {
     const out: ShuYoVodLesson[] = [];
     for (let i = 0; i < this.timetableLessons.length; i++) {
       const item = this.timetableLessons[i];
@@ -135,7 +138,8 @@ export struct CourseRecordingsPage {
     return out;
   }
 
-  private getFilteredSearchResults(): ShuYoVodLesson[] {
+  @Computed
+  get filteredSearchResults(): ShuYoVodLesson[] {
     if (!this.searchPlayableOnly) {
       return this.searchResults;
     }
@@ -758,7 +762,7 @@ export struct CourseRecordingsPage {
               .alignItems(HorizontalAlign.Start)
             }
 
-            if (this.getFilteredCourses().length === 0 && !this.isLoading) {
+            if (this.filteredCourses.length === 0 && !this.isLoading) {
               Column({ space: 8 }) {
                 Text('当前学期暂无匹配的录播课程')
                   .fontSize(14)
@@ -775,81 +779,85 @@ export struct CourseRecordingsPage {
               .alignItems(HorizontalAlign.Center)
             } else {
               List({ space: 10 }) {
-                ForEach(this.getFilteredCourses(), (course: ShuYoVodCourse, idx: number) => {
-                  ListItem() {
-                    Row({ space: 12 }) {
-                      Column()
-                        .width(5)
-                        .height(54)
-                        .borderRadius(3)
-                        .backgroundColor(ShuYoThemes.courseColorFor(course.name))
+                Repeat<ShuYoVodCourse>(this.filteredCourses)
+                  .each((ri: RepeatItem<ShuYoVodCourse>) => {
+                    ListItem() {
+                      Row({ space: 12 }) {
+                        Column()
+                          .width(5)
+                          .height(54)
+                          .borderRadius(3)
+                          .backgroundColor(ShuYoThemes.courseColorFor(ri.item.name))
 
-                      Column({ space: 4 }) {
-                        Row({ space: 6 }) {
-                          Text(course.name)
-                            .fontSize(16)
-                            .fontWeight(FontWeight.Bold)
-                            .fontColor(this.store.colors.textPrimary)
-                            .maxLines(1)
-                            .textOverflow({ overflow: TextOverflow.Ellipsis })
-                            .layoutWeight(1)
-                          if (course.isLive) {
-                            Text('直播中')
-                              .fontSize(10)
+                        Column({ space: 4 }) {
+                          Row({ space: 6 }) {
+                            Text(ri.item.name)
+                              .fontSize(16)
                               .fontWeight(FontWeight.Bold)
-                              .fontColor(this.store.colors.onDanger)
-                              .backgroundColor(this.store.colors.danger)
-                              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                              .borderRadius(6)
+                              .fontColor(this.store.colors.textPrimary)
+                              .maxLines(1)
+                              .textOverflow({ overflow: TextOverflow.Ellipsis })
+                              .layoutWeight(1)
+                            if (ri.item.isLive) {
+                              Text('直播中')
+                                .fontSize(10)
+                                .fontWeight(FontWeight.Bold)
+                                .fontColor(this.store.colors.onDanger)
+                                .backgroundColor(this.store.colors.danger)
+                                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                                .borderRadius(6)
+                            }
                           }
+                          .width('100%')
+
+                          Text(`${ri.item.code} · ${ri.item.teacherLabel.length > 0 ? ri.item.teacherLabel : '教师未标注'}`)
+                            .fontSize(12)
+                            .fontColor(this.store.colors.textSecondary)
+
+                          Text(`${ri.item.teachingClassName} · 共 ${ri.item.lessonCount} 讲录播`)
+                            .fontSize(11)
+                            .fontColor(this.store.colors.textMuted)
                         }
-                        .width('100%')
+                        .alignItems(HorizontalAlign.Start)
+                        .layoutWeight(1)
 
-                        Text(`${course.code} · ${course.teacherLabel.length > 0 ? course.teacherLabel : '教师未标注'}`)
-                          .fontSize(12)
-                          .fontColor(this.store.colors.textSecondary)
-
-                        Text(`${course.teachingClassName} · 共 ${course.lessonCount} 讲录播`)
-                          .fontSize(11)
-                          .fontColor(this.store.colors.textMuted)
+                        Column({ space: 6 }) {
+                          Button('播放')
+                            .height(30)
+                            .fontSize(12)
+                            .fontColor(this.store.colors.onAccent)
+                            .backgroundColor(this.store.colors.accent)
+                            .borderRadius(15)
+                            .padding({ left: 12, right: 12 })
+                            .onClick(() => {
+                              this.openCoursePlayer(ri.item, ri.item.liveLessonId, ri.item.isLive, false);
+                            })
+                          Button('选集')
+                            .height(26)
+                            .fontSize(11)
+                            .fontColor(this.store.colors.textSecondary)
+                            .backgroundColor(this.store.colors.surfaceAlt)
+                            .borderRadius(13)
+                            .padding({ left: 10, right: 10 })
+                            .onClick(() => {
+                              this.openEpisodeSelector(ri.item);
+                            })
+                        }
                       }
-                      .alignItems(HorizontalAlign.Start)
-                      .layoutWeight(1)
-
-                      Column({ space: 6 }) {
-                        Button('播放')
-                          .height(30)
-                          .fontSize(12)
-                          .fontColor(this.store.colors.onAccent)
-                          .backgroundColor(this.store.colors.accent)
-                          .borderRadius(15)
-                          .padding({ left: 12, right: 12 })
-                          .onClick(() => {
-                            this.openCoursePlayer(course, course.liveLessonId, course.isLive, false);
-                          })
-                        Button('选集')
-                          .height(26)
-                          .fontSize(11)
-                          .fontColor(this.store.colors.textSecondary)
-                          .backgroundColor(this.store.colors.surfaceAlt)
-                          .borderRadius(13)
-                          .padding({ left: 10, right: 10 })
-                          .onClick(() => {
-                            this.openEpisodeSelector(course);
-                          })
-                      }
+                      .width('100%')
+                      .padding(14)
+                      .borderRadius(16)
+                      .backgroundColor(this.store.colors.surface)
+                      .border({ width: 1, color: this.store.colors.border })
+                      .onClick(() => {
+                        this.openCoursePlayer(ri.item, ri.item.liveLessonId, ri.item.isLive, false);
+                      })
                     }
-                    .width('100%')
-                    .padding(14)
-                    .borderRadius(16)
-                    .backgroundColor(this.store.colors.surface)
-                    .border({ width: 1, color: this.store.colors.border })
-                    .onClick(() => {
-                      this.openCoursePlayer(course, course.liveLessonId, course.isLive, false);
-                    })
-                  }
-                }, (course: ShuYoVodCourse, idx: number): string => `vod-course-${course.teachingClassId}-${idx}`)
+                  })
+                  .key((course: ShuYoVodCourse): string => `vod-course-${course.teachingClassId}`)
+                  .virtualScroll({ totalCount: this.filteredCourses.length })
               }
+              .cachedCount(6)
               .width('100%')
               .layoutWeight(1)
             }
@@ -861,7 +869,7 @@ export struct CourseRecordingsPage {
           Column({ space: 10 }) {
             Scroll() {
               Row({ space: 6 }) {
-                ForEach(this.getWeekNumbers(), (w: number, idx: number) => {
+                ForEach(this.weekNumbers, (w: number, idx: number) => {
                   Button(`第${w}周`)
                     .height(28)
                     .fontSize(12)
@@ -891,7 +899,7 @@ export struct CourseRecordingsPage {
                   .fontColor(this.store.colors.textSecondary)
               }
               .padding(16)
-            } else if (this.getLessonsForSelectedWeek().length === 0) {
+            } else if (this.lessonsForSelectedWeek.length === 0) {
               Column({ space: 6 }) {
                 Text(`第 ${this.selectedWeek} 周暂无录播课次记录`)
                   .fontSize(14)
@@ -908,56 +916,60 @@ export struct CourseRecordingsPage {
               .alignItems(HorizontalAlign.Center)
             } else {
               List({ space: 10 }) {
-                ForEach(this.getLessonsForSelectedWeek(), (lesson: ShuYoVodLesson, idx: number) => {
-                  ListItem() {
-                    Row({ space: 12 }) {
-                      Column({ space: 2 }) {
-                        Text(this.getWeekdayText(lesson.weekday))
-                          .fontSize(13)
-                          .fontWeight(FontWeight.Bold)
-                          .fontColor(this.store.colors.accent)
-                        Text(lesson.sectionLabel.length > 0 ? lesson.sectionLabel : '课次')
+                Repeat<ShuYoVodLesson>(this.lessonsForSelectedWeek)
+                  .each((ri: RepeatItem<ShuYoVodLesson>) => {
+                    ListItem() {
+                      Row({ space: 12 }) {
+                        Column({ space: 2 }) {
+                          Text(this.getWeekdayText(ri.item.weekday))
+                            .fontSize(13)
+                            .fontWeight(FontWeight.Bold)
+                            .fontColor(this.store.colors.accent)
+                          Text(ri.item.sectionLabel.length > 0 ? ri.item.sectionLabel : '课次')
+                            .fontSize(11)
+                            .fontColor(this.store.colors.textTertiary)
+                        }
+                        .width(48)
+                        .alignItems(HorizontalAlign.Center)
+
+                        Column({ space: 4 }) {
+                          Text(ri.item.courseName.length > 0 ? ri.item.courseName : ri.item.name)
+                            .fontSize(15)
+                            .fontWeight(FontWeight.Bold)
+                            .fontColor(this.store.colors.textPrimary)
+                            .maxLines(1)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          Text(`${ri.item.dateLabel} ${ri.item.timeRangeLabel} · ${ri.item.classroom} · ${ri.item.teacherLabel}`)
+                            .fontSize(12)
+                            .fontColor(this.store.colors.textSecondary)
+                            .maxLines(1)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        }
+                        .alignItems(HorizontalAlign.Start)
+                        .layoutWeight(1)
+
+                        Text(ri.item.statusLabel)
                           .fontSize(11)
-                          .fontColor(this.store.colors.textTertiary)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.getStatusBadgeText(ri.item))
+                          .backgroundColor(this.getStatusBadgeBg(ri.item))
+                          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                          .borderRadius(8)
                       }
-                      .width(48)
-                      .alignItems(HorizontalAlign.Center)
-
-                      Column({ space: 4 }) {
-                        Text(lesson.courseName.length > 0 ? lesson.courseName : lesson.name)
-                          .fontSize(15)
-                          .fontWeight(FontWeight.Bold)
-                          .fontColor(this.store.colors.textPrimary)
-                          .maxLines(1)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        Text(`${lesson.dateLabel} ${lesson.timeRangeLabel} · ${lesson.classroom} · ${lesson.teacherLabel}`)
-                          .fontSize(12)
-                          .fontColor(this.store.colors.textSecondary)
-                          .maxLines(1)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      }
-                      .alignItems(HorizontalAlign.Start)
-                      .layoutWeight(1)
-
-                      Text(lesson.statusLabel)
-                        .fontSize(11)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(this.getStatusBadgeText(lesson))
-                        .backgroundColor(this.getStatusBadgeBg(lesson))
-                        .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-                        .borderRadius(8)
+                      .width('100%')
+                      .padding(14)
+                      .borderRadius(14)
+                      .backgroundColor(this.store.colors.surface)
+                      .border({ width: 1, color: this.store.colors.border })
+                      .onClick(() => {
+                        this.openLessonPlayer(ri.item, false);
+                      })
                     }
-                    .width('100%')
-                    .padding(14)
-                    .borderRadius(14)
-                    .backgroundColor(this.store.colors.surface)
-                    .border({ width: 1, color: this.store.colors.border })
-                    .onClick(() => {
-                      this.openLessonPlayer(lesson, false);
-                    })
-                  }
-                }, (lesson: ShuYoVodLesson, idx: number): string => `tt-${lesson.id}-${idx}`)
+                  })
+                  .key((lesson: ShuYoVodLesson): string => `tt-${lesson.id}`)
+                  .virtualScroll({ totalCount: this.lessonsForSelectedWeek.length })
               }
+              .cachedCount(6)
               .width('100%')
               .layoutWeight(1)
             }
@@ -1041,7 +1053,7 @@ export struct CourseRecordingsPage {
               .backgroundColor(this.store.colors.surface)
               .border({ width: 1, color: this.store.colors.border })
               .alignItems(HorizontalAlign.Center)
-            } else if (this.getFilteredSearchResults().length === 0) {
+            } else if (this.filteredSearchResults.length === 0) {
               Column({ space: 6 }) {
                 Text('未找到匹配的录播课次')
                   .fontSize(14)
@@ -1058,53 +1070,57 @@ export struct CourseRecordingsPage {
               .alignItems(HorizontalAlign.Center)
             } else {
               List({ space: 10 }) {
-                ForEach(this.getFilteredSearchResults(), (item: ShuYoVodLesson, idx: number) => {
-                  ListItem() {
-                    Row({ space: 12 }) {
-                      Column()
-                        .width(5)
-                        .height(48)
-                        .borderRadius(3)
-                        .backgroundColor(ShuYoThemes.courseColorFor(item.name))
+                Repeat<ShuYoVodLesson>(this.filteredSearchResults)
+                  .each((ri: RepeatItem<ShuYoVodLesson>) => {
+                    ListItem() {
+                      Row({ space: 12 }) {
+                        Column()
+                          .width(5)
+                          .height(48)
+                          .borderRadius(3)
+                          .backgroundColor(ShuYoThemes.courseColorFor(ri.item.name))
 
-                      Column({ space: 4 }) {
-                        Text(item.name)
-                          .fontSize(15)
-                          .fontWeight(FontWeight.Bold)
-                          .fontColor(this.store.colors.textPrimary)
-                          .maxLines(1)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        Text(`${item.courseCode} · ${item.teacherLabel} · ${item.classroom}`)
-                          .fontSize(12)
-                          .fontColor(this.store.colors.textSecondary)
-                          .maxLines(1)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        Text(`第${item.weekNumber}周 ${item.sectionLabel} · ${item.dateLabel} ${item.timeRangeLabel}`)
+                        Column({ space: 4 }) {
+                          Text(ri.item.name)
+                            .fontSize(15)
+                            .fontWeight(FontWeight.Bold)
+                            .fontColor(this.store.colors.textPrimary)
+                            .maxLines(1)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          Text(`${ri.item.courseCode} · ${ri.item.teacherLabel} · ${ri.item.classroom}`)
+                            .fontSize(12)
+                            .fontColor(this.store.colors.textSecondary)
+                            .maxLines(1)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          Text(`第${ri.item.weekNumber}周 ${ri.item.sectionLabel} · ${ri.item.dateLabel} ${ri.item.timeRangeLabel}`)
+                            .fontSize(11)
+                            .fontColor(this.store.colors.textMuted)
+                        }
+                        .alignItems(HorizontalAlign.Start)
+                        .layoutWeight(1)
+
+                        Text(ri.item.statusLabel)
                           .fontSize(11)
-                          .fontColor(this.store.colors.textMuted)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.getStatusBadgeText(ri.item))
+                          .backgroundColor(this.getStatusBadgeBg(ri.item))
+                          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                          .borderRadius(8)
                       }
-                      .alignItems(HorizontalAlign.Start)
-                      .layoutWeight(1)
-
-                      Text(item.statusLabel)
-                        .fontSize(11)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(this.getStatusBadgeText(item))
-                        .backgroundColor(this.getStatusBadgeBg(item))
-                        .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-                        .borderRadius(8)
+                      .width('100%')
+                      .padding(14)
+                      .borderRadius(14)
+                      .backgroundColor(this.store.colors.surface)
+                      .border({ width: 1, color: this.store.colors.border })
+                      .onClick(() => {
+                        this.openLessonPlayer(ri.item, true);
+                      })
                     }
-                    .width('100%')
-                    .padding(14)
-                    .borderRadius(14)
-                    .backgroundColor(this.store.colors.surface)
-                    .border({ width: 1, color: this.store.colors.border })
-                    .onClick(() => {
-                      this.openLessonPlayer(item, true);
-                    })
-                  }
-                }, (item: ShuYoVodLesson, idx: number): string => `search-${item.id}-${idx}`)
+                  })
+                  .key((item: ShuYoVodLesson): string => `search-${item.id}`)
+                  .virtualScroll({ totalCount: this.filteredSearchResults.length })
               }
+              .cachedCount(6)
               .width('100%')
               .layoutWeight(1)
             }
