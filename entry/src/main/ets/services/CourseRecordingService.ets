@@ -180,6 +180,9 @@ export class CourseRecordingService {
     let landedPlatform = false;
     for (let i = 0; i < 16; i++) {
       current = CourseRecordingService.normalizeAuthRedirectUrl(current, useWebVpn);
+      if (!HttpClientService.isHttpsShuUrl(current)) {
+        throw new Error('课程录播授权跳转地址不受信任');
+      }
       const host = HttpClientService.extractHost(current).toLowerCase();
       const path = HttpClientService.extractPath(current);
       if ((host === 'newsso.shu.edu.cn' || host === 'oauth.shu.edu.cn') &&

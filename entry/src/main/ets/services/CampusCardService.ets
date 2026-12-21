@@ -1,3 +1,4 @@
+import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { http } from '@kit.NetworkKit';
 import { ShuYoConstants } from '../core/ShuYoConstants';
 import {
@@ -195,15 +196,30 @@ export class CampusCardService {
     return { token: token, studentId: studentId };
   }
 
+  private static generateStateNonce(): string {
+    const blob = cryptoFramework.createRandom().generateRandomSync(16);
+    if (blob.data.length !== 16) {
+      throw new Error('安全随机数生成器不可用');
+    }
+    let hex = '';
+    for (let i = 0; i < blob.data.length; i++) {
+      const part = blob.data[i].toString(16);
+      hex += part.length === 1 ? `0${part}` : part;
+    }
+    return hex;
+  }
+
   private static async authorizeCampusCardViaSso(): Promise<string> {
     if (!ShuYoCookieJar.hasCookie(ShuYoConstants.ssoBaseUrl, 'SHU_OAUTH2')) {
       throw new Error(`${CampusCardService.authRequiredPrefix}统一身份认证会话已过期，请重新登录后同步校园卡`);
     }
+    const expectedState = CampusCardService.generateStateNonce();
     const authUrl =
       `${ShuYoConstants.ssoBaseUrl}/oauth/authorize?response_type=code` +
       `&client_id=${encodeURIComponent(ShuYoConstants.targetCampusCard.clientId)}` +
       `&redirect_uri=${encodeURIComponent(ShuYoConstants.targetCampusCard.redirectUri)}` +
-      `&scope=${encodeURIComponent(ShuYoConstants.targetCampusCard.scope)}`;
+      `&scope=${encodeURIComponent(ShuYoConstants.targetCampusCard.scope)}` +
+      `&state=${encodeURIComponent(expectedState)}`;
     const resp = await HttpClientService.request(http.RequestMethod.GET, authUrl, {
       'Accept': 'application/json, text/plain, */*'
     });
@@ -216,9 +232,11 @@ export class CampusCardService {
     const callbackUrl = HttpClientService.resolveUrl(authUrl, resp.location);
     const host = HttpClientService.extractHost(callbackUrl).toLowerCase();
     const path = HttpClientService.extractPath(callbackUrl);
-    if (!callbackUrl.startsWith('https://') ||
+    const returnedState = AuthService.extractQueryParam(callbackUrl, 'state').trim();
+    if (!HttpClientService.isHttpsUrl(callbackUrl) ||
       host !== ShuYoConstants.eportalHost ||
       (path !== '/login' && path !== '/login/') ||
+      returnedState !== expectedState ||
       AuthService.extractQueryParam(callbackUrl, 'error').length > 0) {
       throw new Error('校园卡授权回调无效，请重试');
     }

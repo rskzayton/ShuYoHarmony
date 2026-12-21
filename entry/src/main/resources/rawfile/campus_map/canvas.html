@@ -604,7 +604,9 @@
             if (!finitePoint(initialView?.center) || !Number.isFinite(initialView.zoom) || initialView.zoom <= 0) {
               throw new Error('Invalid initial map view');
             }
-            document.body.style.background = data.backgroundColor;
+            const safeColor = (value, fallback) =>
+              (typeof value === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(value.trim()) ? value.trim() : fallback);
+            document.body.style.background = safeColor(data.backgroundColor, '#eaeadf');
             cancelFocus();
             if (paintFrame) cancelAnimationFrame(paintFrame);
             paintFrame = 0;
@@ -618,11 +620,30 @@
             const source = documentSvg.documentElement;
             if (source.localName !== 'svg' || source.querySelector('parsererror')) throw new Error('Invalid SVG');
             // Defence in depth for offline assets. The document never loads network resources.
-            source.querySelectorAll('script, foreignObject, image, a').forEach(element => element.remove());
+            source.querySelectorAll('script, foreignObject, iframe, object, embed, image, a, animate, animateMotion, animateTransform, set, feImage')
+              .forEach(element => element.remove());
+            source.querySelectorAll('style').forEach(styleEl => {
+              const css = (styleEl.textContent || '')
+                .replace(/\/\*[\s\S]*?\*\//g, '')
+                .replace(/@import\b[^;]*;?/gi, '')
+                .replace(/expression\s*\([^)]*\)/gi, '')
+                .replace(/javascript\s*:/gi, '')
+                .replace(/vbscript\s*:/gi, '')
+                .replace(/-moz-binding\s*:[^;]*;?/gi, '')
+                .replace(/behavior\s*:[^;]*;?/gi, '')
+                .replace(/url\s*\(\s*['"]?(?!#)[^)]*\)/gi, 'none');
+              styleEl.textContent = css;
+            });
             source.querySelectorAll('*').forEach(element => {
               for (const attribute of [...element.attributes]) {
-                if (/^on/i.test(attribute.name) || /^(?:https?:|javascript:|data:text)/i.test(attribute.value.trim())) {
-                  element.removeAttribute(attribute.name);
+                const name = attribute.name;
+                const val = attribute.value.trim();
+                const isEvent = /^on/i.test(name);
+                const isBadHref = /^(?:xlink:)?href$/i.test(name) && !/^#[A-Za-z0-9_.:-]+$/.test(val);
+                const isBadUri = /^(?:https?:|javascript:|vbscript:|data:|file:|resource:)/i.test(val) ||
+                  /url\s*\(\s*['"]?(?:https?:|javascript:|data:)/i.test(val);
+                if (isEvent || isBadHref || isBadUri) {
+                  element.removeAttribute(name);
                 }
               }
             });
@@ -682,9 +703,12 @@
           setActive(data.active !== false);
           const previousInset = bottomInset;
           bottomInset = Math.max(0, data.bottomInset || 0);
-          if (document.documentElement.style.getPropertyValue('--accent') !== data.accent) {
-            document.documentElement.style.setProperty('--accent', data.accent);
-            document.documentElement.style.setProperty('--selected-fill', data.accent + '70');
+          const safeAccent = (typeof data.accent === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(data.accent.trim()))
+            ? data.accent.trim()
+            : '#3478d4';
+          if (document.documentElement.style.getPropertyValue('--accent') !== safeAccent) {
+            document.documentElement.style.setProperty('--accent', safeAccent);
+            document.documentElement.style.setProperty('--selected-fill', safeAccent.length === 7 ? safeAccent + '70' : '#b1cff7');
           }
           if (selectedId !== data.selectedId) {
             cancelFocus();

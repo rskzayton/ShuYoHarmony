@@ -43,6 +43,15 @@
 - 悬浮液态玻璃底栏采用**唯一一枚滑动指示胶囊**配合原生 `Tabs` 横向切换动效，告别切换时新旧阴影重叠问题。
 - 提供多套主题配色（含 Material Design 3）与深浅色外观切换。
 
+## `v0.7.1` 更新亮点
+
+### 主要更新
+1. **安全审计全面加固**：硬件 Asset Store 存储收紧为 fail-closed（杜绝瞬态异常降级明文 Preferences）、URL/SSRF 主机名校验与 CookieJar 公共后缀/安全域隔离加固、RSA 登录加密改用 OS CSPRNG + `BigInt` 模幂、课表导入导出脱敏与 DoS 边界限制、公告实体防二次解码及敏感字符过滤。
+2. **登录认证与二步验证体验修复**：修复 `认证失败（invaildStep）` 异常，并移除进入二步验证页面时自动发送验证码的行为，改为由用户主动触发。
+3. **校园地图黑屏修复**：修复离线矢量地图 SVG CSS 净化过严导致地图黑屏的问题，保留 `<style>` 并改为就地安全过滤。
+4. **WebVPN 动态口令修复**：补齐动态口令通过 WebVPN 访问时的会话预热、双斜杠路径折叠、`Refresh` 头跳转跟随及 Base64 `state` 参数保真处理。
+5. **Beta 实验性功能开关（默认关闭）**：新增默认关闭的 Beta 实验性开关，内置实验性自定义金额校园卡充值入口（安全性未知，谨慎使用）。
+
 ## `v0.7.0` 更新亮点与已知限制
 
 ### 主要更新
@@ -65,7 +74,7 @@
 |---|---|
 | 应用名称 | `SHU友` |
 | Bundle Name | `com.rsk2ayton.shuyo.harmony` |
-| 当前版本 | `v0.7.0`（`versionCode: 1000009`） |
+| 当前版本 | `v0.7.1`（`versionCode: 1000013`） |
 | 目标 / 兼容 SDK | `HarmonyOS 26.0.0`（Stage 模型 / ArkUI V2） |
 | 支持设备 | `phone` |
 | 开源协议 | `GNU GPL v3.0`（见根目录 [LICENSE](LICENSE)） |
@@ -75,7 +84,7 @@
 前往本仓库的 [Releases 页面](https://github.com/rskzayton/ShuYoHarmony/releases) 下载对应版本的安装包。
 
 > [!NOTE]
-> Release 附件中的 `ShuYoHarmony-v0.7.0-unsigned.hap` 为**未签名（unsigned）** HAP 安装包（本仓库不包含签名密钥）。  
+> Release 附件中的 `ShuYoHarmony-v0.7.1-unsigned.hap` 为**未签名（unsigned）** HAP 安装包（本仓库不包含签名密钥）。  
 > 如需在真机安装运行，请在 DevEco Studio 中配置自动签名（或执行 `devecocli signature generate` 后运行 `devecocli run`），或使用您自己的 HarmonyOS 签名证书与 Profile 对 HAP 进行签名后再安装。
 
 ## 构建与开发

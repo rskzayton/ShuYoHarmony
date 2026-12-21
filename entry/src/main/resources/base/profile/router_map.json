@@ -99,6 +99,11 @@
       "name": "ExamSchedulePage",
       "pageSourceFile": "src/main/ets/pages/subpages/ExamSchedulePage.ets",
       "buildFunction": "ExamSchedulePageBuilder"
+    },
+    {
+      "name": "BetaCampusRechargePage",
+      "pageSourceFile": "src/main/ets/pages/subpages/BetaCampusRechargePage.ets",
+      "buildFunction": "BetaCampusRechargePageBuilder"
     }
   ]
 }

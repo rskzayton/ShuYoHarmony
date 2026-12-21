@@ -218,6 +218,33 @@ export struct CampusCardPage {
             .backgroundColor(this.store.colors.accent)
             .alignItems(HorizontalAlign.Start)
 
+            if (this.store.betaLabEnabled) {
+              Row({ space: 10 }) {
+                Column({ space: 2 }) {
+                  Text('Beta · 自定义金额充值')
+                    .fontSize(14)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.store.colors.textPrimary)
+                  Text('实验性功能且安全性未知，谨慎使用')
+                    .fontSize(11)
+                    .fontColor(this.store.colors.warning)
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+                SymbolGlyph($r('sys.symbol.chevron_right'))
+                  .fontSize(16)
+                  .fontColor([this.store.colors.textMuted])
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+              .borderRadius(14)
+              .backgroundColor(this.store.colors.surface)
+              .border({ width: 1, color: this.store.colors.warning })
+              .onClick(() => {
+                this.navStack.pushDestination({ name: 'BetaCampusRechargePage' });
+              })
+            }
+
             // Sync / Error Banner
             if (this.store.isSyncingCampusCard) {
               Row({ space: 10 }) {

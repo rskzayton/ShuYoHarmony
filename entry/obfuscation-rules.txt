@@ -43,3 +43,7 @@ CourseRecordingsPageBuilder
 CourseRecordingPlayerPageBuilder
 AvatarCropPageBuilder
 ExamSchedulePageBuilder
+BetaCampusRechargePageBuilder
+
+-keep-property-name
+postMessage

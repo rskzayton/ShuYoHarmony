@@ -106,7 +106,18 @@ export struct CampusMapPage {
     }
   }
 
+  private static serializeForWebJs(payload: Object): string {
+    return JSON.stringify(payload)
+      .replace(new RegExp('<', 'g'), '\\u003c')
+      .replace(new RegExp('>', 'g'), '\\u003e')
+      .replace(new RegExp('\\u2028', 'g'), '\\u2028')
+      .replace(new RegExp('\\u2029', 'g'), '\\u2029');
+  }
+
   private handleBridgeMessage(msg: string): void {
+    if (msg.length === 0 || msg.length > 4096) {
+      return;
+    }
     const obj = JsonHelpers.parseObject(msg);
     if (obj === undefined) {
       return;
@@ -117,6 +128,9 @@ export struct CampusMapPage {
       this.syncCampusToWeb(false);
     } else if (msgType === 'place') {
       const pid = JsonHelpers.str(obj, 'id');
+      if (pid.length === 0 || pid.length > 128) {
+        return;
+      }
       this.selectPlaceById(pid, false);
     } else if (msgType === 'background') {
       this.selectedPlace = undefined;
@@ -191,7 +205,8 @@ export struct CampusMapPage {
         active: true
       };
       try {
-        this.webController.runJavaScript(`window.campusMap.load(${JSON.stringify(loadPayload)});`);
+        const encoded = CampusMapPage.serializeForWebJs(loadPayload);
+        this.webController.runJavaScript(`window.campusMap.load(${encoded});`);
       } catch (_err) {
         // Ignore if webview not yet attached
       }
@@ -300,7 +315,8 @@ export struct CampusMapPage {
       active: true
     };
     try {
-      this.webController.runJavaScript(`window.campusMap.update(${JSON.stringify(updatePayload)});`);
+      const encoded = CampusMapPage.serializeForWebJs(updatePayload);
+      this.webController.runJavaScript(`window.campusMap.update(${encoded});`);
     } catch (_err) {
       // Ignore if webview not yet attached
     }
@@ -446,8 +462,12 @@ export struct CampusMapPage {
         Stack({ alignContent: Alignment.BottomEnd }) {
           Web({ src: $rawfile('campus_map/canvas.html'), controller: this.webController })
             .javaScriptAccess(true)
-            .domStorageAccess(true)
-            .fileAccess(true)
+            .domStorageAccess(false)
+            .fileAccess(false)
+            .imageAccess(true)
+            .onlineImageAccess(false)
+            .geolocationAccess(false)
+            .mixedMode(MixedMode.None)
             .javaScriptProxy({
               object: this.mapBridge,
               name: 'ShuyoMap',
@@ -455,8 +475,8 @@ export struct CampusMapPage {
               controller: this.webController
             })
             .onLoadIntercept((event: OnLoadInterceptEvent): boolean => {
-              const reqUrl = event.data.getRequestUrl();
-              if (reqUrl === 'about:blank' || reqUrl.includes('campus_map/canvas.html')) {
+              const reqUrl = event.data.getRequestUrl().trim();
+              if (reqUrl === 'about:blank' || reqUrl === 'resource://rawfile/campus_map/canvas.html') {
                 return false;
               }
               return true;

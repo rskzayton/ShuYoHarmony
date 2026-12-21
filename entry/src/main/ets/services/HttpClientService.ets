@@ -19,6 +19,7 @@ export interface ShuYoStoredCookie {
   domain: string;
   path: string;
   expiresAt?: number;
+  secure?: boolean;
 }
 
 export class ShuYoCookieJar {
@@ -49,13 +50,17 @@ export class ShuYoCookieJar {
       const domain = JsonHelpers.str(obj, 'domain');
       const path = JsonHelpers.str(obj, 'path', '/');
       const exp = JsonHelpers.num(obj, 'expiresAt', 0);
+      const secureFlag = JsonHelpers.bool(obj, 'secure', false);
       if (exp > 0 && exp <= nowMs) {
         continue;
       }
-      if (name.length > 0 && domain.length > 0 && val.length > 0) {
+      if (name.length > 0 && domain.length > 0 && val.length > 0 &&
+        HttpClientService.isValidCookieDomain(domain) &&
+        !ShuYoCookieJar.hasControlOrSeparator(name, true) &&
+        !ShuYoCookieJar.hasControlOrSeparator(val, false)) {
         const entry: ShuYoStoredCookie = exp > 0
-          ? { name: name, value: val, domain: domain, path: path, expiresAt: exp }
-          : { name: name, value: val, domain: domain, path: path };
+          ? { name: name, value: val, domain: domain, path: path, expiresAt: exp, secure: secureFlag }
+          : { name: name, value: val, domain: domain, path: path, secure: secureFlag };
         out.push(entry);
       }
     }
@@ -130,11 +135,30 @@ export class ShuYoCookieJar {
     ShuYoCookieJar.persist();
   }
 
+  private static isSensitiveCookieName(name: string): boolean {
+    const lower = name.toLowerCase();
+    return lower === 'shu_oauth2' ||
+      lower === 'webvpn-token' ||
+      lower === 'gs_sessionid' ||
+      lower === 'jsessionid';
+  }
+
+  private static hasControlOrSeparator(value: string, isName: boolean): boolean {
+    if (new RegExp('[\\r\\n\\x00;]').test(value)) {
+      return true;
+    }
+    if (isName && new RegExp('[=\\s]').test(value)) {
+      return true;
+    }
+    return false;
+  }
+
   static saveFromRcpCookies(url: string, cookies: rcp.ResponseCookie[]): void {
     const host = HttpClientService.extractHost(url).toLowerCase();
     if (host.length === 0 || cookies.length === 0) {
       return;
     }
+    const isHttpsReq = HttpClientService.isHttpsUrl(url);
     ShuYoCookieJar.ensureLoaded();
     const fallbackPath = host === ShuYoConstants.yjsHost
       ? HttpClientService.defaultCookiePath(url)
@@ -143,18 +167,24 @@ export class ShuYoCookieJar {
     for (let i = 0; i < cookies.length; i++) {
       const rc = cookies[i];
       const name = rc.name.trim();
-      if (name.length === 0) {
+      if (name.length === 0 || ShuYoCookieJar.hasControlOrSeparator(name, true)) {
         continue;
       }
       let domain = rc.domain !== undefined ? rc.domain.trim().toLowerCase() : '';
       if (domain.startsWith('.')) {
         domain = domain.substring(1);
       }
+      const colonIdx = domain.indexOf(':');
+      if (colonIdx >= 0) {
+        domain = domain.substring(0, colonIdx);
+      }
       if (domain.length === 0) {
         domain = host;
+      } else if (!HttpClientService.isValidCookieDomain(domain)) {
+        continue;
       } else if (!ShuYoCookieJar.domainMatches(host, domain)) {
         const remapped = ShuYoCookieJar.remapWebVpnCookieDomain(host, domain);
-        if (remapped.length > 0) {
+        if (remapped.length > 0 && HttpClientService.isValidCookieDomain(remapped)) {
           domain = remapped;
         } else {
           continue;
@@ -163,6 +193,14 @@ export class ShuYoCookieJar {
       const rawPath = rc.path !== undefined ? rc.path.trim() : '';
       const path = rawPath.startsWith('/') ? rawPath : fallbackPath;
       const val = rc.value !== undefined ? rc.value : '';
+      if (ShuYoCookieJar.hasControlOrSeparator(val, false)) {
+        continue;
+      }
+      const isSecure = (rc.isSecure === true) ||
+        (isHttpsReq && ShuYoCookieJar.isSensitiveCookieName(name));
+      if (!isHttpsReq && isSecure) {
+        continue;
+      }
       let expiresAt: number | undefined = undefined;
       let expired = val.length === 0 || val === 'deleteMe';
       if (rc.maxAge !== undefined) {
@@ -171,10 +209,19 @@ export class ShuYoCookieJar {
         } else {
           expiresAt = Date.now() + rc.maxAge * 1000;
         }
+      } else if (rc.expires !== undefined && rc.expires.trim().length > 0) {
+        const parsedExp = Date.parse(rc.expires.trim());
+        if (Number.isFinite(parsedExp)) {
+          if (parsedExp <= Date.now()) {
+            expired = true;
+          } else {
+            expiresAt = parsedExp;
+          }
+        }
       }
       const entry: ShuYoStoredCookie = expiresAt !== undefined
-        ? { name: name, value: val, domain: domain, path: path, expiresAt: expiresAt }
-        : { name: name, value: val, domain: domain, path: path };
+        ? { name: name, value: val, domain: domain, path: path, expiresAt: expiresAt, secure: isSecure }
+        : { name: name, value: val, domain: domain, path: path, secure: isSecure };
       ShuYoCookieJar.upsertCookieInMemory(entry, expired);
     }
     ShuYoCookieJar.schedulePersist();
@@ -185,6 +232,7 @@ export class ShuYoCookieJar {
     if (host.length === 0 || setCookies.length === 0) {
       return;
     }
+    const isHttpsReq = HttpClientService.isHttpsUrl(url);
     ShuYoCookieJar.ensureLoaded();
     const fallbackPath = host === ShuYoConstants.yjsHost
       ? HttpClientService.defaultCookiePath(url)
@@ -192,6 +240,9 @@ export class ShuYoCookieJar {
 
     for (let i = 0; i < setCookies.length; i++) {
       const line = setCookies[i];
+      if (new RegExp('[\\r\\n\\x00]').test(line)) {
+        continue;
+      }
       const parts = line.split(';');
       if (parts.length === 0) {
         continue;
@@ -203,27 +254,37 @@ export class ShuYoCookieJar {
       }
       const name = pair.substring(0, eqIdx).trim();
       const val = pair.substring(eqIdx + 1).trim();
+      if (name.length === 0 ||
+        ShuYoCookieJar.hasControlOrSeparator(name, true) ||
+        ShuYoCookieJar.hasControlOrSeparator(val, false)) {
+        continue;
+      }
       let domain = host;
       let path = fallbackPath;
       let expired = val.length === 0 || val === 'deleteMe';
       let expiresAt: number | undefined = undefined;
       let domainValid = true;
+      let isSecure = isHttpsReq && ShuYoCookieJar.isSensitiveCookieName(name);
 
       for (let j = 1; j < parts.length; j++) {
         const attr = parts[j].trim();
         const attrLower = attr.toLowerCase();
-        if (attrLower.startsWith('domain=')) {
+        if (attrLower === 'secure') {
+          isSecure = true;
+        } else if (attrLower.startsWith('domain=')) {
           let d = attr.substring(7).trim().toLowerCase();
           if (d.startsWith('.')) {
             d = d.substring(1);
           }
           if (d.length > 0) {
-            if (ShuYoCookieJar.domainMatches(host, d)) {
+            if (!HttpClientService.isValidCookieDomain(d)) {
+              domainValid = false;
+            } else if (ShuYoCookieJar.domainMatches(host, d)) {
               domain = d;
               domainValid = true;
             } else {
               const remapped = ShuYoCookieJar.remapWebVpnCookieDomain(host, d);
-              if (remapped.length > 0) {
+              if (remapped.length > 0 && HttpClientService.isValidCookieDomain(remapped)) {
                 domain = remapped;
                 domainValid = true;
               } else {
@@ -257,12 +318,12 @@ export class ShuYoCookieJar {
         }
       }
 
-      if (!domainValid || name.length === 0) {
+      if (!domainValid || (!isHttpsReq && isSecure)) {
         continue;
       }
       const entry: ShuYoStoredCookie = expiresAt !== undefined
-        ? { name: name, value: val, domain: domain, path: path, expiresAt: expiresAt }
-        : { name: name, value: val, domain: domain, path: path };
+        ? { name: name, value: val, domain: domain, path: path, expiresAt: expiresAt, secure: isSecure }
+        : { name: name, value: val, domain: domain, path: path, secure: isSecure };
       ShuYoCookieJar.upsertCookieInMemory(entry, expired);
     }
     ShuYoCookieJar.schedulePersist();
@@ -272,11 +333,18 @@ export class ShuYoCookieJar {
     ShuYoCookieJar.ensureLoaded();
     const nowMs = Date.now();
     const host = HttpClientService.extractHost(url).toLowerCase();
+    if (host.length === 0) {
+      return [];
+    }
+    const isHttpsReq = HttpClientService.isHttpsUrl(url);
     const path = HttpClientService.extractPath(url);
     const matched: ShuYoStoredCookie[] = [];
     for (let i = 0; i < ShuYoCookieJar.entries.length; i++) {
       const c = ShuYoCookieJar.entries[i];
       if (c.expiresAt !== undefined && c.expiresAt <= nowMs) {
+        continue;
+      }
+      if ((c.secure === true || ShuYoCookieJar.isSensitiveCookieName(c.name)) && !isHttpsReq) {
         continue;
       }
       if (ShuYoCookieJar.domainMatches(host, c.domain) && ShuYoCookieJar.pathMatches(path, c.path)) {
@@ -304,6 +372,37 @@ export class ShuYoCookieJar {
       }
     }
     return '';
+  }
+
+  /**
+   * 仅匹配严格等于 exactHost 的 host-only Cookie（忽略 .shu.edu.cn 等父域通配 Cookie）。
+   */
+  static getExactHostCookieValue(exactHost: string, requestPath: string, cookieName: string): string {
+    ShuYoCookieJar.ensureLoaded();
+    const targetHost = exactHost.trim().toLowerCase();
+    const targetName = cookieName.trim().toLowerCase();
+    if (targetHost.length === 0 || targetName.length === 0) {
+      return '';
+    }
+    const nowMs = Date.now();
+    const reqPath = requestPath.length > 0 ? requestPath : '/';
+    let bestPathLen = -1;
+    let bestValue = '';
+    for (let i = 0; i < ShuYoCookieJar.entries.length; i++) {
+      const c = ShuYoCookieJar.entries[i];
+      if (c.expiresAt !== undefined && c.expiresAt <= nowMs) {
+        continue;
+      }
+      if (c.domain.toLowerCase() === targetHost &&
+        c.name.toLowerCase() === targetName &&
+        c.value.length > 0 &&
+        ShuYoCookieJar.pathMatches(reqPath, c.path) &&
+        c.path.length > bestPathLen) {
+        bestPathLen = c.path.length;
+        bestValue = c.value;
+      }
+    }
+    return bestValue;
   }
 
   static headerFor(url: string): string {
@@ -375,32 +474,69 @@ export class HttpClientService {
     HttpClientService.webVpnBootstrapper = fn;
   }
 
-  static extractPort(url: string): number {
-    const schemeIdx = url.indexOf('://');
+  private static runWebVpnBootstrapper(): Promise<boolean> {
+    const fn = HttpClientService.webVpnBootstrapper;
+    if (fn === undefined) {
+      return Promise.resolve(false);
+    }
+    return fn();
+  }
+
+  static sanitizeHeaderValue(value: string): string {
+    return value.replace(new RegExp('[\\r\\n\\x00]+', 'g'), '').trim();
+  }
+
+  private static isValidHeaderName(name: string): boolean {
+    return new RegExp("^[!#$%&'*+\\-.^_`|~0-9a-zA-Z]+$").test(name);
+  }
+
+  private static extractRawAuthority(url: string): string {
+    const trimmed = url.trim();
+    if (!new RegExp('^[a-zA-Z][a-zA-Z0-9+.-]*:\\/\\/').test(trimmed)) {
+      return '';
+    }
+    const schemeIdx = trimmed.indexOf('://');
     if (schemeIdx < 0) {
-      return 443;
+      return '';
     }
-    const scheme = url.substring(0, schemeIdx).toLowerCase();
-    const defaultPort = scheme === 'http' ? 80 : 443;
-    const rest = url.substring(schemeIdx + 3);
-    const slashIdx = rest.indexOf('/');
-    const qIdx = rest.indexOf('?');
+    const rest = trimmed.substring(schemeIdx + 3);
     let endIdx = rest.length;
-    if (slashIdx >= 0 && slashIdx < endIdx) {
-      endIdx = slashIdx;
+    for (let i = 0; i < rest.length; i++) {
+      const ch = rest.charAt(i);
+      if (ch === '/' || ch === '?' || ch === '#' || ch === '\\') {
+        endIdx = i;
+        break;
+      }
     }
-    if (qIdx >= 0 && qIdx < endIdx) {
-      endIdx = qIdx;
+    const authority = rest.substring(0, endIdx);
+    if (authority.length === 0 || authority.includes('@') || new RegExp('[\\s\\x00-\\x1f]').test(authority)) {
+      return '';
     }
-    const hostPort = rest.substring(0, endIdx);
-    const atIdx = hostPort.indexOf('@');
-    const cleanHostPort = atIdx >= 0 ? hostPort.substring(atIdx + 1) : hostPort;
-    const colonIdx = cleanHostPort.indexOf(':');
+    return authority;
+  }
+
+  static extractPort(url: string): number {
+    const trimmed = url.trim();
+    if (!HttpClientService.isHttpOrHttpsUrl(trimmed)) {
+      return 0;
+    }
+    const schemeIdx = trimmed.indexOf('://');
+    const scheme = trimmed.substring(0, schemeIdx).toLowerCase();
+    const defaultPort = scheme === 'http' ? 80 : 443;
+    const authority = HttpClientService.extractRawAuthority(trimmed);
+    if (authority.length === 0) {
+      return 0;
+    }
+    const colonIdx = authority.indexOf(':');
     if (colonIdx < 0) {
       return defaultPort;
     }
-    const parsed = parseInt(cleanHostPort.substring(colonIdx + 1), 10);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : defaultPort;
+    const portStr = authority.substring(colonIdx + 1);
+    if (!new RegExp('^\\d{1,5}$').test(portStr)) {
+      return 0;
+    }
+    const parsed = parseInt(portStr, 10);
+    return Number.isFinite(parsed) && parsed >= 1 && parsed <= 65535 ? parsed : 0;
   }
 
   static isWebVpnProxiedHost(host: string): boolean {
@@ -438,6 +574,9 @@ export class HttpClientService {
     }
     const port = HttpClientService.extractPort(upgraded);
     const origin = HttpClientService.extractOrigin(upgraded);
+    if (port <= 0 || origin.length === 0) {
+      return upgraded;
+    }
     const suffix = upgraded.substring(origin.length);
     const dashedHost = host.replace(new RegExp('\\.', 'g'), '-');
     return `https://https-${dashedHost}-${port}.webvpn.shu.edu.cn${suffix}`;
@@ -463,66 +602,94 @@ export class HttpClientService {
   }
 
   static extractHost(url: string): string {
-    const schemeIdx = url.indexOf('://');
-    if (schemeIdx < 0) {
+    const authority = HttpClientService.extractRawAuthority(url);
+    if (authority.length === 0 || authority.startsWith('[')) {
       return '';
     }
-    const rest = url.substring(schemeIdx + 3);
-    const slashIdx = rest.indexOf('/');
-    const qIdx = rest.indexOf('?');
-    let endIdx = rest.length;
-    if (slashIdx >= 0 && slashIdx < endIdx) {
-      endIdx = slashIdx;
+    const colonIdx = authority.indexOf(':');
+    let hostPart = authority;
+    if (colonIdx >= 0) {
+      const portStr = authority.substring(colonIdx + 1);
+      if (!new RegExp('^\\d{1,5}$').test(portStr)) {
+        return '';
+      }
+      const portNum = parseInt(portStr, 10);
+      if (!Number.isFinite(portNum) || portNum < 1 || portNum > 65535) {
+        return '';
+      }
+      hostPart = authority.substring(0, colonIdx);
     }
-    if (qIdx >= 0 && qIdx < endIdx) {
-      endIdx = qIdx;
+    const lowerHost = hostPart.toLowerCase();
+    if (lowerHost.length === 0 ||
+      lowerHost.startsWith('.') ||
+      lowerHost.endsWith('.') ||
+      lowerHost.includes('..') ||
+      !new RegExp('^[a-z0-9.-]+$').test(lowerHost)) {
+      return '';
     }
-    const hostPort = rest.substring(0, endIdx);
-    const atIdx = hostPort.indexOf('@');
-    const cleanHostPort = atIdx >= 0 ? hostPort.substring(atIdx + 1) : hostPort;
-    const colonIdx = cleanHostPort.indexOf(':');
-    return colonIdx >= 0 ? cleanHostPort.substring(0, colonIdx) : cleanHostPort;
+    return lowerHost;
   }
 
   static extractPath(url: string): string {
-    const schemeIdx = url.indexOf('://');
+    const trimmed = url.trim();
+    const schemeIdx = trimmed.indexOf('://');
     if (schemeIdx < 0) {
       return '/';
     }
-    const rest = url.substring(schemeIdx + 3);
-    const slashIdx = rest.indexOf('/');
-    if (slashIdx < 0) {
+    const rest = trimmed.substring(schemeIdx + 3);
+    let authEnd = rest.length;
+    for (let i = 0; i < rest.length; i++) {
+      const ch = rest.charAt(i);
+      if (ch === '/' || ch === '?' || ch === '#' || ch === '\\') {
+        authEnd = i;
+        break;
+      }
+    }
+    if (authEnd >= rest.length) {
       return '/';
     }
-    const pathQuery = rest.substring(slashIdx);
-    const qIdx = pathQuery.indexOf('?');
-    const hashIdx = pathQuery.indexOf('#');
-    let endIdx = pathQuery.length;
-    if (qIdx >= 0 && qIdx < endIdx) {
-      endIdx = qIdx;
+    const delim = rest.charAt(authEnd);
+    if (delim === '?' || delim === '#') {
+      return '/';
     }
-    if (hashIdx >= 0 && hashIdx < endIdx) {
-      endIdx = hashIdx;
+    if (delim === '\\') {
+      return '';
+    }
+    const pathQuery = rest.substring(authEnd);
+    let endIdx = pathQuery.length;
+    for (let i = 0; i < pathQuery.length; i++) {
+      const ch = pathQuery.charAt(i);
+      if (ch === '?' || ch === '#' || ch === '\\') {
+        endIdx = i;
+        break;
+      }
     }
     const path = pathQuery.substring(0, endIdx);
     return path.length > 0 ? path : '/';
   }
 
   static extractOrigin(url: string): string {
-    const schemeIdx = url.indexOf('://');
-    if (schemeIdx < 0) {
-      return ShuYoConstants.ssoBaseUrl;
+    const trimmed = url.trim();
+    if (!HttpClientService.isHttpOrHttpsUrl(trimmed)) {
+      return '';
     }
-    const slashIdx = url.indexOf('/', schemeIdx + 3);
-    const qIdx = url.indexOf('?', schemeIdx + 3);
-    let endIdx = url.length;
-    if (slashIdx >= 0 && slashIdx < endIdx) {
-      endIdx = slashIdx;
+    const schemeIdx = trimmed.indexOf('://');
+    const scheme = trimmed.substring(0, schemeIdx).toLowerCase();
+    const host = HttpClientService.extractHost(trimmed);
+    if (host.length === 0) {
+      return '';
     }
-    if (qIdx >= 0 && qIdx < endIdx) {
-      endIdx = qIdx;
+    const authority = HttpClientService.extractRawAuthority(trimmed);
+    const colonIdx = authority.indexOf(':');
+    if (colonIdx >= 0) {
+      const portStr = authority.substring(colonIdx + 1);
+      const portNum = parseInt(portStr, 10);
+      const defaultPort = scheme === 'http' ? 80 : 443;
+      if (portNum !== defaultPort) {
+        return `${scheme}://${host}:${portNum}`;
+      }
     }
-    return url.substring(0, endIdx);
+    return `${scheme}://${host}`;
   }
 
   static defaultCookiePath(url: string): string {
@@ -531,20 +698,70 @@ export class HttpClientService {
     return lastSlash > 0 ? path.substring(0, lastSlash) : '/';
   }
 
+  static isHttpOrHttpsUrl(url: string): boolean {
+    const trimmed = url.trim();
+    const lower = trimmed.toLowerCase();
+    if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
+      return false;
+    }
+    return HttpClientService.extractHost(trimmed).length > 0;
+  }
+
+  static isHttpsUrl(url: string): boolean {
+    const trimmed = url.trim();
+    if (!trimmed.toLowerCase().startsWith('https://')) {
+      return false;
+    }
+    return HttpClientService.extractHost(trimmed).length > 0;
+  }
+
   static isShuHost(host: string): boolean {
     const normalized = host.toLowerCase();
     return normalized === 'shu.edu.cn' || normalized.endsWith('.shu.edu.cn');
   }
 
+  static isHttpsShuUrl(url: string): boolean {
+    return HttpClientService.isHttpsUrl(url) &&
+      HttpClientService.isShuHost(HttpClientService.extractHost(url));
+  }
+
+  static isValidCookieDomain(domain: string): boolean {
+    let normalized = domain.trim().toLowerCase();
+    if (normalized.startsWith('.')) {
+      normalized = normalized.substring(1);
+    }
+    if (normalized.length === 0 ||
+      normalized.startsWith('.') ||
+      normalized.endsWith('.') ||
+      normalized.includes('..') ||
+      !new RegExp('^[a-z0-9.-]+$').test(normalized)) {
+      return false;
+    }
+    const labels = normalized.split('.');
+    if (labels.length < 2) {
+      return false;
+    }
+    const tld = labels[labels.length - 1];
+    if (tld === 'cn' && labels.length === 2) {
+      const sld = labels[0];
+      if (sld === 'edu' || sld === 'com' || sld === 'net' ||
+        sld === 'org' || sld === 'gov' || sld === 'ac' || sld === 'mil') {
+        return false;
+      }
+    }
+    return true;
+  }
+
   static upgradeShuHttpUrl(rawUrl: string): string {
-    if (!rawUrl.startsWith('http://')) {
-      return rawUrl;
+    const trimmed = rawUrl.trim();
+    if (!trimmed.toLowerCase().startsWith('http://')) {
+      return trimmed;
     }
-    const host = HttpClientService.extractHost(rawUrl);
+    const host = HttpClientService.extractHost(trimmed);
     if (HttpClientService.isShuHost(host)) {
-      return 'https://' + rawUrl.substring(7);
+      return 'https://' + trimmed.substring(7);
     }
-    return rawUrl;
+    return trimmed;
   }
 
   private static normalizePathWithSuffix(rawPathWithSuffix: string): string {
@@ -585,35 +802,47 @@ export class HttpClientService {
   static resolveUrl(baseUrl: string, relativeOrAbs: string): string {
     const trimmed = relativeOrAbs.trim();
     if (trimmed.length === 0) {
-      return HttpClientService.upgradeShuHttpUrl(baseUrl);
+      return '';
     }
-    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-      return HttpClientService.upgradeShuHttpUrl(trimmed);
-    }
-    const schemeEnd = baseUrl.indexOf('://');
-    if (schemeEnd < 0) {
-      return HttpClientService.upgradeShuHttpUrl(trimmed);
-    }
-    const scheme = baseUrl.substring(0, schemeEnd);
-    if (trimmed.startsWith('//')) {
-      return HttpClientService.upgradeShuHttpUrl(`${scheme}:${trimmed}`);
+    if (new RegExp('^[a-zA-Z][a-zA-Z0-9+.-]*:').test(trimmed)) {
+      if (HttpClientService.isHttpOrHttpsUrl(trimmed)) {
+        return HttpClientService.upgradeShuHttpUrl(trimmed);
+      }
+      return '';
     }
     const origin = HttpClientService.extractOrigin(baseUrl);
+    if (origin.length === 0) {
+      return '';
+    }
+    const baseScheme = baseUrl.trim().toLowerCase().startsWith('http://') &&
+      !HttpClientService.isShuHost(HttpClientService.extractHost(baseUrl))
+      ? 'http'
+      : 'https';
+    if (trimmed.startsWith('//')) {
+      const joined = `${baseScheme}:${trimmed}`;
+      return HttpClientService.isHttpOrHttpsUrl(joined)
+        ? HttpClientService.upgradeShuHttpUrl(joined)
+        : '';
+    }
     if (trimmed.startsWith('/')) {
       const normRootPath = HttpClientService.normalizePathWithSuffix(trimmed);
       return HttpClientService.upgradeShuHttpUrl(origin + normRootPath);
     }
     if (trimmed.startsWith('?')) {
-      const qIdx = baseUrl.indexOf('?');
-      const hashIdx = baseUrl.indexOf('#');
-      let cut = baseUrl.length;
+      const cleanBase = baseUrl.trim();
+      const qIdx = cleanBase.indexOf('?');
+      const hashIdx = cleanBase.indexOf('#');
+      let cut = cleanBase.length;
       if (qIdx >= 0 && qIdx < cut) {
         cut = qIdx;
       }
       if (hashIdx >= 0 && hashIdx < cut) {
         cut = hashIdx;
       }
-      return HttpClientService.upgradeShuHttpUrl(baseUrl.substring(0, cut) + trimmed);
+      return HttpClientService.upgradeShuHttpUrl(cleanBase.substring(0, cut) + trimmed);
+    }
+    if (trimmed.startsWith('#')) {
+      return '';
     }
     const basePath = HttpClientService.extractPath(baseUrl);
     const lastSlash = basePath.lastIndexOf('/');
@@ -678,6 +907,9 @@ export class HttpClientService {
     if (HttpClientService.sharedSession === undefined) {
       const defaultCfg: rcp.SessionConfiguration = {
         requestConfiguration: {
+          security: {
+            remoteValidation: 'system'
+          },
           transfer: {
             autoRedirect: false,
             timeout: {
@@ -704,6 +936,28 @@ export class HttpClientService {
     return msg.includes('session') && (msg.includes('close') || msg.includes('destroy'));
   }
 
+  private static extractRawSetCookieHeaders(rawHdrs: Record<string, string | string[] | undefined>): string[] {
+    const out: string[] = [];
+    const hKeys = Object.keys(rawHdrs);
+    for (let i = 0; i < hKeys.length; i++) {
+      const hk = hKeys[i];
+      if (hk.toLowerCase() !== 'set-cookie') {
+        continue;
+      }
+      const hv = rawHdrs[hk];
+      if (Array.isArray(hv)) {
+        for (let j = 0; j < hv.length; j++) {
+          if (typeof hv[j] === 'string' && hv[j].length > 0) {
+            out.push(hv[j]);
+          }
+        }
+      } else if (typeof hv === 'string' && hv.length > 0) {
+        out.push(hv);
+      }
+    }
+    return out;
+  }
+
   private static async executeRequestOnce(
     method: http.RequestMethod,
     targetUrl: string,
@@ -720,8 +974,11 @@ export class HttpClientService {
     if (extraHeaders !== undefined) {
       const keys = Object.keys(extraHeaders);
       for (let i = 0; i < keys.length; i++) {
-        const k = keys[i];
-        headerMap[k.toLowerCase()] = extraHeaders[k];
+        const k = keys[i].trim();
+        if (!HttpClientService.isValidHeaderName(k)) {
+          continue;
+        }
+        headerMap[k.toLowerCase()] = HttpClientService.sanitizeHeaderValue(extraHeaders[k]);
       }
     }
     const targetHost = HttpClientService.extractHost(targetUrl).toLowerCase();
@@ -736,6 +993,9 @@ export class HttpClientService {
     const req = new rcp.Request(targetUrl, HttpClientService.toRcpMethod(method), reqHeaders, reqContent);
     if (timeoutMs !== 15000) {
       req.configuration = {
+        security: {
+          remoteValidation: 'system'
+        },
         transfer: {
           autoRedirect: false,
           timeout: {
@@ -757,19 +1017,15 @@ export class HttpClientService {
       throw fetchErr as Error;
     }
 
-    if (resp.cookies !== undefined && resp.cookies.length > 0) {
+    const rawHdrs = resp.headers as Record<string, string | string[] | undefined>;
+    const rawSetCookies = HttpClientService.extractRawSetCookieHeaders(rawHdrs);
+    const rcpCount = resp.cookies !== undefined ? resp.cookies.length : 0;
+    if (rawSetCookies.length > 0 && rawSetCookies.length >= rcpCount) {
+      ShuYoCookieJar.saveFromSetCookieHeaders(targetUrl, rawSetCookies);
+    } else if (resp.cookies !== undefined && resp.cookies.length > 0) {
       ShuYoCookieJar.saveFromRcpCookies(targetUrl, resp.cookies);
-    } else {
-      const rawHdrs = resp.headers as Record<string, string | string[] | undefined>;
-      const setCookieVal = rawHdrs['set-cookie'];
-      if (Array.isArray(setCookieVal)) {
-        ShuYoCookieJar.saveFromSetCookieHeaders(targetUrl, setCookieVal);
-      } else if (typeof setCookieVal === 'string' && setCookieVal.length > 0) {
-        ShuYoCookieJar.saveFromSetCookieHeaders(targetUrl, [setCookieVal]);
-      }
     }
 
-    const rawHdrs = resp.headers as Record<string, string | string[] | undefined>;
     const normalizedHeaders: Record<string, string> = {};
     let location = '';
     const hKeys = Object.keys(rawHdrs);
@@ -821,7 +1077,7 @@ export class HttpClientService {
       ShuYoCookieJar.getCookieValue(ShuYoConstants.webVpnPortal, 'webvpn-token').length === 0 &&
       ShuYoCookieJar.hasCookie(ShuYoConstants.ssoBaseUrl, 'SHU_OAUTH2') &&
       HttpClientService.webVpnBootstrapper !== undefined) {
-      await HttpClientService.webVpnBootstrapper();
+      await HttpClientService.runWebVpnBootstrapper();
     }
 
     const firstResp = await HttpClientService.executeRequestOnce(
@@ -841,7 +1097,7 @@ export class HttpClientService {
       const resolvedLoc = HttpClientService.resolveUrl(targetUrl, firstResp.location);
       if (HttpClientService.isWebVpnGatewayLoginUrl(resolvedLoc)) {
         ShuYoCookieJar.clearDomain('webvpn.shu.edu.cn');
-        const ok = await HttpClientService.webVpnBootstrapper();
+        const ok = await HttpClientService.runWebVpnBootstrapper();
         if (ok) {
           return HttpClientService.executeRequestOnce(
             method,
@@ -860,9 +1116,11 @@ export class HttpClientService {
   static async getWithRedirects(
     url: string,
     maxRedirects: number = 12,
-    extraHeaders?: Record<string, string>
+    extraHeaders?: Record<string, string>,
+    allowedRedirect?: (nextUrl: string) => boolean
   ): Promise<ShuYoHttpResult> {
     let current = HttpClientService.upgradeShuHttpUrl(url);
+    const startedOnShu = HttpClientService.isShuHost(HttpClientService.extractHost(current));
     const startedOnWebVpn = HttpClientService.isWebVpnProxiedHost(HttpClientService.extractHost(current));
     let lastResult: ShuYoHttpResult = {
       statusCode: 0,
@@ -874,7 +1132,22 @@ export class HttpClientService {
       lastResult = await HttpClientService.request(http.RequestMethod.GET, current, extraHeaders);
       if (lastResult.statusCode >= 300 && lastResult.statusCode < 400 && lastResult.location.length > 0) {
         const rawNext = HttpClientService.resolveUrl(current, lastResult.location);
-        current = HttpClientService.normalizeRedirectForWebVpn(rawNext, startedOnWebVpn);
+        if (rawNext.length === 0 || !HttpClientService.isHttpOrHttpsUrl(rawNext)) {
+          lastResult.location = current;
+          return lastResult;
+        }
+        const nextUrl = HttpClientService.normalizeRedirectForWebVpn(rawNext, startedOnWebVpn);
+        if (HttpClientService.isHttpsUrl(current) && !HttpClientService.isHttpsUrl(nextUrl)) {
+          throw new Error('已拦截不安全的协议降级重定向');
+        }
+        if (allowedRedirect !== undefined) {
+          if (!allowedRedirect(nextUrl)) {
+            throw new Error('已拦截非受信任的重定向目标');
+          }
+        } else if (startedOnShu && !HttpClientService.isHttpsShuUrl(nextUrl)) {
+          throw new Error('已拦截跨域重定向请求');
+        }
+        current = nextUrl;
       } else {
         lastResult.location = current;
         return lastResult;

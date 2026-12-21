@@ -802,8 +802,9 @@ export class ScheduleService {
     if (!Number.isFinite(mask) || mask <= 0) {
       return [];
     }
+    const safeBits = Math.min(31, Math.max(0, Math.floor(maxBits)));
     const result: number[] = [];
-    for (let i = 0; i < maxBits; i++) {
+    for (let i = 0; i < safeBits; i++) {
       if ((mask & (1 << i)) !== 0) {
         result.push(i + 1);
       }
@@ -884,8 +885,13 @@ export class ScheduleService {
     return true;
   }
 
+  private static readonly maxAllowedSection: number = 16;
+  private static readonly maxImportCodeLength: number = 262144;
+  private static readonly maxImportSessions: number = 300;
+  private static readonly maxAllowedWeekNum: number = 35;
+
   private static parseSections(raw: Record<string, Object>): number[] {
-    const byMask = ScheduleService.parseBitmask(raw['oldjc'], 16);
+    const byMask = ScheduleService.parseBitmask(raw['oldjc'], ScheduleService.maxAllowedSection);
     if (byMask.length > 0) {
       return byMask;
     }
@@ -894,11 +900,13 @@ export class ScheduleService {
     if (m === null) {
       return [];
     }
-    const start = parseInt(m[1], 10);
-    const end = m[2] !== undefined && m[2].length > 0 ? parseInt(m[2], 10) : start;
-    if (start <= 0 || end < start) {
+    const rawStart = parseInt(m[1], 10);
+    const rawEnd = m[2] !== undefined && m[2].length > 0 ? parseInt(m[2], 10) : rawStart;
+    if (!Number.isFinite(rawStart) || !Number.isFinite(rawEnd) || rawStart <= 0 || rawEnd < rawStart) {
       return [];
     }
+    const start = Math.max(1, Math.min(ScheduleService.maxAllowedSection, rawStart));
+    const end = Math.max(start, Math.min(ScheduleService.maxAllowedSection, rawEnd));
     const out: number[] = [];
     for (let s = start; s <= end; s++) {
       out.push(s);
@@ -907,16 +915,42 @@ export class ScheduleService {
   }
 
   static exportScheduleCode(schedule: ShuYoScheduleData): string {
-    return JSON.stringify(schedule);
+    const sanitizedTerm: ShuYoAcademicTerm = {
+      yearCode: schedule.term.yearCode,
+      termCode: schedule.term.termCode,
+      academicYearName: schedule.term.academicYearName,
+      termName: schedule.term.termName,
+      studentName: '',
+      studentId: '',
+      className: ''
+    };
+    const sanitized: ShuYoScheduleData = {
+      term: sanitizedTerm,
+      sessions: schedule.sessions,
+      untimedCourses: schedule.untimedCourses,
+      fetchedAt: schedule.fetchedAt,
+      maxWeek: schedule.maxWeek
+    };
+    return JSON.stringify(sanitized);
   }
 
-  static importScheduleCode(rawText: string): ShuYoScheduleData | undefined {
-    const obj = JsonHelpers.parseObject(rawText.trim());
+  static importScheduleCode(rawText: string, preserveTermPii: boolean = false): ShuYoScheduleData | undefined {
+    const trimmed = rawText.trim();
+    if (trimmed.length === 0 || trimmed.length > ScheduleService.maxImportCodeLength) {
+      return undefined;
+    }
+    const obj = JsonHelpers.parseObject(trimmed);
     if (obj === undefined) {
       return undefined;
     }
     if (obj['kbList'] !== undefined) {
-      return ScheduleService.parseJwxtPayload(obj);
+      const parsed = ScheduleService.parseJwxtPayload(obj);
+      if (!preserveTermPii) {
+        parsed.term.studentName = '';
+        parsed.term.studentId = '';
+        parsed.term.className = '';
+      }
+      return parsed;
     }
     const termObj = JsonHelpers.asObject(obj['term']);
     const rawSessions = JsonHelpers.asArray(obj['sessions']);
@@ -928,32 +962,46 @@ export class ScheduleService {
       termCode: JsonHelpers.str(termObj, 'termCode', '3'),
       academicYearName: JsonHelpers.str(termObj, 'academicYearName', '2026-2027'),
       termName: JsonHelpers.str(termObj, 'termName', '秋'),
-      studentName: JsonHelpers.str(termObj, 'studentName', ''),
-      studentId: JsonHelpers.str(termObj, 'studentId', ''),
-      className: JsonHelpers.str(termObj, 'className', '')
+      studentName: preserveTermPii ? JsonHelpers.str(termObj, 'studentName', '') : '',
+      studentId: preserveTermPii ? JsonHelpers.str(termObj, 'studentId', '') : '',
+      className: preserveTermPii ? JsonHelpers.str(termObj, 'className', '') : ''
     };
     const sessions: ShuYoCourseSession[] = [];
-    for (let i = 0; i < rawSessions.length; i++) {
+    const sessionLimit = Math.min(rawSessions.length, ScheduleService.maxImportSessions);
+    for (let i = 0; i < sessionLimit; i++) {
       const sObj = JsonHelpers.asObject(rawSessions[i]);
       if (sObj === undefined) {
         continue;
       }
       const rawWeeks = JsonHelpers.asArray(sObj['weeks']);
-      const weeks: number[] = [];
-      for (let w = 0; w < rawWeeks.length; w++) {
-        const wn = Number(rawWeeks[w]);
-        if (Number.isFinite(wn) && wn > 0) {
-          weeks.push(wn);
+      const weekSet = new Set<number>();
+      for (let w = 0; w < rawWeeks.length && weekSet.size < ScheduleService.maxAllowedWeekNum; w++) {
+        const wn = Math.floor(Number(rawWeeks[w]));
+        if (Number.isFinite(wn) && wn >= 1 && wn <= ScheduleService.maxAllowedWeekNum) {
+          weekSet.add(wn);
         }
       }
+      const weeks = Array.from(weekSet);
+      weeks.sort((a: number, b: number): number => a - b);
+
       const rawSecs = JsonHelpers.asArray(sObj['sections']);
-      const secs: number[] = [];
-      for (let sc = 0; sc < rawSecs.length; sc++) {
-        const sn = Number(rawSecs[sc]);
-        if (Number.isFinite(sn) && sn > 0) {
-          secs.push(sn);
+      const secSet = new Set<number>();
+      for (let sc = 0; sc < rawSecs.length && secSet.size < ScheduleService.maxAllowedSection; sc++) {
+        const sn = Math.floor(Number(rawSecs[sc]));
+        if (Number.isFinite(sn) && sn >= 1 && sn <= ScheduleService.maxAllowedSection) {
+          secSet.add(sn);
         }
       }
+      const secs = Array.from(secSet);
+      secs.sort((a: number, b: number): number => a - b);
+
+      const rawWeekday = Math.floor(JsonHelpers.num(sObj, 'weekday', 1));
+      const weekday = Math.max(1, Math.min(7, Number.isFinite(rawWeekday) ? rawWeekday : 1));
+      const rawStartSec = Math.floor(JsonHelpers.num(sObj, 'startSection', secs.length > 0 ? secs[0] : 1));
+      const startSec = Math.max(1, Math.min(ScheduleService.maxAllowedSection, Number.isFinite(rawStartSec) ? rawStartSec : 1));
+      const rawEndSec = Math.floor(JsonHelpers.num(sObj, 'endSection', secs.length > 0 ? secs[secs.length - 1] : Math.min(ScheduleService.maxAllowedSection, startSec + 1)));
+      const endSec = Math.max(startSec, Math.min(ScheduleService.maxAllowedSection, Number.isFinite(rawEndSec) ? rawEndSec : startSec));
+
       sessions.push({
         id: JsonHelpers.str(sObj, 'id', `shared-${i}`),
         courseName: JsonHelpers.str(sObj, 'courseName', '未命名课程'),
@@ -962,9 +1010,9 @@ export class ScheduleService {
         teacherName: JsonHelpers.str(sObj, 'teacherName'),
         campus: JsonHelpers.str(sObj, 'campus'),
         location: JsonHelpers.str(sObj, 'location'),
-        weekday: JsonHelpers.num(sObj, 'weekday', 1),
-        startSection: JsonHelpers.num(sObj, 'startSection', 1),
-        endSection: JsonHelpers.num(sObj, 'endSection', 2),
+        weekday: weekday,
+        startSection: startSec,
+        endSection: endSec,
         sections: secs,
         weeks: weeks,
         weekText: JsonHelpers.str(sObj, 'weekText', '1-16周'),
@@ -973,12 +1021,14 @@ export class ScheduleService {
         isManual: JsonHelpers.bool(sObj, 'isManual', false)
       });
     }
+    const rawMaxWeek = Math.floor(JsonHelpers.num(obj, 'maxWeek', 16));
+    const maxWeek = Math.max(1, Math.min(ScheduleService.maxAllowedWeekNum, Number.isFinite(rawMaxWeek) ? rawMaxWeek : 16));
     return {
       term: term,
       sessions: sessions,
       untimedCourses: [],
       fetchedAt: new Date().toISOString(),
-      maxWeek: JsonHelpers.num(obj, 'maxWeek', 16)
+      maxWeek: maxWeek
     };
   }
 

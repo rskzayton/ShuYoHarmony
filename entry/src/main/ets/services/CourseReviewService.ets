@@ -332,6 +332,7 @@ export class CourseReviewService {
 
   static clearStudentToken(): void {
     SecureStorageService.remove(CourseReviewService.studentTokenKey);
+    CourseReviewService.liveUnitsById.clear();
   }
 
   static async fetchLiveHome(): Promise<ShuYoRateHomeData> {
@@ -724,27 +725,17 @@ export class CourseReviewService {
 
   private static buildSchoolProofCookie(campusSystem: ShuYoCampusSystem): string {
     if (campusSystem === ShuYoCampusSystem.GRADUATE) {
-      const gsVal = ShuYoCookieJar.getCookieValue(`${ShuYoConstants.yjsBaseUrl}/gsapp/`, 'GS_SESSIONID');
+      const gsVal = ShuYoCookieJar.getExactHostCookieValue(ShuYoConstants.yjsHost, '/gsapp/', 'GS_SESSIONID');
       return gsVal.length > 0 ? `GS_SESSIONID=${gsVal}` : '';
     }
-    const rawHeader = ShuYoCookieJar.headerFor(`${ShuYoConstants.jwxtBaseUrl}/jwglxt/`);
-    if (rawHeader.length === 0) {
-      return '';
-    }
-    const parts = rawHeader.split(';');
     const kept: string[] = [];
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i].trim();
-      const eqIdx = part.indexOf('=');
-      if (eqIdx <= 0 || eqIdx >= part.length - 1) {
-        continue;
-      }
-      const nameLower = part.substring(0, eqIdx).trim().toLowerCase();
-      // 最小化披露原则：仅转发教务会话标识，严禁携带无关校内子域 Cookie
-      if (nameLower !== 'jsessionid' && nameLower !== 'route') {
-        continue;
-      }
-      kept.push(part);
+    const jSessionVal = ShuYoCookieJar.getExactHostCookieValue(ShuYoConstants.jwxtHost, '/jwglxt/', 'JSESSIONID');
+    if (jSessionVal.length > 0) {
+      kept.push(`JSESSIONID=${jSessionVal}`);
+    }
+    const routeVal = ShuYoCookieJar.getExactHostCookieValue(ShuYoConstants.jwxtHost, '/jwglxt/', 'route');
+    if (routeVal.length > 0) {
+      kept.push(`route=${routeVal}`);
     }
     return kept.join('; ');
   }
