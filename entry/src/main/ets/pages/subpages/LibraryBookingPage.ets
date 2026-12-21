@@ -1479,61 +1479,84 @@ export struct LibraryBookingPage {
           .layoutWeight(1)
           .scrollBar(BarState.Off)
         } else if (this.activeTabMode === 1) {
-          if (this.store.libraryBookings.length === 0) {
-            ShuYoEmptyState({
-              emptyTitle: '暂无预约记录',
-              emptyHint: '切换到“选座平面图”页面，选好时段后点击绿色空闲座位即可预约',
-              actionText: '去选座',
-              onActionTap: () => {
-                this.activeTabMode = 0;
-              }
-            })
-          } else {
-            List({ space: 10 }) {
-              ForEach(this.store.libraryBookings, (rec: ShuYoLibraryBookingRecord, idx: number) => {
-                ListItem() {
-                  Row({ space: 10 }) {
-                    Column({ space: 4 }) {
-                      Text(`${rec.venueName} · ${rec.areaName} (${rec.seatLabel}号)`)
-                        .fontSize(15)
-                        .fontWeight(FontWeight.Bold)
-                        .fontColor(this.store.colors.textPrimary)
-                      Text(`${rec.beginTime} 至 ${rec.endTime.substring(11)}`)
-                        .fontSize(12)
-                        .fontColor(this.store.colors.textTertiary)
-                      Text(rec.status === 'BOOKING' ? '预约生效中' : '已取消')
-                        .fontSize(12)
-                        .fontColor(rec.status === 'BOOKING' ? '#16A34A' : this.store.colors.textMuted)
-                    }
-                    .alignItems(HorizontalAlign.Start)
-                    .layoutWeight(1)
-
-                    if (rec.status === 'BOOKING') {
-                      Button(this.cancellingBookingId === rec.id ? '取消中' : '取消')
-                        .height(32)
-                        .fontSize(12)
-                        .fontColor(this.store.colors.onDanger)
-                        .backgroundColor(this.store.colors.danger)
-                        .enabled(this.cancellingBookingId.length === 0)
-                        .borderRadius(10)
-                        .padding({ left: 12, right: 12 })
-                        .onClick(() => {
-                          this.confirmCancelBooking(rec);
-                        })
-                    }
-                  }
-                  .width('100%')
-                  .padding(14)
-                  .borderRadius(14)
-                  .backgroundColor(this.store.colors.surface)
-                  .border({ width: 1, color: this.store.colors.border })
-                }
-              }, (rec: ShuYoLibraryBookingRecord, idx: number): string => `${rec.id}-${rec.status}-${idx}`)
+          Column({ space: 10 }) {
+            // 温馨提示：预约可用，但取消预约需前往学校官方页面或企业微信手动取消
+            Row({ space: 8 }) {
+              SymbolGlyph($r('sys.symbol.info_circle'))
+                .fontSize(16)
+                .fontColor([this.store.colors.accent])
+              Text('温馨提示：当前支持在线选座预约；如需取消已预约座位，请前往学校官方预约页面或企业微信手动取消，避免产生违约记录。')
+                .fontSize(12)
+                .lineHeight(18)
+                .fontColor(this.store.colors.textSecondary)
+                .layoutWeight(1)
             }
-            .layoutWeight(1)
             .width('100%')
-            .padding({ left: 16, right: 16, bottom: 20 })
+            .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+            .margin({ left: 16, right: 16 })
+            .borderRadius(12)
+            .backgroundColor(this.store.colors.accentSoft)
+            .border({ width: 0.8, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
+            .alignItems(VerticalAlign.Top)
+
+            if (this.store.libraryBookings.length === 0) {
+              ShuYoEmptyState({
+                emptyTitle: '暂无预约记录',
+                emptyHint: '切换到“选座平面图”页面，选好时段后点击绿色空闲座位即可预约',
+                actionText: '去选座',
+                onActionTap: () => {
+                  this.activeTabMode = 0;
+                }
+              })
+            } else {
+              List({ space: 10 }) {
+                ForEach(this.store.libraryBookings, (rec: ShuYoLibraryBookingRecord, idx: number) => {
+                  ListItem() {
+                    Row({ space: 10 }) {
+                      Column({ space: 4 }) {
+                        Text(`${rec.venueName} · ${rec.areaName} (${rec.seatLabel}号)`)
+                          .fontSize(15)
+                          .fontWeight(FontWeight.Bold)
+                          .fontColor(this.store.colors.textPrimary)
+                        Text(`${rec.beginTime} 至 ${rec.endTime.substring(11)}`)
+                          .fontSize(12)
+                          .fontColor(this.store.colors.textTertiary)
+                        Text(rec.status === 'BOOKING' ? '预约生效中' : '已取消')
+                          .fontSize(12)
+                          .fontColor(rec.status === 'BOOKING' ? '#16A34A' : this.store.colors.textMuted)
+                      }
+                      .alignItems(HorizontalAlign.Start)
+                      .layoutWeight(1)
+
+                      if (rec.status === 'BOOKING') {
+                        Button(this.cancellingBookingId === rec.id ? '取消中' : '取消')
+                          .height(32)
+                          .fontSize(12)
+                          .fontColor(this.store.colors.onDanger)
+                          .backgroundColor(this.store.colors.danger)
+                          .enabled(this.cancellingBookingId.length === 0)
+                          .borderRadius(10)
+                          .padding({ left: 12, right: 12 })
+                          .onClick(() => {
+                            this.confirmCancelBooking(rec);
+                          })
+                      }
+                    }
+                    .width('100%')
+                    .padding(14)
+                    .borderRadius(14)
+                    .backgroundColor(this.store.colors.surface)
+                    .border({ width: 1, color: this.store.colors.border })
+                  }
+                }, (rec: ShuYoLibraryBookingRecord, idx: number): string => `${rec.id}-${rec.status}-${idx}`)
+              }
+              .layoutWeight(1)
+              .width('100%')
+              .padding({ left: 16, right: 16, bottom: 20 })
+            }
           }
+          .layoutWeight(1)
+          .width('100%')
         } else {
           Scroll() {
             Column({ space: 14 }) {
