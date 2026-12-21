@@ -43,14 +43,16 @@
 - 悬浮液态玻璃底栏采用**唯一一枚滑动指示胶囊**配合原生 `Tabs` 横向切换动效，告别切换时新旧阴影重叠问题。
 - 提供多套主题配色（含 Material Design 3）与深浅色外观切换。
 
-## `v0.8.0` 性能优化专项亮点
+## `v0.8.0` 正式版更新亮点（性能优化与稳定性修复）
 
-### 主要优化
+### 主要更新
 1. **冷启动主线程减负与分层加载**：非首屏 Tab 组件与非启动关键服务接入 ArkTS `import lazy`；真实模式下首帧前仅加载轻量配置与布局，课表/一卡通缓存异步并发恢复，图书馆预约与学业进度改为进入对应页面时按需异步加载，并延后首帧后的桌面卡片与首页网络同步；消除课表缓存二次 JSON 序列化/反序列化。
-2. **异步硬件安全存储与偏好批合并**：`SecureStorageService` 新增异步 `asset.query` / `asset.add` / `asset.remove` 分批读写接口（带代际版本号与同键串行队列防并发覆盖，严格保留硬件加密与 fail-closed 防明文降级语义）；`PreferencesService` 改为 50ms 异步批合并刷盘并在退后台/销毁时同步落盘；桌面卡片载荷未变化时跳过重复写入。
+2. **AES-256-GCM 信封加密存储与偏好批合并**：`SecureStorageService` 针对大体积缓存重构为信封加密（`AssetStoreKit` 仅存 1 枚 32 字节硬件保护 DEK，密文原子落盘至沙箱私有文件 `<filesDir>/shuyo_sec_cache/<key>.enc`），支持从 `v0.5.4`/`v0.7.0` `Preferences` 与 `v0.7.1` 分片 `AssetStore` 无感异步迁移，并修复首次查空库 `24000008` 错误码；`PreferencesService` 改为 50ms 异步批合并刷盘并在退后台/销毁时同步落盘；桌面卡片载荷未变化时跳过重复写入。
 3. **状态刷新域隔离与渲染期计算缓存**：将全局 `dataRevision` 拆分为 7 个业务域版本计数（课表、一卡通、学业、课评、公告、布局、预约），消除无关操作触发全量 Tab `@Computed` 失效及列表 key 污染；将首页近 30 天消费统计、日程周表头日期、筛选列表等渲染期重复计算统一收敛至 `@Computed`。
 4. **长列表全面虚拟化（ArkUI V2 `Repeat.virtualScroll`）**：一卡通账单、学业修读（扁平化双模板复用）、空教室、课程录播（目录/周课次/搜索）、录播播放器（课时/PPT 笔记）、图书馆座位网格、校园地图地点列表、考试查询全面升级为 `Repeat(...).virtualScroll()` + 稳定业务主键；头像与 PPT 缩略图增加 `.sourceSize()` 解码尺寸约束。
 5. **Canvas 绘制、资源缓存、后台控停与 CodeLinter 性能 0 告警**：`LibraryFloorPlanView` 接入 VSync `FrameCallback` 合并重绘、绘制顺序缓存与空间网格碰撞检测；`RawFileService` 增加有界文本缓存；`OtpTokenPage` 支持随 App 退后台自动停表、回前台校准；清零全部 `@performance/reuse-date-instances-check` 告警。
+6. **跨版本升级白屏与深浅色递归崩溃修复**：修复 `EntryAbility.onConfigurationUpdate` 同步重入 `setColorMode` 导致的 `RangeError: Stack overflow!` 崩溃（`onConfigurationUpdate` 改为仅记录系统深浅色，`syncSystemColorMode` 增加重入锁与幂等去重），补齐 `Index` / `ShuYoAppStore` 启动容错边界（已在 Mate 80 / HarmonyOS 26.0.0 与 Pura 90 / 26.0.1 双环境实测通过）。
+7. **企业微信扫码拉起修复**：`module.json5` 声明 `querySchemes`（`wxwork`、`wxworkapi`、`weixin`、`alipays`、`alipay`、`upwrp`），企业微信扫码登录页改为 `wxwork://sso/jump` 直接拉起企业微信授权，保留「复制授权链接」兜底并在返回页立即轮询。
 
 ## `v0.7.1` 更新亮点
 
