@@ -572,7 +572,7 @@ export struct SettingsPage {
                 .fontSize(12)
                 .fontColor(this.store.colors.accent)
                 .onClick(() => {
-                  NativeSystemService.openExternalUrl('https://github.com/rsk2ayton-dev/ShuYoHarmony', this.getUIContext());
+                  NativeSystemService.openExternalUrl('https://github.com/rskzayton/ShuYoHarmony', this.getUIContext());
                 })
             }
             .width('100%')

@@ -42,7 +42,7 @@
 
 ## 下载与安装
 
-前往本仓库的 [Releases 页面](https://github.com/rsk2ayton-dev/ShuYoHarmony/releases) 下载对应版本的安装包。
+前往本仓库的 [Releases 页面](https://github.com/rskzayton/ShuYoHarmony/releases) 下载对应版本的安装包。
 
 > [!NOTE]
 > Release 附件中的 `ShuYoHarmony-v0.7.0-beta.1-unsigned.hap` 为**未签名（unsigned）** HAP 安装包（本仓库不包含签名密钥）。  
