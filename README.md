@@ -43,7 +43,7 @@
 - 悬浮液态玻璃底栏采用**唯一一枚滑动指示胶囊**配合原生 `Tabs` 横向切换动效，告别切换时新旧阴影重叠问题。
 - 提供多套主题配色（含 Material Design 3）与深浅色外观切换。
 
-## `v0.8.0` 正式版更新亮点（性能优化与稳定性修复）
+## `v0.8.0-beta.1`（Beta）更新亮点（性能优化与稳定性修复）
 
 ### 主要更新
 1. **冷启动主线程减负与分层加载**：非首屏 Tab 组件与非启动关键服务接入 ArkTS `import lazy`；真实模式下首帧前仅加载轻量配置与布局，课表/一卡通缓存异步并发恢复，图书馆预约与学业进度改为进入对应页面时按需异步加载，并延后首帧后的桌面卡片与首页网络同步；消除课表缓存二次 JSON 序列化/反序列化。
@@ -85,7 +85,7 @@
 |---|---|
 | 应用名称 | `SHU友` |
 | Bundle Name | `com.rsk2ayton.shuyo.harmony` |
-| 当前版本 | `v0.8.0`（`versionCode: 1000014`） |
+| 当前版本 | `v0.8.0-beta.1`（`versionCode: 1000014`） |
 | 目标 / 兼容 SDK | `HarmonyOS 26.0.0`（Stage 模型 / ArkUI V2） |
 | 支持设备 | `phone` |
 | 开源协议 | `GNU GPL v3.0`（见根目录 [LICENSE](LICENSE)） |
@@ -95,7 +95,7 @@
 前往本仓库的 [Releases 页面](https://github.com/rskzayton/ShuYoHarmony/releases) 下载对应版本的安装包。
 
 > [!NOTE]
-> Release 附件中的 `ShuYoHarmony-v0.8.0-unsigned.hap` 为**未签名（unsigned）** HAP 安装包（本仓库不包含签名密钥）。  
+> Release 附件中的 `ShuYoHarmony-v0.8.0-beta.1-unsigned.hap` 为**未签名（unsigned）** HAP 安装包（本仓库不包含签名密钥）。  
 > 如需在真机安装运行，请在 DevEco Studio 中配置自动签名（或执行 `devecocli signature generate` 后运行 `devecocli run`），或使用您自己的 HarmonyOS 签名证书与 Profile 对 HAP 进行签名后再安装。
 
 ## 构建与开发
