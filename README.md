@@ -4,6 +4,10 @@
 
 专为上海大学师生设计的校园一站式服务原生 HarmonyOS 应用，基于 ArkTS 与 ArkUI 状态管理 V2 开发，改编自开源项目 [shuosc/ShuYo](https://github.com/shuosc/ShuYo)。
 
+<p align="center">
+  <img src="assets/harmonyos-mode.jpg" alt="切换为鸿蒙模式" width="320" />
+</p>
+
 ## 功能介绍
 
 ### 1. 身份认证与校园网络
