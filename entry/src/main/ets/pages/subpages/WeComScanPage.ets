@@ -176,18 +176,36 @@ export struct WeComScanPage {
                   this.loadQrSession();
                 })
             } else if (this.qrSession !== undefined) {
-              Button('在浏览器 / 企业微信中打开')
-                .height(36)
-                .fontSize(13)
-                .fontColor(this.store.colors.accent)
-                .backgroundColor(this.store.colors.accentSoft)
-                .borderRadius(18)
-                .padding({ left: 16, right: 16 })
-                .onClick(() => {
-                  if (this.qrSession !== undefined) {
-                    NativeSystemService.openExternalUrl(this.qrSession.confirmUrl, this.getUIContext());
-                  }
-                })
+              Column({ space: 8 }) {
+                Button('在企业微信中打开')
+                  .height(36)
+                  .fontSize(13)
+                  .fontColor(this.store.colors.onAccent)
+                  .backgroundColor(this.store.colors.accent)
+                  .borderRadius(18)
+                  .padding({ left: 18, right: 18 })
+                  .onClick(() => {
+                    if (this.qrSession !== undefined) {
+                      NativeSystemService.openWeComSsoConfirm(this.qrSession.key, this.getUIContext());
+                    }
+                  })
+                Button('复制授权链接')
+                  .height(32)
+                  .fontSize(12)
+                  .fontColor(this.store.colors.accent)
+                  .backgroundColor(this.store.colors.accentSoft)
+                  .borderRadius(16)
+                  .padding({ left: 14, right: 14 })
+                  .onClick(() => {
+                    if (this.qrSession !== undefined) {
+                      NativeSystemService.copyToClipboard(this.qrSession.confirmUrl);
+                      this.getUIContext().getPromptAction().showToast({
+                        message: '已复制授权链接，可粘贴至企业微信中打开'
+                      });
+                    }
+                  })
+              }
+              .alignItems(HorizontalAlign.Center)
             }
           }
           .width('100%')
@@ -197,7 +215,7 @@ export struct WeComScanPage {
           .border({ width: 1, color: this.store.colors.border })
           .alignItems(HorizontalAlign.Center)
 
-          Text('提示：打开企业微信 → 右上角“+” → 扫一扫，确认登录即可同步教务与校园服务会话。')
+          Text('提示：可点击“在企业微信中打开”直接跳转授权；若无法拉起，请打开企业微信 → 右上角“+” → 扫一扫，确认登录即可同步教务与校园服务会话。')
             .fontSize(12)
             .fontColor(this.store.colors.textTertiary)
             .textAlign(TextAlign.Center)
@@ -218,7 +236,7 @@ export struct WeComScanPage {
     .onShown(() => {
       this.isPageHidden = false;
       if (this.qrSession !== undefined && !this.isExpired && !this.isLoading) {
-        this.scheduleNextPoll();
+        this.pollOnce();
       }
     })
     .onReady((ctx: NavDestinationContext) => {

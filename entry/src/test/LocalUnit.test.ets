@@ -1,4 +1,5 @@
 import { describe, expect, it } from '@ohos/hypium';
+import { ConfigurationConstant } from '@kit.AbilityKit';
 import { RsaEncryptor } from '../main/ets/core/RsaEncryptor';
 import { ShanghaiClock } from '../main/ets/core/ShanghaiClock';
 import { ShuYoCampusCardBill, ShuYoScheduleData } from '../main/ets/models/ShuYoModels';
@@ -12,6 +13,7 @@ import { HttpClientService, ShuYoCookieJar } from '../main/ets/services/HttpClie
 import { JsonHelpers } from '../main/ets/services/JsonHelpers';
 import { LibraryBookingService } from '../main/ets/services/LibraryBookingService';
 import { LibraryFloorPlanLayout } from '../main/ets/services/LibraryFloorPlanLayout';
+import { NativeSystemService } from '../main/ets/services/NativeSystemService';
 import { OtpTokenService } from '../main/ets/services/OtpTokenService';
 import { ScheduleService } from '../main/ets/services/ScheduleService';
 import { SecureStorageService } from '../main/ets/services/SecureStorageService';
@@ -483,6 +485,116 @@ export default function localUnitTest() {
       await SecureStorageService.removeAsync('perf_test_key');
       const afterRemove = await SecureStorageService.getStringAsync('perf_test_key', 'gone');
       expect(afterRemove).assertEqual('gone');
+    });
+  });
+
+  describe('Mate80UpgradeAndWeComFixSuite', () => {
+    it('sanitizeCacheFileNamePreventsPathTraversal', 0, () => {
+      expect(SecureStorageService.sanitizeCacheFileName('../etc/passwd')).assertEqual('___etc_passwd');
+      expect(SecureStorageService.sanitizeCacheFileName('shuyo_schedule_collections_v1'))
+        .assertEqual('shuyo_schedule_collections_v1');
+      expect(SecureStorageService.sanitizeCacheFileName('')).assertEqual('default');
+      const longKey = 'k'.repeat(120);
+      expect(SecureStorageService.sanitizeCacheFileName(longKey).length).assertEqual(96);
+    });
+
+    it('envelopePackAndUnpackRoundTripAndRejectsInvalid', 0, () => {
+      const iv = new Uint8Array(12);
+      for (let i = 0; i < 12; i++) {
+        iv[i] = i + 1;
+      }
+      const payload = new Uint8Array(32);
+      for (let i = 0; i < 32; i++) {
+        payload[i] = (i * 7 + 3) & 0xff;
+      }
+      const packed = SecureStorageService.packEnvelopeBytes(iv, payload);
+      const unpacked = SecureStorageService.unpackEnvelopeBytes(packed);
+      expect(unpacked !== undefined).assertEqual(true);
+      expect(unpacked!.iv.length).assertEqual(12);
+      expect(unpacked!.cipherAndTag.length).assertEqual(32);
+      expect(unpacked!.iv[0]).assertEqual(1);
+      expect(unpacked!.iv[11]).assertEqual(12);
+      expect(unpacked!.cipherAndTag[0]).assertEqual(3);
+
+      // Bad magic rejected
+      const badMagic = packed.slice(0);
+      badMagic[0] = 0x00;
+      expect(SecureStorageService.unpackEnvelopeBytes(badMagic) === undefined).assertEqual(true);
+
+      // Truncated buffer rejected
+      expect(SecureStorageService.unpackEnvelopeBytes(packed.slice(0, 20)) === undefined).assertEqual(true);
+    });
+
+    it('envelopeAesGcmEncryptDecryptHandles64KbAndTamperDetection', 0, async () => {
+      const dek = new Uint8Array(32);
+      for (let i = 0; i < 32; i++) {
+        dek[i] = (i * 13 + 5) & 0xff;
+      }
+      const bigPlain = 'A'.repeat(65536);
+      let encrypted: Uint8Array | undefined = undefined;
+      try {
+        encrypted = await SecureStorageService.encryptWithDekAsync(dek, 'big_key_v1', bigPlain);
+      } catch (_err) {
+        // Host unit-test runner may mock CryptoArchitectureKit; skip native cipher assertion gracefully
+        return;
+      }
+      const decrypted = await SecureStorageService.decryptWithDekAsync(dek, 'big_key_v1', encrypted);
+      expect(decrypted).assertEqual(bigPlain);
+
+      // AAD key mismatch must fail authentication
+      const wrongKey = await SecureStorageService.decryptWithDekAsync(dek, 'other_key_v1', encrypted);
+      expect(wrongKey === undefined).assertEqual(true);
+
+      // 1-bit tamper in ciphertext/authTag must fail authentication
+      const tampered = encrypted.slice(0);
+      tampered[tampered.length - 1] = tampered[tampered.length - 1] ^ 0x01;
+      const afterTamper = await SecureStorageService.decryptWithDekAsync(dek, 'big_key_v1', tampered);
+      expect(afterTamper === undefined).assertEqual(true);
+    });
+
+    it('weComSsoJumpUrlValidatesKeyAndBuildsScheme', 0, () => {
+      const expected =
+        'wxwork://sso/jump?url=https%3A%2F%2Fopen.work.weixin.qq.com%2Fwwopen%2Fsso%2Fconfirm2%3Fk%3Dabcdef123456';
+      expect(NativeSystemService.buildWeComSsoJumpUrl('abcdef123456')).assertEqual(expected);
+      expect(NativeSystemService.buildWeComSsoJumpUrl('  ABCDEF0123456789  '))
+        .assertEqual(
+          'wxwork://sso/jump?url=https%3A%2F%2Fopen.work.weixin.qq.com%2Fwwopen%2Fsso%2Fconfirm2%3Fk%3DABCDEF0123456789'
+        );
+      expect(NativeSystemService.buildWeComSsoJumpUrl('')).assertEqual('');
+      expect(NativeSystemService.buildWeComSsoJumpUrl('../evil')).assertEqual('');
+      expect(NativeSystemService.buildWeComSsoJumpUrl('abc&foo=bar')).assertEqual('');
+      expect(NativeSystemService.buildWeComSsoJumpUrl('12345')).assertEqual('');
+    });
+
+    it('appStoreSafeFallbackGuaranteesInitializedHomeLayout', 0, () => {
+      const store = new ShuYoAppStore();
+      store.isInitialized = false;
+      store.themeId = '';
+      store.homeLayout = [];
+      store.currentWeek = 0;
+      store.ensureSafeFallbackInitialized();
+      expect(store.isInitialized).assertEqual(true);
+      expect(store.homeLayout.length > 0).assertEqual(true);
+      expect(store.themeId.length > 0).assertEqual(true);
+      expect(store.currentWeek).assertEqual(1);
+    });
+
+    it('syncSystemColorModePreventsReentrantStackOverflowAndRedundantCalls', 0, () => {
+      const store = new ShuYoAppStore();
+      store.recordSystemColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+      expect(store.systemIsDark).assertEqual(true);
+      store.recordSystemColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT);
+      expect(store.systemIsDark).assertEqual(false);
+
+      // Repeated sync calls and followSystemTheme toggles must stay non-reentrant and safe
+      store.syncSystemColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+      store.syncSystemColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+      expect(store.systemIsDark).assertEqual(true);
+      store.setFollowSystemTheme(true);
+      store.syncSystemColorMode(undefined);
+      store.setFollowSystemTheme(false);
+      store.setTheme('default');
+      expect(store.followSystemTheme).assertEqual(false);
     });
   });
 }

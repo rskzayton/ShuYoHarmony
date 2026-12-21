@@ -1,3 +1,4 @@
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   ShuYoCampusSystem,
   ShuYoLoginPageParam,
@@ -25,11 +26,16 @@ struct Index {
   private tabsController: TabsController = new TabsController();
 
   aboutToAppear(): void {
-    this.store.initIfNeeded();
-    if (NativeSystemService.consumePendingLaunchTab() === 'schedule') {
-      this.store.switchToScheduleTab();
+    try {
+      this.store.initIfNeeded();
+      if (NativeSystemService.consumePendingLaunchTab() === 'schedule') {
+        this.store.switchToScheduleTab();
+      }
+      this.markTabMounted(this.getActiveTabId());
+    } catch (err) {
+      hilog.error(0x5348, 'ShuYo', 'Index aboutToAppear error: %{public}s', JSON.stringify(err));
+      this.store.ensureSafeFallbackInitialized();
     }
-    this.markTabMounted(this.getActiveTabId());
   }
 
   private markTabMounted(tabId: ShuYoTabId): void {

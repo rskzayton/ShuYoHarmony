@@ -187,6 +187,60 @@ export class NativeSystemService {
       lower.startsWith('upwrp://');
   }
 
+  static buildWeComSsoJumpUrl(key: string): string {
+    const trimmed = key.trim();
+    if (!new RegExp('^[0-9a-fA-F]{6,128}$').test(trimmed)) {
+      return '';
+    }
+    const confirmUrl = `${ShuYoConstants.weComConfirmBase}?k=${encodeURIComponent(trimmed)}`;
+    return `wxwork://sso/jump?url=${encodeURIComponent(confirmUrl)}`;
+  }
+
+  static async openWeComSsoConfirm(key: string, uiContext?: UIContext): Promise<boolean> {
+    const schemeUrl = NativeSystemService.buildWeComSsoJumpUrl(key);
+    if (schemeUrl.length === 0) {
+      if (uiContext !== undefined) {
+        uiContext.getPromptAction().showToast({ message: '授权参数无效，请刷新二维码后重试' });
+      }
+      return false;
+    }
+
+    const ctx = NativeSystemService.resolveAbilityContext(uiContext);
+    if (ctx === undefined) {
+      if (uiContext !== undefined) {
+        uiContext.getPromptAction().showToast({ message: '当前环境无法拉起企业微信，请使用企业微信“扫一扫”' });
+      }
+      return false;
+    }
+
+    try {
+      const canOpen = bundleManager.canOpenLink('wxwork://');
+      if (!canOpen) {
+        if (uiContext !== undefined) {
+          uiContext.getPromptAction().showToast({
+            message: '未检测到企业微信客户端，请先安装企业微信或使用另一台设备扫码'
+          });
+        }
+        return false;
+      }
+    } catch (_err) {
+      // Proceed to openLink fallback below when canOpenLink is unsupported or restricted
+    }
+
+    try {
+      const opts: OpenLinkOptions = { appLinkingOnly: false };
+      await ctx.openLink(schemeUrl, opts);
+      return true;
+    } catch (_err) {
+      if (uiContext !== undefined) {
+        uiContext.getPromptAction().showToast({
+          message: '未能直接拉起企业微信授权页，请使用企业微信“扫一扫”扫描二维码'
+        });
+      }
+      return false;
+    }
+  }
+
   static async openAppSchemeLink(url: string, uiContext?: UIContext): Promise<boolean> {
     const trimmed = url.trim();
     if (!NativeSystemService.isAllowedAppScheme(trimmed)) {
