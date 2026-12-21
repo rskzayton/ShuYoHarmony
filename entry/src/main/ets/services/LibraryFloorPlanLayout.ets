@@ -71,6 +71,8 @@ interface MappedSegmentSeat {
  */
 export class LibraryFloorPlanLayout {
   static readonly defaultStudyAsset: string = 'library_booking/floor_plans/study_space.json';
+  static readonly qianweichang4fAsset: string = 'library_booking/floor_plans/qianweichang_4f.json';
+  static readonly qianweichang5fAsset: string = 'library_booking/floor_plans/qianweichang_5f.json';
 
   private static readonly venueFloorPlanRegistry: Map<string, string> =
     LibraryFloorPlanLayout.buildRegistry();
@@ -80,7 +82,22 @@ export class LibraryFloorPlanLayout {
   private static buildRegistry(): Map<string, string> {
     const reg = new Map<string, string>();
     reg.set('studySpace', LibraryFloorPlanLayout.defaultStudyAsset);
+    reg.set('qianweichang:4f', LibraryFloorPlanLayout.qianweichang4fAsset);
+    reg.set('qianweichang:5f', LibraryFloorPlanLayout.qianweichang5fAsset);
     return reg;
+  }
+
+  /**
+   * 按场馆、分区名称与座位数解析实景平面图配置键（钱伟长图书馆区分四楼与五楼）。
+   */
+  static resolveConfigKey(venueId: string, areaName: string = '', seatCount: number = 0): string {
+    if (venueId === 'qianweichang') {
+      if (areaName.includes('五') || areaName.includes('5') || seatCount === 123 || seatCount === 58) {
+        return 'qianweichang:5f';
+      }
+      return 'qianweichang:4f';
+    }
+    return venueId;
   }
 
   static registerVenueFloorPlan(venueId: string, rawAssetPath: string): void {
@@ -88,12 +105,17 @@ export class LibraryFloorPlanLayout {
     LibraryFloorPlanLayout.configCache.delete(venueId);
   }
 
-  static getFloorPlanConfig(venueId: string): ShuYoFloorPlanConfig | undefined {
-    const cached = LibraryFloorPlanLayout.configCache.get(venueId);
+  static getFloorPlanConfig(
+    venueId: string,
+    areaName: string = '',
+    seatCount: number = 0
+  ): ShuYoFloorPlanConfig | undefined {
+    const key = LibraryFloorPlanLayout.resolveConfigKey(venueId, areaName, seatCount);
+    const cached = LibraryFloorPlanLayout.configCache.get(key);
     if (cached !== undefined) {
       return cached;
     }
-    const assetPath = LibraryFloorPlanLayout.venueFloorPlanRegistry.get(venueId);
+    const assetPath = LibraryFloorPlanLayout.venueFloorPlanRegistry.get(key);
     if (assetPath === undefined || assetPath.length === 0) {
       return undefined;
     }
@@ -141,17 +163,17 @@ export class LibraryFloorPlanLayout {
       ringCenterY: JsonHelpers.num(root, 'ringCenterY', 631.0),
       segments: segments
     };
-    LibraryFloorPlanLayout.configCache.set(venueId, cfg);
+    LibraryFloorPlanLayout.configCache.set(key, cfg);
     return cfg;
   }
 
-  static getFloorPlanImageAsset(venueId: string): string {
-    const cfg = LibraryFloorPlanLayout.getFloorPlanConfig(venueId);
+  static getFloorPlanImageAsset(venueId: string, areaName: string = '', seatCount: number = 0): string {
+    const cfg = LibraryFloorPlanLayout.getFloorPlanConfig(venueId, areaName, seatCount);
     return cfg !== undefined ? cfg.imageAsset : '';
   }
 
-  static getFloorPlanAspectRatio(venueId: string): number {
-    const cfg = LibraryFloorPlanLayout.getFloorPlanConfig(venueId);
+  static getFloorPlanAspectRatio(venueId: string, areaName: string = '', seatCount: number = 0): number {
+    const cfg = LibraryFloorPlanLayout.getFloorPlanConfig(venueId, areaName, seatCount);
     if (cfg === undefined || cfg.imageHeight <= 0) {
       return 1680 / 1188;
     }
@@ -164,7 +186,12 @@ export class LibraryFloorPlanLayout {
     return m !== null ? m[1] : '';
   }
 
-  static normalizeSeatCode(seatLabel: string, areaName: string): ParsedSeatCode | undefined {
+  static normalizeSeatCode(
+    seatLabel: string,
+    areaName: string,
+    venueId: string = '',
+    seatCount: number = 0
+  ): ParsedSeatCode | undefined {
     const trimmed = seatLabel.trim();
     if (trimmed.length === 0) {
       return undefined;
@@ -181,12 +208,18 @@ export class LibraryFloorPlanLayout {
 
     const digitsOnly = new RegExp('^0*(\\d{1,3})$').exec(trimmed);
     if (digitsOnly !== null) {
+      const n = parseInt(digitsOnly[1], 10);
+      if (!Number.isFinite(n) || n <= 0) {
+        return undefined;
+      }
+      if (venueId === 'qianweichang') {
+        const isInner = areaName.includes('内') ||
+          (!areaName.includes('外') && seatCount > 0 && seatCount <= 65);
+        return { prefix: isInner ? 'IN' : 'OUT', num: n };
+      }
       const zoneLetter = LibraryFloorPlanLayout.extractZoneLetter(areaName);
       if (zoneLetter.length > 0) {
-        const n = parseInt(digitsOnly[1], 10);
-        if (Number.isFinite(n) && n > 0) {
-          return { prefix: zoneLetter, num: n };
-        }
+        return { prefix: zoneLetter, num: n };
       }
     }
     return undefined;
@@ -197,7 +230,14 @@ export class LibraryFloorPlanLayout {
     while (digits.length < 3) {
       digits = `0${digits}`;
     }
+    if (prefix === 'IN' || prefix === 'OUT') {
+      return digits;
+    }
     return `${prefix}${digits}`;
+  }
+
+  private static lookupKeyOf(prefix: string, num: number): string {
+    return `${prefix}:${LibraryFloorPlanLayout.formatNormalizedCode(prefix, num)}`;
   }
 
   static isSeatFree(seat: ShuYoLibrarySeat): boolean {
@@ -222,13 +262,18 @@ export class LibraryFloorPlanLayout {
   }
 
   static hasRealFloorPlan(venueId: string, areaName: string, seats: ShuYoLibrarySeat[]): boolean {
-    const cfg = LibraryFloorPlanLayout.getFloorPlanConfig(venueId);
+    const cfg = LibraryFloorPlanLayout.getFloorPlanConfig(venueId, areaName, seats.length);
     if (cfg === undefined || cfg.segments.length === 0 || seats.length === 0) {
       return false;
     }
     let matched = 0;
     for (let i = 0; i < seats.length; i++) {
-      const parsed = LibraryFloorPlanLayout.normalizeSeatCode(seats[i].seatLabel, areaName);
+      const parsed = LibraryFloorPlanLayout.normalizeSeatCode(
+        seats[i].seatLabel,
+        areaName,
+        venueId,
+        seats.length
+      );
       if (parsed !== undefined && LibraryFloorPlanLayout.findSegment(cfg, parsed.prefix, parsed.num) !== undefined) {
         matched++;
       }
@@ -266,7 +311,7 @@ export class LibraryFloorPlanLayout {
     areaName: string,
     seats: ShuYoLibrarySeat[]
   ): ShuYoFloorPlanPoint[] {
-    const cfg = LibraryFloorPlanLayout.getFloorPlanConfig(venueId);
+    const cfg = LibraryFloorPlanLayout.getFloorPlanConfig(venueId, areaName, seats.length);
     if (cfg === undefined) {
       return LibraryFloorPlanLayout.buildSequentialMatrixPoints(areaName, seats);
     }
@@ -280,7 +325,12 @@ export class LibraryFloorPlanLayout {
 
     for (let i = 0; i < seats.length; i++) {
       const seat = seats[i];
-      const parsed = LibraryFloorPlanLayout.normalizeSeatCode(seat.seatLabel, areaName);
+      const parsed = LibraryFloorPlanLayout.normalizeSeatCode(
+        seat.seatLabel,
+        areaName,
+        venueId,
+        seats.length
+      );
       const seg = parsed !== undefined
         ? LibraryFloorPlanLayout.findSegment(cfg, parsed.prefix, parsed.num)
         : undefined;
@@ -326,7 +376,7 @@ export class LibraryFloorPlanLayout {
           isQuiet: LibraryFloorPlanLayout.isSeatFree(seat),
           isRealFloorPlan: true
         });
-        codeToIdx.set(code, pointIdx);
+        codeToIdx.set(LibraryFloorPlanLayout.lookupKeyOf(parsed.prefix, parsed.num), pointIdx);
 
         const mapped: MappedSegmentSeat = {
           pointIdx: pointIdx,
@@ -364,26 +414,22 @@ export class LibraryFloorPlanLayout {
       const seg = item.segment;
 
       if (item.num - 1 >= seg.startNum) {
-        const leftCode = LibraryFloorPlanLayout.formatNormalizedCode(seg.prefix, item.num - 1);
-        const leftIdx = codeToIdx.get(leftCode);
+        const leftIdx = codeToIdx.get(LibraryFloorPlanLayout.lookupKeyOf(seg.prefix, item.num - 1));
         if (leftIdx !== undefined) {
           pt.leftNeighbor = LibraryFloorPlanLayout.summarizeSeat(out[leftIdx].seat, out[leftIdx].normalizedCode);
         }
       }
       if (item.num + 1 <= seg.endNum) {
-        const rightCode = LibraryFloorPlanLayout.formatNormalizedCode(seg.prefix, item.num + 1);
-        const rightIdx = codeToIdx.get(rightCode);
+        const rightIdx = codeToIdx.get(LibraryFloorPlanLayout.lookupKeyOf(seg.prefix, item.num + 1));
         if (rightIdx !== undefined) {
           pt.rightNeighbor = LibraryFloorPlanLayout.summarizeSeat(out[rightIdx].seat, out[rightIdx].normalizedCode);
         }
       }
 
       if (seg.oppositePrefix.length > 0 && seg.oppositeOffset !== 0) {
-        const oppCode = LibraryFloorPlanLayout.formatNormalizedCode(
-          seg.oppositePrefix,
-          item.num + seg.oppositeOffset
+        const oppIdx = codeToIdx.get(
+          LibraryFloorPlanLayout.lookupKeyOf(seg.oppositePrefix, item.num + seg.oppositeOffset)
         );
-        const oppIdx = codeToIdx.get(oppCode);
         if (oppIdx !== undefined) {
           pt.oppositeNeighbor = LibraryFloorPlanLayout.summarizeSeat(out[oppIdx].seat, out[oppIdx].normalizedCode);
         }

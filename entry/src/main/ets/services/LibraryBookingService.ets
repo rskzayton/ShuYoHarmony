@@ -61,7 +61,7 @@ export class LibraryBookingService {
   static readonly venues: ShuYoLibraryVenue[] = [
     { id: 'studySpace', name: '宝山24H学习空间', campusName: '宝山校区', areaNames: ['A区', 'B区', 'C区'] },
     { id: 'library', name: '宝山校本部图书馆', campusName: '宝山校区', areaNames: ['二楼东侧', '二楼西侧', '三楼阅览室'] },
-    { id: 'qianweichang', name: '钱伟长图书馆', campusName: '宝山校区', areaNames: ['四楼外圈', '四楼内圈'] },
+    { id: 'qianweichang', name: '钱伟长图书馆', campusName: '宝山校区', areaNames: ['四楼外圈', '四楼内圈', '五楼外圈', '五楼内圈'] },
     { id: 'scienceArt', name: '科艺中心共享空间', campusName: '宝山校区', areaNames: ['创作中心A', '创作中心B'] },
     { id: 'yanchang', name: '延长智能中心', campusName: '延长校区', areaNames: ['B区', 'C区'] },
     { id: 'wenhui', name: '延长文荟馆', campusName: '延长校区', areaNames: ['一楼自修区', '二楼自修区'] },
@@ -142,6 +142,18 @@ export class LibraryBookingService {
         return { prefix: 'B', count: 171, digits: 3 };
       }
       return { prefix: 'C', count: 109, digits: 3 };
+    }
+    if (venueId === 'qianweichang') {
+      if (areaIdx === 0) {
+        return { prefix: '', count: 248, digits: 3 };
+      }
+      if (areaIdx === 1) {
+        return { prefix: '', count: 56, digits: 3 };
+      }
+      if (areaIdx === 2) {
+        return { prefix: '', count: 123, digits: 3 };
+      }
+      return { prefix: '', count: 58, digits: 3 };
     }
     return { prefix: '', count: 40, digits: 3 };
   }

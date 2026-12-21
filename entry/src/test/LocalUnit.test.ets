@@ -3,8 +3,10 @@ import { ShanghaiClock } from '../main/ets/core/ShanghaiClock';
 import { ShuYoCampusCardBill } from '../main/ets/models/ShuYoModels';
 import { AnnouncementService } from '../main/ets/services/AnnouncementService';
 import { CampusCardService } from '../main/ets/services/CampusCardService';
+import { ExamQueryService } from '../main/ets/services/ExamQueryService';
 import { HttpClientService } from '../main/ets/services/HttpClientService';
 import { JsonHelpers } from '../main/ets/services/JsonHelpers';
+import { LibraryFloorPlanLayout } from '../main/ets/services/LibraryFloorPlanLayout';
 import { ScheduleService } from '../main/ets/services/ScheduleService';
 import { ShuYoAppStore } from '../main/ets/store/ShuYoAppStore';
 
@@ -75,6 +77,90 @@ export default function localUnitTest() {
         .assertEqual(ShuYoAppStore.bookingDedupeKey('cx:chaoxing:10086'));
       expect(ShuYoAppStore.bookingDedupeKey('cx:qianweichang:10086')).assertEqual('cx:10086');
       expect(ShuYoAppStore.bookingDedupeKey('there:42')).assertEqual('there:42');
+    });
+
+    it('examQueryServiceParsesTermsAndItemsCorrectly', 0, () => {
+      const sampleHtml =
+        '<select name="xnm" id="xnm">' +
+        '<option value=""></option>' +
+        '<option value="2026" selected="selected">2026-2027</option>' +
+        '<option value="2024">2024-2025</option>' +
+        '</select>' +
+        '<select name="xqm" id="xqm">' +
+        '<option value="3" selected="selected">秋</option>' +
+        '<option value="12">冬（2024及之前学年使用）</option>' +
+        '<option value="16">春</option>' +
+        '</select>';
+      const catalog = ExamQueryService.parseExamTermCatalog(sampleHtml, '2026-12-21');
+      expect(catalog.defaultKey).assertEqual('2026-3');
+      let has2026Winter = false;
+      let has2024Winter = false;
+      for (let i = 0; i < catalog.options.length; i++) {
+        if (catalog.options[i].key === '2026-12') {
+          has2026Winter = true;
+        }
+        if (catalog.options[i].key === '2024-12') {
+          has2024Winter = true;
+        }
+      }
+      expect(has2026Winter).assertEqual(false);
+      expect(has2024Winter).assertEqual(true);
+
+      const sampleJson: Record<string, Object> = {
+        'items': [
+          {
+            'kch': 'A101',
+            'kcmc': '高等数学',
+            'ksmc': '期末考试',
+            'kssj': '2026-12-10(08:30-10:30)',
+            'cdmc': 'AJ101',
+            'cdxqmc': '宝山校区',
+            'zwh': '12',
+            'jsxx': '1001/张三;1002/李四'
+          },
+          {
+            'kch': 'B202',
+            'kcmc': '数据结构',
+            'ksmc': '期末考试',
+            'kssj': '2026-12-29(13:30-15:30)',
+            'cdmc': 'BJ202',
+            'cdxqmc': '宝山校区',
+            'zwh': '28',
+            'jsxx': '2003/王五'
+          }
+        ]
+      };
+      const parsed = ExamQueryService.parseExamItems(sampleJson);
+      expect(parsed.length).assertEqual(2);
+      expect(parsed[0].teacherName).assertEqual('张三、李四');
+      expect(parsed[1].seatNumber).assertEqual('28');
+      expect(parsed[1].examDate).assertEqual('2026-12-29');
+      expect(parsed[1].timeRangeText).assertEqual('13:30-15:30');
+      const sorted = ExamQueryService.sortExamItems(parsed, '2026-12-21', '10:00');
+      expect(sorted[0].courseName).assertEqual('数据结构');
+      expect(sorted[1].courseName).assertEqual('高等数学');
+    });
+
+    it('qianweichangFloorPlanResolves4fAnd5fZones', 0, () => {
+      expect(LibraryFloorPlanLayout.resolveConfigKey('qianweichang', '四楼外圈', 248))
+        .assertEqual('qianweichang:4f');
+      expect(LibraryFloorPlanLayout.resolveConfigKey('qianweichang', '四楼内圈', 56))
+        .assertEqual('qianweichang:4f');
+      expect(LibraryFloorPlanLayout.resolveConfigKey('qianweichang', '五楼外圈', 123))
+        .assertEqual('qianweichang:5f');
+      expect(LibraryFloorPlanLayout.resolveConfigKey('qianweichang', '五楼内圈', 58))
+        .assertEqual('qianweichang:5f');
+      expect(LibraryFloorPlanLayout.resolveConfigKey('qianweichang', '阅览室', 58))
+        .assertEqual('qianweichang:5f');
+      expect(LibraryFloorPlanLayout.resolveConfigKey('studySpace', 'A区', 18))
+        .assertEqual('studySpace');
+
+      const outCode = LibraryFloorPlanLayout.normalizeSeatCode('028', '四楼外圈', 'qianweichang', 248);
+      expect(outCode !== undefined && outCode.prefix === 'OUT' && outCode.num === 28).assertEqual(true);
+      const inCode = LibraryFloorPlanLayout.normalizeSeatCode('012', '五楼内圈', 'qianweichang', 58);
+      expect(inCode !== undefined && inCode.prefix === 'IN' && inCode.num === 12).assertEqual(true);
+      expect(LibraryFloorPlanLayout.formatNormalizedCode('OUT', 28)).assertEqual('028');
+      expect(LibraryFloorPlanLayout.formatNormalizedCode('IN', 12)).assertEqual('012');
     });
   });
 }

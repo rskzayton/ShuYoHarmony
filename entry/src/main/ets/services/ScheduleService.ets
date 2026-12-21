@@ -8,6 +8,7 @@ import {
   ShuYoScheduleData,
   ShuYoUntimedCourse
 } from '../models/ShuYoModels';
+import { AuthService } from './AuthService';
 import { HttpClientService } from './HttpClientService';
 import { JsonHelpers } from './JsonHelpers';
 import { RawFileService } from './RawFileService';
@@ -17,6 +18,11 @@ export interface ShuYoCalendarPreset {
   label: string;
   startDate: string;
   maxWeek: number;
+  yearCode: string;
+  termCode: string;
+  graduateTermCode: string;
+  academicYearName: string;
+  termName: string;
 }
 
 interface GraduatePlacement {
@@ -75,11 +81,71 @@ export class ScheduleService {
   }
 
   static readonly calendarPresets: ShuYoCalendarPreset[] = [
-    { id: '2026-autumn', label: '2026-2027 秋季学期', startDate: '2026-09-14', maxWeek: 18 },
-    { id: '2026-spring', label: '2026-2027 春季学期', startDate: '2027-02-22', maxWeek: 18 },
-    { id: '2026-summer', label: '2026-2027 夏季实践', startDate: '2027-06-28', maxWeek: 4 },
-    { id: '2027-autumn', label: '2027-2028 秋季学期', startDate: '2027-09-06', maxWeek: 18 }
+    {
+      id: '2025-spring',
+      label: '2025-2026 春季学期',
+      startDate: '2026-03-02',
+      maxWeek: 18,
+      yearCode: '2025',
+      termCode: '16',
+      graduateTermCode: '20253',
+      academicYearName: '2025-2026',
+      termName: '春'
+    },
+    {
+      id: '2026-autumn',
+      label: '2026-2027 秋季学期',
+      startDate: '2026-09-14',
+      maxWeek: 18,
+      yearCode: '2026',
+      termCode: '3',
+      graduateTermCode: '20261',
+      academicYearName: '2026-2027',
+      termName: '秋'
+    },
+    {
+      id: '2026-spring',
+      label: '2026-2027 春季学期',
+      startDate: '2027-02-22',
+      maxWeek: 18,
+      yearCode: '2026',
+      termCode: '16',
+      graduateTermCode: '20263',
+      academicYearName: '2026-2027',
+      termName: '春'
+    },
+    {
+      id: '2026-summer',
+      label: '2026-2027 夏季实践',
+      startDate: '2027-06-28',
+      maxWeek: 4,
+      yearCode: '2026',
+      termCode: '32',
+      graduateTermCode: '20264',
+      academicYearName: '2026-2027',
+      termName: '夏'
+    },
+    {
+      id: '2027-autumn',
+      label: '2027-2028 秋季学期',
+      startDate: '2027-09-06',
+      maxWeek: 18,
+      yearCode: '2027',
+      termCode: '3',
+      graduateTermCode: '20271',
+      academicYearName: '2027-2028',
+      termName: '秋'
+    }
   ];
+
+  private static presetById(id: string): ShuYoCalendarPreset {
+    for (let i = 0; i < ScheduleService.calendarPresets.length; i++) {
+      if (ScheduleService.calendarPresets[i].id === id) {
+        return ScheduleService.calendarPresets[i];
+      }
+    }
+    return ScheduleService.calendarPresets[1];
+  }
 
   private static pad2(val: number): string {
     return val < 10 ? `0${val}` : `${val}`;
@@ -172,43 +238,64 @@ export class ScheduleService {
     const yearStr = term.academicYearName.trim();
     const termName = term.termName.trim();
     const termCode = term.termCode.trim();
+    const is2025Year = yearStr.includes('2025-2026') || term.yearCode.trim() === '2025';
     const is2026Year = yearStr.includes('2026-2027') || term.yearCode.trim() === '2026';
     const is2027Year = yearStr.includes('2027-2028') || term.yearCode.trim() === '2027';
 
+    if (is2025Year && (termName.includes('春') || termCode === '16')) {
+      return ScheduleService.presetById('2025-spring');
+    }
     if (is2026Year) {
       if (termName.includes('秋') || termCode === '3') {
-        return ScheduleService.calendarPresets[0];
+        return ScheduleService.presetById('2026-autumn');
       }
       if (termName.includes('春') || termCode === '16') {
-        return ScheduleService.calendarPresets[1];
+        return ScheduleService.presetById('2026-spring');
       }
       if (termName.includes('夏') || termCode === '32') {
-        return ScheduleService.calendarPresets[2];
+        return ScheduleService.presetById('2026-summer');
       }
     }
     if (is2027Year && (termName.includes('秋') || termCode === '3')) {
-      return ScheduleService.calendarPresets[3];
+      return ScheduleService.presetById('2027-autumn');
     }
 
     const todayStr = ScheduleService.getTodayDateStr();
+    if (todayStr < '2026-08-31') {
+      return ScheduleService.presetById('2025-spring');
+    }
     if (todayStr < '2027-02-08') {
-      return ScheduleService.calendarPresets[0];
+      return ScheduleService.presetById('2026-autumn');
     }
     if (todayStr <= '2027-06-27') {
-      return ScheduleService.calendarPresets[1];
+      return ScheduleService.presetById('2026-spring');
     }
     if (todayStr <= '2027-08-22') {
-      return ScheduleService.calendarPresets[2];
+      return ScheduleService.presetById('2026-summer');
     }
     if (todayStr <= '2027-11-30') {
-      return ScheduleService.calendarPresets[3];
+      return ScheduleService.presetById('2027-autumn');
     }
     const inferred = ShanghaiClock.inferFallbackPreset(todayStr);
+    const inferYear = inferred.startDate.length >= 4 ? inferred.startDate.substring(0, 4) : '2028';
+    const isAutumn = inferred.label.includes('秋');
+    const isSpring = inferred.label.includes('春');
+    const inferredAcademicYear = isAutumn
+      ? `${inferYear}-${parseInt(inferYear, 10) + 1}`
+      : `${parseInt(inferYear, 10) - 1}-${inferYear}`;
+    const inferredTermCode = isAutumn ? '3' : (isSpring ? '16' : '32');
+    const inferredGradDigit = isAutumn ? '1' : (isSpring ? '3' : '4');
+    const inferredGradYear = isAutumn ? inferYear : String(parseInt(inferYear, 10) - 1);
     return {
       id: inferred.id,
       label: inferred.label,
       startDate: inferred.startDate,
-      maxWeek: inferred.maxWeek
+      maxWeek: inferred.maxWeek,
+      yearCode: inferredGradYear,
+      termCode: inferredTermCode,
+      graduateTermCode: `${inferredGradYear}${inferredGradDigit}`,
+      academicYearName: inferredAcademicYear,
+      termName: isAutumn ? '秋' : (isSpring ? '春' : '夏')
     };
   }
 
@@ -266,25 +353,51 @@ export class ScheduleService {
     return firstNonEmpty;
   }
 
-  static async fetchLiveSchedule(useWebVpn: boolean = false): Promise<ShuYoScheduleData> {
+  static async fetchLiveSchedule(
+    useWebVpn: boolean = false,
+    overrideYearCode: string = '',
+    overrideTermCode: string = ''
+  ): Promise<ShuYoScheduleData> {
     const jwxtBase = HttpClientService.maybeWebVpnUrl(ShuYoConstants.jwxtBaseUrl, useWebVpn);
     const indexUrl = `${jwxtBase}${ShuYoConstants.jwxtScheduleIndexPath}`;
-    const indexResp = await HttpClientService.getWithRedirects(indexUrl, 10, {
+    const indexHeaders: Record<string, string> = {
       'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       'Referer': `${jwxtBase}/jwglxt/xtgl/index_initMenu.html?jsdm=xs&echarts=1`
-    });
-    if (indexResp.statusCode === 401 ||
+    };
+    let indexResp = await HttpClientService.getWithRedirects(indexUrl, 10, indexHeaders);
+    let isExpired = indexResp.statusCode === 401 ||
       indexResp.statusCode === 403 ||
       indexResp.statusCode === 901 ||
       indexResp.statusCode < 200 ||
       indexResp.statusCode >= 300 ||
       ScheduleService.indicatesSsoLogin(indexResp.location) ||
-      ScheduleService.indicatesSsoLogin(indexResp.body)) {
+      ScheduleService.indicatesSsoLogin(indexResp.body);
+    if (isExpired) {
+      // 教务会话过期时先尝试利用 SHU_OAUTH2 静默重登一次
+      const reauthed = await AuthService.trySilentAcademicReauth(useWebVpn);
+      if (reauthed) {
+        indexResp = await HttpClientService.getWithRedirects(indexUrl, 10, indexHeaders);
+        isExpired = indexResp.statusCode === 401 ||
+          indexResp.statusCode === 403 ||
+          indexResp.statusCode === 901 ||
+          indexResp.statusCode < 200 ||
+          indexResp.statusCode >= 300 ||
+          ScheduleService.indicatesSsoLogin(indexResp.location) ||
+          ScheduleService.indicatesSsoLogin(indexResp.body);
+      }
+    }
+    if (isExpired) {
       throw new Error('教务系统登录已失效，请重新登录');
     }
 
-    const yearCode = ScheduleService.extractSelectedTermValue(indexResp.body, 'xnm');
-    const termCode = ScheduleService.extractSelectedTermValue(indexResp.body, 'xqm');
+    const cleanOverrideYear = overrideYearCode.trim();
+    const cleanOverrideTerm = overrideTermCode.trim();
+    const yearCode = cleanOverrideYear.length > 0 && cleanOverrideTerm.length > 0
+      ? cleanOverrideYear
+      : ScheduleService.extractSelectedTermValue(indexResp.body, 'xnm');
+    const termCode = cleanOverrideYear.length > 0 && cleanOverrideTerm.length > 0
+      ? cleanOverrideTerm
+      : ScheduleService.extractSelectedTermValue(indexResp.body, 'xqm');
     if (yearCode.length === 0 || termCode.length === 0) {
       throw new Error('未能识别当前学年学期，请重新登录');
     }
@@ -404,7 +517,11 @@ export class ScheduleService {
     return '';
   }
 
-  static async fetchGraduateLiveSchedule(expectedStudentId: string, useWebVpn: boolean = false): Promise<ShuYoScheduleData> {
+  static async fetchGraduateLiveSchedule(
+    expectedStudentId: string,
+    useWebVpn: boolean = false,
+    overrideGraduateTerm: string = ''
+  ): Promise<ShuYoScheduleData> {
     const userInfoUrl = HttpClientService.maybeWebVpnUrl(ScheduleService.yjsUserInfoUrl, useWebVpn);
     const portalUrl = HttpClientService.maybeWebVpnUrl(ScheduleService.yjsPortalUrl, useWebVpn);
     const moduleEntryUrl = HttpClientService.maybeWebVpnUrl(ScheduleService.yjsModuleEntryUrl, useWebVpn);
@@ -453,7 +570,9 @@ export class ScheduleService {
       throw new Error('研究生系统未提供可查询的学期');
     }
     const firstTermRow = JsonHelpers.asObject(catRows[0]);
-    const rawTerm = JsonHelpers.str(firstTermRow, 'XNXQDM').trim();
+    const cleanOverride = overrideGraduateTerm.trim();
+    const useOverride = new RegExp('^\\d{4}[1-4]$').test(cleanOverride);
+    const rawTerm = useOverride ? cleanOverride : JsonHelpers.str(firstTermRow, 'XNXQDM').trim();
     if (!new RegExp('^\\d{4}[1-4]$').test(rawTerm)) {
       throw new Error('未能识别研究生系统当前学期');
     }

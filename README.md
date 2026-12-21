@@ -15,18 +15,20 @@
 
 ## 已知问题与下一步目标
 
-本版（`v0.6.1-beta.1` Beta 预览版）基于 `v0.6.0.2` 完成了三大核心改造及安全/性能/生命周期加固，重点修复与打通了以下内容：
+本版（`v0.7.0-beta.1` Beta 预览版）基于 `v0.6.1-beta.1` 持续迭代，主要新增与优化如下：
 
-1. **WebVPN 全局链路贯通**：补齐网关域名归一化、显式端口保留、首次缺失 `webvpn-token` 自动握手与过期重握手重试；在登录页新增“校外 WebVPN 模式”开关，并将 `useWebVpn` 贯通账号密码、二步验证、企业微信扫码、研究生登录及课表、一卡通、公告、空教室、动态口令等核心服务。
-2. **图书馆座位预约闭环加固**：非演示模式断网或失效时严禁写入假本地预约；补齐超星与 `there.shu.edu.cn` 远端取消（含二次确认弹窗）与“我的预约”拉取合并，统一预约去重键避免跨馆区重复记录。
-3. **通知公告滑动与全屏图片预览**：详情半模态重构为 `Column + Scroll(.layoutWeight(1))` 并配置 `nestedScroll`，图片预览改为全屏 `bindContentCover`，正文改为顶部“复制正文”按钮并升级长列表为 `Repeat(...).virtualScroll()`。
-4. **安全合规、桌面卡片与性能治理**：加固硬件 Asset 存储与 `v2` 代际分片（修正错误码并保留原始 `BusinessError`）、开启 Release 顶层安全混淆、修复启动主题同步时机与跨进程卡片尺寸独占存储（`shuyo_widget_dims_prefs`）、新增东八区统一时钟 `ShanghaiClock` 适配 `2*2` 桌面卡片跨天刷新、共享 `rcp.Session` 防并发误杀、修复课前提醒串行队列及录播并发鉴权隔离。
+1. **底栏滑动胶囊与主页面横向滑动动效**：重构悬浮液态玻璃底栏为唯一一枚滑动指示胶囊，彻底解决切换页面时新旧阴影同时出现的问题；主页面容器升级为原生 `Tabs` 横向滑动切换（`.scrollable(false)` 防横向手势冲突）。
+2. **本科教务考试信息查询（`N358105`）**：新增 `ExamQueryService` 与 `ExamSchedulePage`，支持校园网直连 / WebVPN / 静默重登、学年学期筛选（自动过滤 `2024及之前` 冬季学期）、教师工号清洗、考前倒计时排序、座号铭牌及详情弹窗一键复制，入口位于日程页周次条右侧与首页工具箱。
+3. **日程页学期切换提示与校历预设联动**：周次栏下方新增可关闭小提示（点击直达“起始周”半模态）；校历预设补齐学年学期码并在已登录态下自动同步对应学期课表。
+4. **钱伟长图书馆座位分布图与校本部惯例说明**：合入钱伟长四/五楼 `2000×1525` 原图与实景选座配置（支持全屏双指缩放/拖拽预览）；明确讲解宝山校本部图书馆日常几乎不使用线上预约、惯例为「先到先得」。
+5. **补齐上游 GPL-3.0 `LICENSE`**：从 `shuosc/ShuYo` 原样补齐仓库根目录 `LICENSE`（并在 `entry/oh-package.json5` 与设置页标明归属）。
+6. **继承 `v0.6.1-beta.1` 核心底座**：全局 WebVPN 链路贯通、通知公告 `nestedScroll` 滑动与全屏图片预览、图书馆预约假成功拦截与远端取消/列表同步、硬件 Asset 存储与 Release 顶层混淆、东八区桌面卡片与性能优化。
 
 **Beta 待真机实测收敛项**（本版不宣称已完成全部实网验证）：
-- 校外蜂窝网络下 WebVPN 全链路实网登录与各业务接口兼容性；
-- `there.shu.edu.cn`（`/api/v3/my/bookings`、`DELETE/POST cancel`）与超星（`/data/apps/seat/cancel`、`/data/apps/seat/reservelist`）真实报文确认；
-- 课程评课（`api.shuyo.work`）本科最小化证明 Cookie（仅 `JSESSIONID`/`route`）兼容性；
-- Release 混淆（`-enable-toplevel-obfuscation -compact -remove-log`）真机运行态回归。
+- 底栏滑动胶囊与 `Tabs` 横向切换真机手感与手势兼容性；
+- 考试查询（`kscx_cxXsksxxIndex.html?doType=query&gnmkdm=N358105`）与校历预设切换课表实网核验；
+- 钱伟长四/五楼实景选座叠加坐标局部点位精校；
+- 校外 WebVPN 全链路、`there`/超星取消与列表接口、评课最小化 Cookie（仅 `JSESSIONID`/`route`）兼容性及 Release 混淆运行态回归。
 
 ## 项目信息
 
@@ -34,7 +36,7 @@
 |---|---|
 | 应用名称 | `SHU友` |
 | Bundle Name | `com.rsk2ayton.shuyo.harmony` |
-| 当前版本 | `v0.6.1-beta.1`（`versionCode: 1000007`） |
+| 当前版本 | `v0.7.0-beta.1`（`versionCode: 1000008`） |
 | 目标 / 兼容 SDK | `HarmonyOS 26.0.0`（Stage 模型 / ArkUI V2） |
 | 支持设备 | `phone` |
 
@@ -43,7 +45,7 @@
 前往本仓库的 [Releases 页面](https://github.com/rsk2ayton-dev/ShuYoHarmony/releases) 下载对应版本的安装包。
 
 > [!NOTE]
-> Release 附件中的 `ShuYoHarmony-v0.6.1-beta.1-unsigned.hap` 为**未签名（unsigned）** HAP 安装包（本仓库不包含签名密钥）。  
+> Release 附件中的 `ShuYoHarmony-v0.7.0-beta.1-unsigned.hap` 为**未签名（unsigned）** HAP 安装包（本仓库不包含签名密钥）。  
 > 如需在真机安装运行，请在 DevEco Studio 中配置自动签名（或执行 `devecocli signature generate` 后运行 `devecocli run`），或使用您自己的 HarmonyOS 签名证书与 Profile 对 HAP 进行签名后再安装。
 
 ## 构建与开发
@@ -79,4 +81,4 @@ ShuYoHarmony/
 
 ## 开源许可与致谢
 
-本项目改编自开源项目 [shuosc/ShuYo](https://github.com/shuosc/ShuYo)，沿用其 GNU General Public License v3.0（GPL-3.0）开源协议。感谢原作者与贡献者们的付出。
+本项目改编自开源项目 [shuosc/ShuYo](https://github.com/shuosc/ShuYo)，沿用其 [GNU General Public License v3.0（GPL-3.0）](LICENSE) 开源协议。感谢原作者与贡献者们的付出。

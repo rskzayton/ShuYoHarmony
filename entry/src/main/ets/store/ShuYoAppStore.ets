@@ -27,11 +27,12 @@ import { ChaoxingBookingService } from '../services/ChaoxingBookingService';
 import { ClassReminderService } from '../services/ClassReminderService';
 import { CourseRecordingService } from '../services/CourseRecordingService';
 import { CourseReviewService } from '../services/CourseReviewService';
+import { ExamQueryService } from '../services/ExamQueryService';
 import { ShuYoCookieJar } from '../services/HttpClientService';
 import { LibraryBookingService } from '../services/LibraryBookingService';
 import { NativeSystemService } from '../services/NativeSystemService';
 import { PreferencesService } from '../services/PreferencesService';
-import { ScheduleService } from '../services/ScheduleService';
+import { ScheduleService, ShuYoCalendarPreset } from '../services/ScheduleService';
 import { ScheduleWidgetService } from '../services/ScheduleWidgetService';
 import { WebVpnAuthService } from '../services/WebVpnAuthService';
 import { JsonHelpers } from '../services/JsonHelpers';
@@ -65,6 +66,7 @@ export class ShuYoAppStore {
   private static readonly keyCampusCardCache: string = 'shuyo_campus_card_cache_v1';
   private static readonly keyProgressCache: string = 'shuyo_academic_progress_cache_v1';
   private static readonly keyCustomTermStartDate: string = 'shuyo_schedule_custom_start_date_v1';
+  private static readonly keySelectedTermOverride: string = 'shuyo_selected_term_override_v1';
   private static readonly keyCustomNickname: string = 'shuyo_custom_nickname_v1';
   private static readonly keyCustomAvatarUri: string = 'shuyo_custom_avatar_uri_v1';
 
@@ -84,6 +86,9 @@ export class ShuYoAppStore {
   @Trace activeTabIndex: number = 0;
   @Trace currentWeek: number = 1;
   @Trace customTermStartDate: string = '';
+  @Trace selectedTermYearCode: string = '';
+  @Trace selectedTermCode: string = '';
+  @Trace selectedGraduateTermCode: string = '';
   @Trace dataRevision: number = 0;
 
   @Trace scheduleCollections: ShuYoScheduleCollection[] = [];
@@ -252,6 +257,15 @@ export class ShuYoAppStore {
     this.isDemoMode = PreferencesService.getBoolean(ShuYoAppStore.keyDemoMode, false);
     this.studentId = PreferencesService.getString(ShuYoAppStore.keyStudentId, '');
     this.customTermStartDate = PreferencesService.getString(ShuYoAppStore.keyCustomTermStartDate, '');
+    const savedTermRaw = PreferencesService.getString(ShuYoAppStore.keySelectedTermOverride, '');
+    if (savedTermRaw.length > 0) {
+      const savedTermObj = JsonHelpers.parseObject(savedTermRaw);
+      if (savedTermObj !== undefined) {
+        this.selectedTermYearCode = JsonHelpers.str(savedTermObj, 'yearCode', '').trim();
+        this.selectedTermCode = JsonHelpers.str(savedTermObj, 'termCode', '').trim();
+        this.selectedGraduateTermCode = JsonHelpers.str(savedTermObj, 'graduateTermCode', '').trim();
+      }
+    }
     this.customNickname = PreferencesService.getString(ShuYoAppStore.keyCustomNickname, '').trim();
     const savedAvatar = PreferencesService.getString(ShuYoAppStore.keyCustomAvatarUri, '').trim();
     if (savedAvatar.startsWith('file://')) {
@@ -390,6 +404,7 @@ export class ShuYoAppStore {
    */
   clearBusinessCaches(): void {
     AnnouncementService.clearCache();
+    ExamQueryService.clearCache();
     PreferencesService.remove(ShuYoAppStore.keyCampusCardCache);
     PreferencesService.remove(ShuYoAppStore.keyProgressCache);
     this.announcements = [];
@@ -409,6 +424,7 @@ export class ShuYoAppStore {
     AuthService.clearPendingChallenge();
     ShuYoCookieJar.clearAll();
     AnnouncementService.clearCache();
+    ExamQueryService.clearCache();
     CampusCardService.clearSession();
     CourseRecordingService.clearSession();
     CourseReviewService.clearStudentToken();
@@ -425,6 +441,9 @@ export class ShuYoAppStore {
     this.hasCompletedOnboarding = false;
     this.activeTabIndex = 0;
     this.customTermStartDate = '';
+    this.selectedTermYearCode = '';
+    this.selectedTermCode = '';
+    this.selectedGraduateTermCode = '';
     this.currentWeek = this.computeActualCurrentWeek();
     this.statusBanner = '';
     this.scheduleCollections = [];
@@ -457,6 +476,7 @@ export class ShuYoAppStore {
     PreferencesService.remove(ShuYoAppStore.keyCampusCardCache);
     PreferencesService.remove(ShuYoAppStore.keyProgressCache);
     PreferencesService.remove(ShuYoAppStore.keyCustomTermStartDate);
+    PreferencesService.remove(ShuYoAppStore.keySelectedTermOverride);
     this.refreshNativeIntegrations();
     this.dataRevision++;
   }
@@ -551,10 +571,78 @@ export class ShuYoAppStore {
 
   resetTermStartDateToDefault(): void {
     this.customTermStartDate = '';
+    this.selectedTermYearCode = '';
+    this.selectedTermCode = '';
+    this.selectedGraduateTermCode = '';
     PreferencesService.remove(ShuYoAppStore.keyCustomTermStartDate);
+    PreferencesService.remove(ShuYoAppStore.keySelectedTermOverride);
     this.currentWeek = this.computeActualCurrentWeek();
     this.refreshNativeIntegrations();
     this.dataRevision++;
+  }
+
+  /**
+   * 切换校历预设并同步对应学期的真实课表（已登录态下自动按学年/学期码重新拉取）。
+   */
+  async switchToCalendarPreset(preset: ShuYoCalendarPreset): Promise<string> {
+    this.selectedTermYearCode = preset.yearCode;
+    this.selectedTermCode = preset.termCode;
+    this.selectedGraduateTermCode = preset.graduateTermCode;
+    const termOverridePayload: Record<string, string> = {
+      'yearCode': preset.yearCode,
+      'termCode': preset.termCode,
+      'graduateTermCode': preset.graduateTermCode
+    };
+    PreferencesService.setString(ShuYoAppStore.keySelectedTermOverride, JSON.stringify(termOverridePayload));
+    this.setCustomTermStartDate(preset.startDate);
+
+    if (this.isDemoMode) {
+      const nextTerm: ShuYoScheduleData = {
+        term: {
+          yearCode: preset.yearCode,
+          termCode: preset.termCode,
+          academicYearName: preset.academicYearName,
+          termName: preset.termName,
+          studentName: this.scheduleData.term.studentName,
+          studentId: this.scheduleData.term.studentId,
+          className: this.scheduleData.term.className
+        },
+        sessions: this.scheduleData.sessions,
+        untimedCourses: this.scheduleData.untimedCourses,
+        fetchedAt: new Date().toISOString(),
+        maxWeek: Math.max(this.scheduleData.maxWeek, preset.maxWeek)
+      };
+      this.replacePrimarySchedule(nextTerm);
+      return `已切换至 ${preset.label}（演示模式）`;
+    }
+
+    if (this.isLoggedIn && this.studentId.length > 0) {
+      const syncMsg = await this.syncSchedule();
+      if (this.statusBanner.length > 0) {
+        return `已应用 ${preset.label} 起始周，但${syncMsg}`;
+      }
+      if (this.scheduleData.sessions.length === 0) {
+        return `已切换至 ${preset.label}（当前暂无排课）`;
+      }
+      return `已切换至 ${preset.label}：${syncMsg}`;
+    }
+
+    return `已应用 ${preset.label} 起始周，登录后可同步该学期课表`;
+  }
+
+  /**
+   * 恢复默认校历并在已登录态下同步教务系统默认当前学期课表。
+   */
+  async restoreDefaultCalendarAndSync(): Promise<string> {
+    this.resetTermStartDateToDefault();
+    if (this.isLoggedIn && !this.isDemoMode && this.studentId.length > 0) {
+      const syncMsg = await this.syncSchedule();
+      if (this.statusBanner.length > 0) {
+        return `已恢复默认校历，但${syncMsg}`;
+      }
+      return `已恢复默认校历并同步（${this.getEffectiveTermStartDate()} 起）`;
+    }
+    return `已恢复默认校历（${this.getEffectiveTermStartDate()} 起）`;
   }
 
   async setReminderEnabled(enabled: boolean, context?: common.UIAbilityContext): Promise<string> {
@@ -853,8 +941,16 @@ export class ShuYoAppStore {
     this.statusBanner = '';
     try {
       const live = this.campusSystem === ShuYoCampusSystem.GRADUATE
-        ? await ScheduleService.fetchGraduateLiveSchedule(this.studentId, this.useWebVpn)
-        : await ScheduleService.fetchLiveSchedule(this.useWebVpn);
+        ? await ScheduleService.fetchGraduateLiveSchedule(
+            this.studentId,
+            this.useWebVpn,
+            this.selectedGraduateTermCode
+          )
+        : await ScheduleService.fetchLiveSchedule(
+            this.useWebVpn,
+            this.selectedTermYearCode,
+            this.selectedTermCode
+          );
       this.replacePrimarySchedule(live);
       this.statusBanner = '';
       return `已同步 ${live.sessions.length} 节课程安排`;

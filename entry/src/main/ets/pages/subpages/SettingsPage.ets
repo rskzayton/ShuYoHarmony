@@ -562,6 +562,12 @@ export struct SettingsPage {
               Text(`改编自开源项目 shuosc/ShuYo · Bundle: ${this.bundleMeta.bundleName}`)
                 .fontSize(11)
                 .fontColor(this.store.colors.textMuted)
+              Text('开源许可：GPL-3.0（源自 shuosc/ShuYo）')
+                .fontSize(11)
+                .fontColor(this.store.colors.accent)
+                .onClick(() => {
+                  NativeSystemService.openExternalUrl('https://github.com/shuosc/ShuYo/blob/main/LICENSE', this.getUIContext());
+                })
               Text('查看 ShuYoHarmony 开源仓库')
                 .fontSize(12)
                 .fontColor(this.store.colors.accent)

@@ -20,7 +20,9 @@ struct Index {
   @Local mountedRate: boolean = false;
   @Local mountedProgress: boolean = false;
   @Local mountedSchedule: boolean = false;
+  @Local dockInnerWidth: number = 0;
   private store: ShuYoAppStore = ShuYoAppStore.instance();
+  private tabsController: TabsController = new TabsController();
 
   aboutToAppear(): void {
     this.store.initIfNeeded();
@@ -44,15 +46,30 @@ struct Index {
 
   private switchTabWithMotion(idx: number): void {
     const tabs = this.store.supportedTabs;
-    if (idx >= 0 && idx < tabs.length) {
-      this.markTabMounted(tabs[idx]);
+    if (idx < 0 || idx >= tabs.length) {
+      return;
     }
-    this.getUIContext()?.animateTo({
-      duration: 260,
-      curve: ShuYoMotion.snappySpring
-    }, () => {
-      this.store.setActiveTabIndex(idx);
-    });
+    this.markTabMounted(tabs[idx]);
+    this.store.setActiveTabIndex(idx);
+    this.tabsController.changeIndex(idx);
+  }
+
+  private getActiveDockPillWidth(): number {
+    const count = this.store.supportedTabs.length;
+    if (this.dockInnerWidth <= 0 || count <= 0) {
+      return 0;
+    }
+    return this.dockInnerWidth / count;
+  }
+
+  private getActiveDockPillOffset(): number {
+    const pillW = this.getActiveDockPillWidth();
+    if (pillW <= 0) {
+      return 0;
+    }
+    const maxIdx = Math.max(0, this.store.supportedTabs.length - 1);
+    const clampedIdx = Math.max(0, Math.min(this.store.activeTabIndex, maxIdx));
+    return pillW * clampedIdx;
   }
 
   private getTabLabel(tabId: ShuYoTabId): string {
@@ -253,56 +270,55 @@ struct Index {
         this.renderOnboarding()
       } else {
         Stack({ alignContent: Alignment.Bottom }) {
-          // Persistent lazy-mounted tabs layered over ambient gradient wash
-          Stack({ alignContent: Alignment.TopStart }) {
-            if (this.mountedHome || this.getActiveTabId() === ShuYoTabId.HOME) {
-              Column() {
-                HomeDashboardView({ navStack: this.navStack })
+          // 原生 Tabs 横向滑动切换，彻底隔离各页面卡片阴影避免切换瞬间重叠
+          Tabs({
+            barPosition: BarPosition.End,
+            index: this.store.activeTabIndex,
+            controller: this.tabsController
+          }) {
+            ForEach(this.store.supportedTabs, (tabId: ShuYoTabId) => {
+              TabContent() {
+                if (tabId === ShuYoTabId.HOME) {
+                  HomeDashboardView({ navStack: this.navStack })
+                } else if (tabId === ShuYoTabId.RATE) {
+                  if (this.mountedRate || this.getActiveTabId() === ShuYoTabId.RATE) {
+                    RateHomeView({ navStack: this.navStack })
+                      .onAppear(() => {
+                        this.mountedRate = true;
+                      })
+                  }
+                } else if (tabId === ShuYoTabId.PROGRESS) {
+                  if (this.mountedProgress || this.getActiveTabId() === ShuYoTabId.PROGRESS) {
+                    AcademicProgressView({ navStack: this.navStack })
+                      .onAppear(() => {
+                        this.mountedProgress = true;
+                      })
+                  }
+                } else {
+                  if (this.mountedSchedule || this.getActiveTabId() === ShuYoTabId.SCHEDULE) {
+                    AcademicScheduleView({ navStack: this.navStack })
+                      .onAppear(() => {
+                        this.mountedSchedule = true;
+                      })
+                  }
+                }
               }
               .width('100%')
               .height('100%')
-              .visibility(this.getActiveTabId() === ShuYoTabId.HOME ? Visibility.Visible : Visibility.None)
-              .onAppear(() => {
-                this.mountedHome = true;
-              })
-            }
-
-            if (this.mountedRate || this.getActiveTabId() === ShuYoTabId.RATE) {
-              Column() {
-                RateHomeView({ navStack: this.navStack })
-              }
-              .width('100%')
-              .height('100%')
-              .visibility(this.getActiveTabId() === ShuYoTabId.RATE ? Visibility.Visible : Visibility.None)
-              .onAppear(() => {
-                this.mountedRate = true;
-              })
-            }
-
-            if (this.mountedProgress || this.getActiveTabId() === ShuYoTabId.PROGRESS) {
-              Column() {
-                AcademicProgressView({ navStack: this.navStack })
-              }
-              .width('100%')
-              .height('100%')
-              .visibility(this.getActiveTabId() === ShuYoTabId.PROGRESS ? Visibility.Visible : Visibility.None)
-              .onAppear(() => {
-                this.mountedProgress = true;
-              })
-            }
-
-            if (this.mountedSchedule || this.getActiveTabId() === ShuYoTabId.SCHEDULE) {
-              Column() {
-                AcademicScheduleView({ navStack: this.navStack })
-              }
-              .width('100%')
-              .height('100%')
-              .visibility(this.getActiveTabId() === ShuYoTabId.SCHEDULE ? Visibility.Visible : Visibility.None)
-              .onAppear(() => {
-                this.mountedSchedule = true;
-              })
-            }
+            }, (tabId: ShuYoTabId): string => tabId)
           }
+          .barHeight(0)
+          .scrollable(false)
+          .animationDuration(260)
+          .onChange((idx: number) => {
+            const tabs = this.store.supportedTabs;
+            if (idx >= 0 && idx < tabs.length) {
+              this.markTabMounted(tabs[idx]);
+              if (this.store.activeTabIndex !== idx) {
+                this.store.setActiveTabIndex(idx);
+              }
+            }
+          })
           .width('100%')
           .height('100%')
           .linearGradient({
@@ -310,39 +326,68 @@ struct Index {
             colors: ShuYoGlass.ambientGradientColors(this.store.colors)
           })
 
-          // Floating HarmonyOS 7.0 liquid glass bottom dock
+          // Floating HarmonyOS liquid glass bottom dock with single sliding pill indicator
           Row() {
-            ForEach(this.store.supportedTabs, (tabId: ShuYoTabId, idx: number) => {
-              Column({ space: 2 }) {
-                SymbolGlyph(this.getTabSymbolResource(tabId, this.store.activeTabIndex === idx))
-                  .fontSize(21)
-                  .fontColor([this.getTabColor(idx)])
-                  .scale({
-                    x: this.store.activeTabIndex === idx ? 1.08 : 1.0,
-                    y: this.store.activeTabIndex === idx ? 1.08 : 1.0
+            Stack({ alignContent: Alignment.Start }) {
+              // 唯一滑动指示胶囊，切换时横向平滑移动，彻底杜绝双阴影同时出现
+              if (this.getActiveDockPillWidth() > 0) {
+                Row()
+                  .width(this.getActiveDockPillWidth())
+                  .height(50)
+                  .borderRadius(25)
+                  .backgroundColor(this.store.colors.isDark ? '#32FFFFFF' : '#F2FFFFFF')
+                  .border({
+                    width: 0.6,
+                    color: this.store.colors.isDark ? '#28FFFFFF' : '#CCFFFFFF'
                   })
-                  .animation({ duration: 240, curve: ShuYoMotion.snappySpring })
-                Text(this.getTabLabel(tabId))
-                  .fontSize(10.5)
-                  .fontWeight(this.store.activeTabIndex === idx ? FontWeight.Bold : FontWeight.Medium)
-                  .fontColor(this.getTabColor(idx))
+                  .shadow({
+                    radius: 10,
+                    color: this.store.colors.isDark ? '#3D000000' : '#140F172A',
+                    offsetX: 0,
+                    offsetY: 2
+                  })
+                  .translate({ x: this.getActiveDockPillOffset() })
+                  .animation({ duration: 280, curve: ShuYoMotion.snappySpring })
               }
-              .layoutWeight(1)
+
+              Row() {
+                ForEach(this.store.supportedTabs, (tabId: ShuYoTabId, idx: number) => {
+                  Column({ space: 2 }) {
+                    SymbolGlyph(this.getTabSymbolResource(tabId, this.store.activeTabIndex === idx))
+                      .fontSize(21)
+                      .fontColor([this.getTabColor(idx)])
+                      .scale({
+                        x: this.store.activeTabIndex === idx ? 1.08 : 1.0,
+                        y: this.store.activeTabIndex === idx ? 1.08 : 1.0
+                      })
+                      .animation({ duration: 220, curve: ShuYoMotion.snappySpring })
+                    Text(this.getTabLabel(tabId))
+                      .fontSize(10.5)
+                      .fontWeight(this.store.activeTabIndex === idx ? FontWeight.Bold : FontWeight.Medium)
+                      .fontColor(this.getTabColor(idx))
+                  }
+                  .layoutWeight(1)
+                  .height(50)
+                  .justifyContent(FlexAlign.Center)
+                  .alignItems(HorizontalAlign.Center)
+                  .backgroundColor(Color.Transparent)
+                  .clickEffect(ShuYoMotion.snappyClick)
+                  .onClick(() => {
+                    this.switchTabWithMotion(idx);
+                  })
+                }, (tabId: ShuYoTabId): string => tabId)
+              }
+              .width('100%')
               .height(50)
-              .justifyContent(FlexAlign.Center)
-              .alignItems(HorizontalAlign.Center)
-              .borderRadius(22)
-              .backgroundColor(
-                this.store.activeTabIndex === idx
-                  ? (this.store.colors.isDark ? '#30FFFFFF' : '#EBFFFFFF')
-                  : Color.Transparent
-              )
-              .animation({ duration: 240, curve: ShuYoMotion.snappySpring })
-              .clickEffect(ShuYoMotion.snappyClick)
-              .onClick(() => {
-                this.switchTabWithMotion(idx);
-              })
-            }, (tabId: ShuYoTabId): string => tabId)
+            }
+            .width('100%')
+            .height(50)
+            .onAreaChange((_oldArea: Area, newArea: Area) => {
+              const w = Number(newArea.width);
+              if (Number.isFinite(w) && w > 0) {
+                this.dockInnerWidth = w;
+              }
+            })
           }
           .height(62)
           .borderRadius(31)

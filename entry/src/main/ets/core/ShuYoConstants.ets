@@ -14,8 +14,8 @@ export interface ShuYoWeComOAuthTarget {
 }
 
 export class ShuYoConstants {
-  static readonly appVersion: string = '0.6.0.2';
-  static readonly buildNumber: number = 28;
+  static readonly appVersion: string = '0.7.0-beta.1';
+  static readonly buildNumber: number = 29;
   static readonly bundleName: string = 'com.rsk2ayton.shuyo.harmony';
   static readonly userAgent: string =
     'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
@@ -26,6 +26,10 @@ export class ShuYoConstants {
     '/jwglxt/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default';
   static readonly jwxtScheduleDataPath: string =
     '/jwglxt/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151';
+  static readonly jwxtExamIndexPath: string =
+    '/jwglxt/kwgl/kscx_cxXsksxxIndex.html?gnmkdm=N358105&layout=default';
+  static readonly jwxtExamQueryPath: string =
+    '/jwglxt/kwgl/kscx_cxXsksxxIndex.html?doType=query&gnmkdm=N358105';
 
   static readonly yjsHost: string = 'yjs.shu.edu.cn';
   static readonly yjsBaseUrl: string = 'https://yjs.shu.edu.cn';

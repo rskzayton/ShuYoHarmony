@@ -31,7 +31,8 @@ export struct HomeDashboardView {
     { routeName: 'EmptyClassroomPage', label: '空教室', subtitle: '自习室查询', symbolKind: 'building' },
     { routeName: 'LibraryBookingPage', label: '图书馆预约', subtitle: '座位与规则', symbolKind: 'doc' },
     { routeName: 'CampusMapPage', label: '校园地图', subtitle: '三校区导航', symbolKind: 'map' },
-    { routeName: 'OtpTokenPage', label: '动态口令', subtitle: '6位安全码', symbolKind: 'key' }
+    { routeName: 'OtpTokenPage', label: '动态口令', subtitle: '6位安全码', symbolKind: 'key' },
+    { routeName: 'ExamSchedulePage', label: '考试查询', subtitle: '考场时间与座号', symbolKind: 'exam' }
   ];
 
   private getIdentitySubtitle(): string {
@@ -152,6 +153,10 @@ export struct HomeDashboardView {
         .fontColor([this.store.colors.accent])
     } else if (kind === 'map') {
       SymbolGlyph($r('sys.symbol.map'))
+        .fontSize(22)
+        .fontColor([this.store.colors.accent])
+    } else if (kind === 'exam') {
+      SymbolGlyph($r('sys.symbol.calendar_fill'))
         .fontSize(22)
         .fontColor([this.store.colors.accent])
     } else {

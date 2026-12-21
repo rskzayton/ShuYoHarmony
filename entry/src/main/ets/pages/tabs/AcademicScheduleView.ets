@@ -16,6 +16,7 @@ export struct AcademicScheduleView {
   @Local showDetailSheet: boolean = false;
   @Local showStartWeekSheet: boolean = false;
   @Local showDayListMode: boolean = false;
+  @Local showTermSwitchTip: boolean = true;
   @Local selectedDayFilter: number = 1;
   @Local todayDateStr: string = ScheduleService.getTodayDateStr();
   @Local draftActualWeek: number = 1;
@@ -352,10 +353,10 @@ export struct AcademicScheduleView {
         .backgroundColor(this.store.colors.surfaceAlt)
         .alignItems(HorizontalAlign.Start)
 
-        // 2026-2027 SHU Official Calendar Presets
+        // SHU Official Calendar Presets & Term Switch
         Column({ space: 8 }) {
           Row() {
-            Text('上海大学 2026–2027 校历预设')
+            Text('上海大学校历预设与学期切换')
               .fontSize(14)
               .fontWeight(FontWeight.Bold)
               .fontColor(this.store.colors.textPrimary)
@@ -368,25 +369,42 @@ export struct AcademicScheduleView {
               .borderRadius(14)
               .padding({ left: 10, right: 10 })
               .onClick(() => {
-                this.store.resetTermStartDateToDefault();
                 this.showStartWeekSheet = false;
-                this.getUIContext().getPromptAction().showToast({
-                  message: `已恢复默认校历（${this.store.getEffectiveTermStartDate()} 起）`
+                this.store.restoreDefaultCalendarAndSync().then((msg: string) => {
+                  this.getUIContext().getPromptAction().showToast({ message: msg });
                 });
               })
           }
           .width('100%')
 
+          Text('点击学期预设将校准第 1 周起始日，并在登录状态下自动同步该学期课表')
+            .fontSize(11)
+            .fontColor(this.store.colors.textTertiary)
+            .width('100%')
+
           ForEach(ScheduleService.calendarPresets, (preset: ShuYoCalendarPreset, idx: number) => {
             Row() {
-              Text(preset.label)
-                .fontSize(13)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.store.colors.textPrimary)
-                .layoutWeight(1)
-              Text(`${preset.startDate} · ${preset.maxWeek}周`)
-                .fontSize(12)
-                .fontColor(this.store.colors.textTertiary)
+              Column({ space: 2 }) {
+                Text(preset.label)
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.store.colors.textPrimary)
+                Text(`${preset.startDate} · ${preset.maxWeek}周`)
+                  .fontSize(11)
+                  .fontColor(this.store.colors.textTertiary)
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start)
+
+              if (this.store.getEffectiveTermStartDate() === preset.startDate) {
+                Text('当前')
+                  .fontSize(11)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.store.colors.accent)
+                  .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+                  .borderRadius(8)
+                  .backgroundColor(this.store.colors.accentSoft)
+              }
             }
             .width('100%')
             .padding({ left: 12, right: 12, top: 10, bottom: 10 })
@@ -399,10 +417,9 @@ export struct AcademicScheduleView {
                 : this.store.colors.border
             })
             .onClick(() => {
-              this.store.setCustomTermStartDate(preset.startDate);
               this.showStartWeekSheet = false;
-              this.getUIContext().getPromptAction().showToast({
-                message: `已应用 ${preset.label} 起始周`
+              this.store.switchToCalendarPreset(preset).then((msg: string) => {
+                this.getUIContext().getPromptAction().showToast({ message: msg });
               });
             })
           }, (preset: ShuYoCalendarPreset, idx: number): string => `preset-${preset.id}`)
@@ -641,28 +658,97 @@ export struct AcademicScheduleView {
         systemMaterial: ShuYoGlass.sheetMaterial()
       })
 
-      // Week Selector Strip
-      Scroll() {
-        Row({ space: 6 }) {
-          ForEach(this.getWeekList(), (w: number, idx: number) => {
-            Button(`第${w}周`)
-              .height(28)
-              .fontSize(12)
-              .fontColor(this.getWeekChipText(w))
-              .backgroundColor(this.getWeekChipBg(w))
-              .borderRadius(14)
-              .padding({ left: 10, right: 10 })
-              .onClick(() => {
-                this.store.setCurrentWeek(w);
-              })
-          }, (w: number, idx: number): string => `week-${w}-${this.store.getEffectiveMaxWeek()}`)
+      // Week Selector Strip + Exam Query Entry
+      Row({ space: 8 }) {
+        Scroll() {
+          Row({ space: 6 }) {
+            ForEach(this.getWeekList(), (w: number, idx: number) => {
+              Button(`第${w}周`)
+                .height(28)
+                .fontSize(12)
+                .fontColor(this.getWeekChipText(w))
+                .backgroundColor(this.getWeekChipBg(w))
+                .borderRadius(14)
+                .padding({ left: 10, right: 10 })
+                .onClick(() => {
+                  this.store.setCurrentWeek(w);
+                })
+            }, (w: number, idx: number): string => `week-${w}-${this.store.getEffectiveMaxWeek()}`)
+          }
+          .padding({ left: 16, right: 4 })
         }
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .layoutWeight(1)
+        .height(32)
+
+        Button() {
+          Row({ space: 4 }) {
+            SymbolGlyph($r('sys.symbol.doc_text'))
+              .fontSize(12)
+              .fontColor([this.store.colors.accent])
+            Text('考试查询')
+              .fontSize(11)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.store.colors.accent)
+          }
+        }
+        .height(28)
+        .padding({ left: 10, right: 10 })
+        .backgroundColor(this.store.colors.accentSoft)
+        .border({ width: 0.8, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
+        .borderRadius(14)
+        .margin({ right: 16 })
+        .clickEffect(ShuYoMotion.snappyClick)
+        .onClick(() => {
+          this.navStack.pushDestination({ name: 'ExamSchedulePage' });
+        })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      // 学期课表切换小提示
+      if (this.showTermSwitchTip) {
+        Row() {
+          Row({ space: 8 }) {
+            Row({ space: 6 }) {
+              SymbolGlyph($r('sys.symbol.info_circle'))
+                .fontSize(14)
+                .fontColor([this.store.colors.accent])
+              Text('如何切换学期课表？点击「起始周」按钮，在下方校历预设切换')
+                .fontSize(11)
+                .fontColor(this.store.colors.textSecondary)
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1)
+            }
+            .layoutWeight(1)
+            .alignItems(VerticalAlign.Center)
+            .onClick(() => {
+              this.openStartWeekSheet();
+            })
+
+            Button({ type: ButtonType.Circle }) {
+              SymbolGlyph($r('sys.symbol.xmark'))
+                .fontSize(11)
+                .fontColor([this.store.colors.textTertiary])
+            }
+            .width(22)
+            .height(22)
+            .backgroundColor(Color.Transparent)
+            .onClick(() => {
+              this.showTermSwitchTip = false;
+            })
+          }
+          .width('100%')
+          .padding({ left: 10, right: 8, top: 6, bottom: 6 })
+          .borderRadius(10)
+          .backgroundColor(this.store.colors.accentSoft)
+          .border({ width: 0.6, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
+        }
+        .width('100%')
         .padding({ left: 16, right: 16 })
       }
-      .scrollable(ScrollDirection.Horizontal)
-      .scrollBar(BarState.Off)
-      .width('100%')
-      .height(32)
 
       if (this.store.isSyncingSchedule) {
         Row({ space: 8 }) {

@@ -42,3 +42,4 @@ ContributorsPageBuilder
 CourseRecordingsPageBuilder
 CourseRecordingPlayerPageBuilder
 AvatarCropPageBuilder
+ExamSchedulePageBuilder
