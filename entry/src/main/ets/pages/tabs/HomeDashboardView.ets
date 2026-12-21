@@ -31,7 +31,8 @@ export struct HomeDashboardView {
     { routeName: 'EmptyClassroomPage', label: '空教室', subtitle: '自习室查询', symbolKind: 'building' },
     { routeName: 'LibraryBookingPage', label: '图书馆预约', subtitle: '座位与规则', symbolKind: 'doc' },
     { routeName: 'CampusMapPage', label: '校园地图', subtitle: '三校区导航', symbolKind: 'map' },
-    { routeName: 'OtpTokenPage', label: '动态口令', subtitle: '6位安全码', symbolKind: 'key' }
+    { routeName: 'OtpTokenPage', label: '动态口令', subtitle: '6位安全码', symbolKind: 'key' },
+    { routeName: 'ExamSchedulePage', label: '考试查询', subtitle: '考场时间与座号', symbolKind: 'exam' }
   ];
 
   private getIdentitySubtitle(): string {
@@ -152,6 +153,10 @@ export struct HomeDashboardView {
         .fontColor([this.store.colors.accent])
     } else if (kind === 'map') {
       SymbolGlyph($r('sys.symbol.map'))
+        .fontSize(22)
+        .fontColor([this.store.colors.accent])
+    } else if (kind === 'exam') {
+      SymbolGlyph($r('sys.symbol.calendar_fill'))
         .fontSize(22)
         .fontColor([this.store.colors.accent])
     } else {
@@ -394,38 +399,36 @@ export struct HomeDashboardView {
         onActionTap: () => {}
       })
 
-      Grid() {
+      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
         ForEach(this.toolEntries, (tool: ShuYoToolEntry, idx: number) => {
-          GridItem() {
-            Column({ space: 6 }) {
-              this.renderToolIcon(tool.symbolKind)
-              Text(tool.label)
-                .fontSize(14)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.store.colors.textPrimary)
-              Text(tool.subtitle)
-                .fontSize(11)
-                .fontColor(this.store.colors.textTertiary)
-            }
-            .width('100%')
-            .padding(14)
-            .borderRadius(14)
-            .backgroundColor(this.store.colors.surfaceAlt)
-            .border({ width: 0.6, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
-            .alignItems(HorizontalAlign.Start)
-            .clickEffect(ShuYoMotion.lightClick)
-            .onClick(() => {
-              this.navStack.pushDestination({ name: tool.routeName });
-            })
+          Column({ space: 6 }) {
+            this.renderToolIcon(tool.symbolKind)
+            Text(tool.label)
+              .fontSize(14)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.store.colors.textPrimary)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(tool.subtitle)
+              .fontSize(11)
+              .fontColor(this.store.colors.textTertiary)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
+          .width('48.5%')
+          .padding(14)
+          .margin({ bottom: 10 })
+          .borderRadius(14)
+          .backgroundColor(this.store.colors.surfaceAlt)
+          .border({ width: 0.6, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
+          .alignItems(HorizontalAlign.Start)
+          .clickEffect(ShuYoMotion.lightClick)
+          .onClick(() => {
+            this.navStack.pushDestination({ name: tool.routeName });
+          })
         }, (tool: ShuYoToolEntry, idx: number): string => `${tool.routeName}-${idx}`)
       }
-      .columnsTemplate('1fr 1fr')
-      .columnsGap(10)
-      .rowsGap(10)
       .width('100%')
-      .height(312)
-      .scrollBar(BarState.Off)
     }
     .width('100%')
     .padding(16)

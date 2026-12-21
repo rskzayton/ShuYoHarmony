@@ -18,6 +18,7 @@ export struct WeComScanPage {
   private store: ShuYoAppStore = ShuYoAppStore.instance();
   private pollTimerId: number = -1;
   private isDisposed: boolean = false;
+  private isPageHidden: boolean = false;
 
   aboutToAppear(): void {
     this.isDisposed = false;
@@ -42,7 +43,7 @@ export struct WeComScanPage {
     this.isExpired = false;
     this.statusText = '正在获取企业微信扫码会话...';
     try {
-      const sess = await AuthService.startWeComQrSession(this.store.campusSystem);
+      const sess = await AuthService.startWeComQrSession(this.store.campusSystem, this.store.useWebVpn);
       if (this.isDisposed) {
         return;
       }
@@ -62,7 +63,7 @@ export struct WeComScanPage {
   }
 
   private scheduleNextPoll(): void {
-    if (this.isDisposed) {
+    if (this.isDisposed || this.isPageHidden) {
       return;
     }
     this.stopPolling();
@@ -87,7 +88,8 @@ export struct WeComScanPage {
         const redeem = await AuthService.redeemWeComAuthCode(
           this.qrSession,
           res.authCode,
-          this.store.campusSystem
+          this.store.campusSystem,
+          this.store.useWebVpn
         );
         if (this.isDisposed) {
           return;
@@ -99,6 +101,8 @@ export struct WeComScanPage {
             return;
           }
           this.getUIContext().getPromptAction().showToast({ message: syncMsg });
+          // 扫码成功后移除下层 NativeLoginPage，直接返回发起登录的业务页
+          this.navStack.removeByName('NativeLoginPage');
           this.navStack.pop();
           return;
         }
@@ -207,6 +211,16 @@ export struct WeComScanPage {
       .backgroundColor(this.store.colors.background)
     }
     .hideTitleBar(true)
+    .onHidden(() => {
+      this.isPageHidden = true;
+      this.stopPolling();
+    })
+    .onShown(() => {
+      this.isPageHidden = false;
+      if (this.qrSession !== undefined && !this.isExpired && !this.isLoading) {
+        this.scheduleNextPoll();
+      }
+    })
     .onReady((ctx: NavDestinationContext) => {
       this.navStack = ctx.pathStack;
     })

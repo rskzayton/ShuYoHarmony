@@ -94,6 +94,11 @@
       "name": "AvatarCropPage",
       "pageSourceFile": "src/main/ets/pages/subpages/AvatarCropPage.ets",
       "buildFunction": "AvatarCropPageBuilder"
+    },
+    {
+      "name": "ExamSchedulePage",
+      "pageSourceFile": "src/main/ets/pages/subpages/ExamSchedulePage.ets",
+      "buildFunction": "ExamSchedulePageBuilder"
     }
   ]
 }

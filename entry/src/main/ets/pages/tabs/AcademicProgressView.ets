@@ -11,7 +11,28 @@ import { ShuYoEmptyState } from '../../components/ShuYoCommonViews';
 export struct AcademicProgressView {
   @Param navStack: NavPathStack = new NavPathStack();
   @Local statusFilter: string = 'all'; // 'all' | '1' | '4' | '3' | '2'
+  @Local collapsedNodeIds: string[] = [];
   private store: ShuYoAppStore = ShuYoAppStore.instance();
+
+  private isNodeCollapsed(nodeId: string): boolean {
+    return this.collapsedNodeIds.includes(nodeId);
+  }
+
+  private toggleNodeCollapsed(nodeId: string): void {
+    const next: string[] = [];
+    let found = false;
+    for (let i = 0; i < this.collapsedNodeIds.length; i++) {
+      if (this.collapsedNodeIds[i] === nodeId) {
+        found = true;
+      } else {
+        next.push(this.collapsedNodeIds[i]);
+      }
+    }
+    if (!found) {
+      next.push(nodeId);
+    }
+    this.collapsedNodeIds = next;
+  }
 
   aboutToAppear(): void {
     if (!this.store.isDemoMode &&
@@ -429,7 +450,7 @@ export struct AcademicProgressView {
           } else {
             ForEach(this.visibleNodes, (node: ShuYoProgressNode, nIdx: number) => {
               Column({ space: 10 }) {
-                Row() {
+                Row({ space: 6 }) {
                   Text(node.name)
                     .fontSize(15)
                     .fontWeight(FontWeight.Bold)
@@ -439,8 +460,14 @@ export struct AcademicProgressView {
                     .fontSize(12)
                     .fontWeight(FontWeight.Medium)
                     .fontColor(node.passed ? this.store.colors.success : this.store.colors.accent)
+                  SymbolGlyph($r(this.isNodeCollapsed(node.id) ? 'sys.symbol.chevron_down' : 'sys.symbol.chevron_up'))
+                    .fontSize(14)
+                    .fontColor([this.store.colors.textMuted])
                 }
                 .width('100%')
+                .onClick(() => {
+                  this.toggleNodeCollapsed(node.id);
+                })
 
                 Progress({
                   value: Math.min(node.earnedCredits, node.requiredCredits > 0 ? node.requiredCredits : 100),
@@ -452,43 +479,45 @@ export struct AcademicProgressView {
                   .backgroundColor(this.store.colors.surfaceMuted)
                   .style({ strokeWidth: 6 })
 
-                Column({ space: 8 }) {
-                  ForEach(this.getFilteredCourses(node), (course: ShuYoProgressCourse, cIdx: number) => {
-                    Row({ space: 10 }) {
-                      Column({ space: 2 }) {
-                        Text(course.name)
-                          .fontSize(14)
-                          .fontWeight(FontWeight.Medium)
-                          .fontColor(this.store.colors.textPrimary)
-                        Text(`${course.code} · ${course.credits}学分${course.nature.length > 0 ? ' · ' + course.nature : ''}`)
-                          .fontSize(11)
-                          .fontColor(this.store.colors.textTertiary)
-                      }
-                      .alignItems(HorizontalAlign.Start)
-                      .layoutWeight(1)
-
-                      Column({ space: 2 }) {
-                        Text(course.grade.length > 0
-                          ? (course.gradePoint.length > 0 ? `${course.grade} (绩点 ${course.gradePoint})` : course.grade)
-                          : course.statusLabel)
-                          .fontSize(12)
-                          .fontWeight(FontWeight.Bold)
-                          .fontColor(this.getStatusColor(course.status))
-                        if (course.academicYear.length > 0) {
-                          Text(`${course.academicYear} ${course.term}`)
-                            .fontSize(10)
-                            .fontColor(this.store.colors.textMuted)
+                if (!this.isNodeCollapsed(node.id)) {
+                  Column({ space: 8 }) {
+                    ForEach(this.getFilteredCourses(node), (course: ShuYoProgressCourse, cIdx: number) => {
+                      Row({ space: 10 }) {
+                        Column({ space: 2 }) {
+                          Text(course.name)
+                            .fontSize(14)
+                            .fontWeight(FontWeight.Medium)
+                            .fontColor(this.store.colors.textPrimary)
+                          Text(`${course.code} · ${course.credits}学分${course.nature.length > 0 ? ' · ' + course.nature : ''}`)
+                            .fontSize(11)
+                            .fontColor(this.store.colors.textTertiary)
                         }
+                        .alignItems(HorizontalAlign.Start)
+                        .layoutWeight(1)
+
+                        Column({ space: 2 }) {
+                          Text(course.grade.length > 0
+                            ? (course.gradePoint.length > 0 ? `${course.grade} (绩点 ${course.gradePoint})` : course.grade)
+                            : course.statusLabel)
+                            .fontSize(12)
+                            .fontWeight(FontWeight.Bold)
+                            .fontColor(this.getStatusColor(course.status))
+                          if (course.academicYear.length > 0) {
+                            Text(`${course.academicYear} ${course.term}`)
+                              .fontSize(10)
+                              .fontColor(this.store.colors.textMuted)
+                          }
+                        }
+                        .alignItems(HorizontalAlign.End)
                       }
-                      .alignItems(HorizontalAlign.End)
-                    }
-                    .width('100%')
-                    .padding(10)
-                    .borderRadius(10)
-                    .backgroundColor(this.store.colors.surfaceAlt)
-                  }, (course: ShuYoProgressCourse): string => `${node.id}-${course.id}`)
+                      .width('100%')
+                      .padding(10)
+                      .borderRadius(10)
+                      .backgroundColor(this.store.colors.surfaceAlt)
+                    }, (course: ShuYoProgressCourse): string => `${node.id}-${course.id}`)
+                  }
+                  .width('100%')
                 }
-                .width('100%')
               }
               .width('100%')
               .padding(14)

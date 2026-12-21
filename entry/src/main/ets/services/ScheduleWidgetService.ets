@@ -1,11 +1,34 @@
+import { preferences } from '@kit.ArkData';
 import { formBindingData, formProvider } from '@kit.FormKit';
 import { common } from '@kit.AbilityKit';
+import { ShanghaiClock } from '../core/ShanghaiClock';
 import { ShuYoConstants } from '../core/ShuYoConstants';
 import { ShuYoColorPalette, ShuYoThemes } from '../core/ShuYoTheme';
 import { ShuYoCourseSession, ShuYoScheduleData } from '../models/ShuYoModels';
 import { JsonHelpers } from './JsonHelpers';
 import { PreferencesService } from './PreferencesService';
 import { ScheduleService } from './ScheduleService';
+
+interface ShuYoWidgetCourseRaw {
+  courseName: string;
+  location: string;
+  weekday: number;
+  startSection: number;
+  endSection: number;
+  weeks: number[];
+}
+
+interface ShuYoWidgetPayload {
+  termStartDate: string;
+  maxWeek: number;
+  isDemoMode: boolean;
+  accentColor: string;
+  bgColor: string;
+  subBgColor: string;
+  textColor: string;
+  subTextColor: string;
+  sessions: ShuYoWidgetCourseRaw[];
+}
 
 export interface ShuYoWidgetSnapshot {
   headerTitle: string;
@@ -18,6 +41,7 @@ export interface ShuYoWidgetSnapshot {
   cardSubBgColor: string;
   cardTextColor: string;
   cardSubTextColor: string;
+  isCompact: boolean;
   hasCourse1: boolean;
   course1Name: string;
   course1Meta: string;
@@ -33,50 +57,136 @@ export interface ShuYoWidgetSnapshot {
 }
 
 /**
- * Coordinates Form Kit widget snapshot persistence and active widget refreshes.
+ * 协调 Form Kit 桌面卡片载荷持久化、跨天实时计算与卡片尺寸管理。
  */
 export class ScheduleWidgetService {
+  private static readonly payloadKey: string = 'shuyo_widget_payload_v2';
   private static readonly snapshotKey: string = 'shuyo_widget_snapshot_v1';
+  private static readonly dimsKey: string = 'shuyo_widget_dimensions_v1';
+  // 卡片尺寸元数据仅由扩展进程独占读写，避免与主进程共享 shuyo_prefs 导致覆盖丢失
+  private static readonly widgetDimsStoreName: string = 'shuyo_widget_dims_prefs';
 
-  private static pad2(val: number): string {
-    return val < 10 ? `0${val}` : `${val}`;
+  private static getDimsStore(context: common.Context): preferences.Preferences | undefined {
+    try {
+      return preferences.getPreferencesSync(context, {
+        name: ScheduleWidgetService.widgetDimsStoreName
+      });
+    } catch (_err) {
+      return undefined;
+    }
   }
 
-  static buildSnapshot(
-    schedule: ShuYoScheduleData,
-    termStartDate: string,
-    maxWeek: number,
-    colors: ShuYoColorPalette,
-    isDemoMode: boolean
-  ): ShuYoWidgetSnapshot {
-    const now = new Date();
-    const todayStr = ScheduleService.getTodayDateStr();
-    const rawWeek = ScheduleService.computeWeekFromStart(termStartDate, todayStr);
-    const jsDay = now.getDay();
-    const weekday = jsDay === 0 ? 7 : jsDay;
+  static saveFormDimension(context: common.Context, formId: string, dimension: number): void {
+    const cleanId = formId.trim();
+    if (cleanId.length === 0) {
+      return;
+    }
+    const store = ScheduleWidgetService.getDimsStore(context);
+    if (store === undefined) {
+      return;
+    }
+    const map = ScheduleWidgetService.readDimensionsMap(store);
+    map[cleanId] = dimension;
+    try {
+      store.putSync(ScheduleWidgetService.dimsKey, JSON.stringify(map));
+      store.flushSync();
+    } catch (_err) {
+      // 忽略卡片尺寸写入异常
+    }
+  }
+
+  static removeFormDimension(context: common.Context, formId: string): void {
+    const cleanId = formId.trim();
+    if (cleanId.length === 0) {
+      return;
+    }
+    const store = ScheduleWidgetService.getDimsStore(context);
+    if (store === undefined) {
+      return;
+    }
+    const map = ScheduleWidgetService.readDimensionsMap(store);
+    const next: Record<string, number> = {};
+    const keys = Object.keys(map);
+    for (let i = 0; i < keys.length; i++) {
+      if (keys[i] !== cleanId) {
+        next[keys[i]] = map[keys[i]];
+      }
+    }
+    try {
+      store.putSync(ScheduleWidgetService.dimsKey, JSON.stringify(next));
+      store.flushSync();
+    } catch (_err) {
+      // 忽略卡片尺寸清理异常
+    }
+  }
+
+  static getFormDimension(context: common.Context, formId: string, fallback: number = 3): number {
+    const cleanId = formId.trim();
+    if (cleanId.length === 0) {
+      return fallback;
+    }
+    const store = ScheduleWidgetService.getDimsStore(context);
+    if (store === undefined) {
+      return fallback;
+    }
+    const map = ScheduleWidgetService.readDimensionsMap(store);
+    const val = map[cleanId];
+    return typeof val === 'number' && Number.isFinite(val) ? val : fallback;
+  }
+
+  private static readDimensionsMap(store: preferences.Preferences): Record<string, number> {
+    let raw = '';
+    try {
+      const val = store.getSync(ScheduleWidgetService.dimsKey, '');
+      raw = typeof val === 'string' ? val : '';
+    } catch (_err) {
+      return {};
+    }
+    if (raw.length === 0) {
+      return {};
+    }
+    const obj = JsonHelpers.parseObject(raw);
+    if (obj === undefined) {
+      return {};
+    }
+    const out: Record<string, number> = {};
+    const keys = Object.keys(obj);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const v = JsonHelpers.num(obj, k, 3);
+      out[k] = v;
+    }
+    return out;
+  }
+
+  private static buildSnapshotFromPayload(payload: ShuYoWidgetPayload, dimension: number): ShuYoWidgetSnapshot {
+    const isCompact = dimension === 2;
+    const now = ShanghaiClock.nowParts();
+    const rawWeek = ScheduleService.computeWeekFromStart(payload.termStartDate, now.dateStr);
+    const weekday = now.weekday;
     const weekdayLabel = ShuYoConstants.weekdayLabels[weekday - 1];
-    const weekLabel = rawWeek >= 1 && rawWeek <= maxWeek
+    const weekLabel = rawWeek >= 1 && rawWeek <= payload.maxWeek
       ? `第${rawWeek}周`
       : (rawWeek < 1 ? '未开学' : '假期中');
-    const dateLabel = `${now.getMonth() + 1}月${now.getDate()}日 ${weekdayLabel} · ${weekLabel}`;
-    const updatedAt = `${ScheduleWidgetService.pad2(now.getHours())}:${ScheduleWidgetService.pad2(now.getMinutes())}`;
+    const dateLabel = `${now.month}月${now.day}日 ${weekdayLabel} · ${weekLabel}`;
+    const updatedAt = now.timeHM;
 
-    const todaySessions: ShuYoCourseSession[] = [];
-    if (isDemoMode || (rawWeek >= 1 && rawWeek <= maxWeek)) {
-      const targetWeek = rawWeek >= 1 && rawWeek <= maxWeek ? rawWeek : 1;
-      for (let i = 0; i < schedule.sessions.length; i++) {
-        const s = schedule.sessions[i];
+    const todaySessions: ShuYoWidgetCourseRaw[] = [];
+    if (payload.isDemoMode || (rawWeek >= 1 && rawWeek <= payload.maxWeek)) {
+      const targetWeek = rawWeek >= 1 && rawWeek <= payload.maxWeek ? rawWeek : 1;
+      for (let i = 0; i < payload.sessions.length; i++) {
+        const s = payload.sessions[i];
         if (s.weekday === weekday && (s.weeks.length === 0 || s.weeks.includes(targetWeek))) {
           todaySessions.push(s);
         }
       }
-      todaySessions.sort((a: ShuYoCourseSession, b: ShuYoCourseSession): number => a.startSection - b.startSection);
+      todaySessions.sort((a: ShuYoWidgetCourseRaw, b: ShuYoWidgetCourseRaw): number => a.startSection - b.startSection);
     }
 
     let summaryText = '';
-    if (schedule.sessions.length === 0) {
+    if (payload.sessions.length === 0) {
       summaryText = '打开 SHU友 同步课表后自动显示';
-    } else if (!isDemoMode && (rawWeek < 1 || rawWeek > maxWeek)) {
+    } else if (!payload.isDemoMode && (rawWeek < 1 || rawWeek > payload.maxWeek)) {
       summaryText = rawWeek < 1 ? '本学期尚未开始，注意休息' : '当前不在教学周内';
     } else if (todaySessions.length === 0) {
       summaryText = '今日无排课，享受自由时光';
@@ -84,11 +194,12 @@ export class ScheduleWidgetService {
       summaryText = `今日共 ${todaySessions.length} 节课程`;
     }
 
-    const moreCountText = todaySessions.length > 3
-      ? `还有 ${todaySessions.length - 3} 节课程`
+    const maxVisible = isCompact ? 2 : 3;
+    const moreCountText = todaySessions.length > maxVisible
+      ? `还有 ${todaySessions.length - maxVisible} 节课程`
       : (todaySessions.length > 0 ? `今日共 ${todaySessions.length} 节` : '点击查看周课表');
 
-    const formatMeta = (s: ShuYoCourseSession): string => {
+    const formatMeta = (s: ShuYoWidgetCourseRaw): string => {
       const timeRange = ShuYoConstants.getPeriodTimeText(s.startSection, s.endSection);
       const room = s.location.length > 0 ? s.location : '待定教室';
       return timeRange.length > 0 ? `${timeRange} · ${room}` : `第${s.startSection}-${s.endSection}节 · ${room}`;
@@ -96,34 +207,72 @@ export class ScheduleWidgetService {
 
     const s1 = todaySessions.length > 0 ? todaySessions[0] : undefined;
     const s2 = todaySessions.length > 1 ? todaySessions[1] : undefined;
-    const s3 = todaySessions.length > 2 ? todaySessions[2] : undefined;
+    const s3 = !isCompact && todaySessions.length > 2 ? todaySessions[2] : undefined;
 
     return {
-      headerTitle: isDemoMode ? 'SHU友 · 演示课表' : 'SHU友 今日课表',
+      headerTitle: payload.isDemoMode ? 'SHU友 · 演示课表' : 'SHU友 今日课表',
       dateLabel: dateLabel,
       summaryText: summaryText,
       moreCountText: moreCountText,
       updatedAt: updatedAt,
-      cardAccentColor: colors.accent,
-      cardBgColor: colors.surface,
-      cardSubBgColor: colors.surfaceAlt,
-      cardTextColor: colors.textPrimary,
-      cardSubTextColor: colors.textTertiary,
+      cardAccentColor: payload.accentColor,
+      cardBgColor: payload.bgColor,
+      cardSubBgColor: payload.subBgColor,
+      cardTextColor: payload.textColor,
+      cardSubTextColor: payload.subTextColor,
+      isCompact: isCompact,
       hasCourse1: s1 !== undefined,
       course1Name: s1 !== undefined ? s1.courseName : '',
       course1Meta: s1 !== undefined ? formatMeta(s1) : '',
-      course1Color: s1 !== undefined ? ShuYoThemes.courseColorFor(s1.courseName) : colors.accent,
+      course1Color: s1 !== undefined ? ShuYoThemes.courseColorFor(s1.courseName) : payload.accentColor,
       hasCourse2: s2 !== undefined,
       course2Name: s2 !== undefined ? s2.courseName : '',
       course2Meta: s2 !== undefined ? formatMeta(s2) : '',
-      course2Color: s2 !== undefined ? ShuYoThemes.courseColorFor(s2.courseName) : colors.accent,
+      course2Color: s2 !== undefined ? ShuYoThemes.courseColorFor(s2.courseName) : payload.accentColor,
       hasCourse3: s3 !== undefined,
       course3Name: s3 !== undefined ? s3.courseName : '',
       course3Meta: s3 !== undefined ? formatMeta(s3) : '',
-      course3Color: s3 !== undefined ? ShuYoThemes.courseColorFor(s3.courseName) : colors.accent
+      course3Color: s3 !== undefined ? ShuYoThemes.courseColorFor(s3.courseName) : payload.accentColor
     };
   }
 
+  static buildSnapshot(
+    schedule: ShuYoScheduleData,
+    termStartDate: string,
+    maxWeek: number,
+    colors: ShuYoColorPalette,
+    isDemoMode: boolean,
+    dimension: number = 3
+  ): ShuYoWidgetSnapshot {
+    const rawSessions: ShuYoWidgetCourseRaw[] = [];
+    for (let i = 0; i < schedule.sessions.length; i++) {
+      const s: ShuYoCourseSession = schedule.sessions[i];
+      rawSessions.push({
+        courseName: s.courseName,
+        location: s.location,
+        weekday: s.weekday,
+        startSection: s.startSection,
+        endSection: s.endSection,
+        weeks: s.weeks
+      });
+    }
+    const payload: ShuYoWidgetPayload = {
+      termStartDate: termStartDate,
+      maxWeek: maxWeek,
+      isDemoMode: isDemoMode,
+      accentColor: colors.accent,
+      bgColor: colors.surface,
+      subBgColor: colors.surfaceAlt,
+      textColor: colors.textPrimary,
+      subTextColor: colors.textTertiary,
+      sessions: rawSessions
+    };
+    return ScheduleWidgetService.buildSnapshotFromPayload(payload, dimension);
+  }
+
+  /**
+   * 持久化原始精简课表载荷，以便桌面卡片跨零点后按当前东八区时间实时重算。
+   */
   static persistSnapshot(
     schedule: ShuYoScheduleData,
     termStartDate: string,
@@ -131,11 +280,89 @@ export class ScheduleWidgetService {
     colors: ShuYoColorPalette,
     isDemoMode: boolean
   ): void {
-    const snap = ScheduleWidgetService.buildSnapshot(schedule, termStartDate, maxWeek, colors, isDemoMode);
+    const rawSessions: ShuYoWidgetCourseRaw[] = [];
+    for (let i = 0; i < schedule.sessions.length; i++) {
+      const s: ShuYoCourseSession = schedule.sessions[i];
+      rawSessions.push({
+        courseName: s.courseName,
+        location: s.location,
+        weekday: s.weekday,
+        startSection: s.startSection,
+        endSection: s.endSection,
+        weeks: s.weeks
+      });
+    }
+    const payload: ShuYoWidgetPayload = {
+      termStartDate: termStartDate,
+      maxWeek: maxWeek,
+      isDemoMode: isDemoMode,
+      accentColor: colors.accent,
+      bgColor: colors.surface,
+      subBgColor: colors.surfaceAlt,
+      textColor: colors.textPrimary,
+      subTextColor: colors.textTertiary,
+      sessions: rawSessions
+    };
+    PreferencesService.setString(ScheduleWidgetService.payloadKey, JSON.stringify(payload));
+    const snap = ScheduleWidgetService.buildSnapshotFromPayload(payload, 3);
     PreferencesService.setString(ScheduleWidgetService.snapshotKey, JSON.stringify(snap));
   }
 
-  private static readSnapshotOrFallback(): ShuYoWidgetSnapshot {
+  private static readPayload(): ShuYoWidgetPayload | undefined {
+    const raw = PreferencesService.getString(ScheduleWidgetService.payloadKey, '');
+    if (raw.length === 0) {
+      return undefined;
+    }
+    const obj = JsonHelpers.parseObject(raw);
+    if (obj === undefined) {
+      return undefined;
+    }
+    const fallbackColors = ShuYoThemes.byId(ShuYoThemes.defaultId).colors;
+    const rawSessions = JsonHelpers.asArray(obj['sessions']);
+    const sessions: ShuYoWidgetCourseRaw[] = [];
+    for (let i = 0; i < rawSessions.length; i++) {
+      const sObj = JsonHelpers.asObject(rawSessions[i]);
+      if (sObj === undefined) {
+        continue;
+      }
+      const rawWeeks = JsonHelpers.asArray(sObj['weeks']);
+      const weeks: number[] = [];
+      for (let w = 0; w < rawWeeks.length; w++) {
+        const wk = Number(rawWeeks[w]);
+        if (Number.isFinite(wk) && wk >= 1 && wk <= 35) {
+          weeks.push(Math.floor(wk));
+        }
+      }
+      sessions.push({
+        courseName: JsonHelpers.str(sObj, 'courseName', ''),
+        location: JsonHelpers.str(sObj, 'location', ''),
+        weekday: JsonHelpers.num(sObj, 'weekday', 1),
+        startSection: JsonHelpers.num(sObj, 'startSection', 1),
+        endSection: JsonHelpers.num(sObj, 'endSection', 2),
+        weeks: weeks
+      });
+    }
+    const todayStr = ShanghaiClock.todayDateStr();
+    const inferred = ShanghaiClock.inferFallbackPreset(todayStr);
+    return {
+      termStartDate: JsonHelpers.str(obj, 'termStartDate', inferred.startDate),
+      maxWeek: JsonHelpers.num(obj, 'maxWeek', inferred.maxWeek),
+      isDemoMode: JsonHelpers.bool(obj, 'isDemoMode', false),
+      accentColor: JsonHelpers.str(obj, 'accentColor', fallbackColors.accent),
+      bgColor: JsonHelpers.str(obj, 'bgColor', fallbackColors.surface),
+      subBgColor: JsonHelpers.str(obj, 'subBgColor', fallbackColors.surfaceAlt),
+      textColor: JsonHelpers.str(obj, 'textColor', fallbackColors.textPrimary),
+      subTextColor: JsonHelpers.str(obj, 'subTextColor', fallbackColors.textTertiary),
+      sessions: sessions
+    };
+  }
+
+  private static readSnapshotOrFallback(dimension: number): ShuYoWidgetSnapshot {
+    const payload = ScheduleWidgetService.readPayload();
+    if (payload !== undefined) {
+      return ScheduleWidgetService.buildSnapshotFromPayload(payload, dimension);
+    }
+
     const fallbackColors = ShuYoThemes.byId(ShuYoThemes.defaultId).colors;
     const raw = PreferencesService.getString(ScheduleWidgetService.snapshotKey, '');
     if (raw.length > 0) {
@@ -152,6 +379,7 @@ export class ScheduleWidgetService {
           cardSubBgColor: JsonHelpers.str(obj, 'cardSubBgColor', fallbackColors.surfaceAlt),
           cardTextColor: JsonHelpers.str(obj, 'cardTextColor', fallbackColors.textPrimary),
           cardSubTextColor: JsonHelpers.str(obj, 'cardSubTextColor', fallbackColors.textTertiary),
+          isCompact: dimension === 2,
           hasCourse1: JsonHelpers.bool(obj, 'hasCourse1', false),
           course1Name: JsonHelpers.str(obj, 'course1Name', ''),
           course1Meta: JsonHelpers.str(obj, 'course1Meta', ''),
@@ -160,7 +388,7 @@ export class ScheduleWidgetService {
           course2Name: JsonHelpers.str(obj, 'course2Name', ''),
           course2Meta: JsonHelpers.str(obj, 'course2Meta', ''),
           course2Color: JsonHelpers.str(obj, 'course2Color', fallbackColors.accent),
-          hasCourse3: JsonHelpers.bool(obj, 'hasCourse3', false),
+          hasCourse3: dimension !== 2 && JsonHelpers.bool(obj, 'hasCourse3', false),
           course3Name: JsonHelpers.str(obj, 'course3Name', ''),
           course3Meta: JsonHelpers.str(obj, 'course3Meta', ''),
           course3Color: JsonHelpers.str(obj, 'course3Color', fallbackColors.accent)
@@ -168,17 +396,19 @@ export class ScheduleWidgetService {
       }
     }
 
+    const inferred = ShanghaiClock.inferFallbackPreset(ShanghaiClock.todayDateStr());
     return ScheduleWidgetService.buildSnapshot(
       ScheduleService.emptySchedule(''),
-      '2026-09-14',
-      18,
+      inferred.startDate,
+      inferred.maxWeek,
       fallbackColors,
-      false
+      false,
+      dimension
     );
   }
 
-  static buildFormBindingDataFromPrefs(): formBindingData.FormBindingData {
-    const snap = ScheduleWidgetService.readSnapshotOrFallback();
+  static buildFormBindingDataFromPrefs(dimension: number = 3): formBindingData.FormBindingData {
+    const snap = ScheduleWidgetService.readSnapshotOrFallback(dimension);
     const record: Record<string, Object> = {
       'headerTitle': snap.headerTitle,
       'dateLabel': snap.dateLabel,
@@ -190,6 +420,7 @@ export class ScheduleWidgetService {
       'cardSubBgColor': snap.cardSubBgColor,
       'cardTextColor': snap.cardTextColor,
       'cardSubTextColor': snap.cardSubTextColor,
+      'isCompact': snap.isCompact,
       'hasCourse1': snap.hasCourse1,
       'course1Name': snap.course1Name,
       'course1Meta': snap.course1Meta,

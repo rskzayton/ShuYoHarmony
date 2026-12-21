@@ -100,12 +100,23 @@ export class CampusLocationService {
     } catch (err) {
       try {
         const cached = geoLocationManager.getLastLocation();
+        const ageMs = cached.timeStamp > 0 ? Math.abs(Date.now() - cached.timeStamp) : Number.POSITIVE_INFINITY;
+        // 仅允许 10 分钟内的缓存定位作为实时定位兜底
+        if (ageMs <= 10 * 60 * 1000) {
+          return {
+            ok: true,
+            longitude: cached.longitude,
+            latitude: cached.latitude,
+            accuracy: cached.accuracy,
+            message: '已使用最近 10 分钟内的缓存定位'
+          };
+        }
         return {
-          ok: true,
-          longitude: cached.longitude,
-          latitude: cached.latitude,
-          accuracy: cached.accuracy,
-          message: '已使用最近一次缓存定位'
+          ok: false,
+          longitude: 0,
+          latitude: 0,
+          accuracy: 0,
+          message: '暂未获取到新鲜位置，请移步室外开阔处重试'
         };
       } catch (_cacheErr) {
         const bErr = err as BusinessError;

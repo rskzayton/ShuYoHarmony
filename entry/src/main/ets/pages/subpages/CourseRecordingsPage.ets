@@ -550,10 +550,11 @@ export struct CourseRecordingsPage {
           }, (lesson: ShuYoVodLesson, idx: number): string => `sheet-lesson-${lesson.id}-${idx}`)
         }
         .width('100%')
-        .height(340)
+        .layoutWeight(1)
       }
     }
     .width('100%')
+    .height('100%')
     .padding({ left: 16, right: 16, top: 10, bottom: 24 })
     .alignItems(HorizontalAlign.Start)
     .backgroundColor(this.store.colors.surface)

@@ -22,7 +22,6 @@ export struct EmptyClassroomPage {
   @Local selectedCampus: string = '宝山校区';
   @Local selectedBuildingId: number = 930;
   @Local selectedSections: number[] = [1, 2];
-  @Local useWebVpn: boolean = false;
   @Local onlyShowFree: boolean = true;
   @Local isLoading: boolean = false;
   @Local errorMsg: string = '';
@@ -30,7 +29,6 @@ export struct EmptyClassroomPage {
   private readonly campuses: string[] = ['宝山校区', '嘉定校区', '延长校区'];
 
   aboutToAppear(): void {
-    this.useWebVpn = this.store.useWebVpn;
     this.loadOptionsAndRooms();
   }
 
@@ -45,7 +43,7 @@ export struct EmptyClassroomPage {
         this.ensureBuildingSelection();
         this.rooms = ClassroomService.loadDemoRooms(this.selectedBuildingId);
       } else {
-        const opts = await ClassroomService.fetchLiveOptions(this.useWebVpn);
+        const opts = await ClassroomService.fetchLiveOptions(this.store.useWebVpn);
         this.buildings = opts.buildings;
         this.sections = opts.sections;
         this.ensureBuildingSelection();
@@ -53,12 +51,19 @@ export struct EmptyClassroomPage {
       }
     } catch (err) {
       const e = err as Error;
-      this.errorMsg = e.message;
-      const opts = ClassroomService.loadDemoOptions();
-      this.buildings = opts.buildings;
-      this.sections = opts.sections;
-      this.ensureBuildingSelection();
-      this.rooms = ClassroomService.loadDemoRooms(this.selectedBuildingId);
+      this.errorMsg = e.message.length > 0 ? e.message : '无法加载教学楼列表，请检查网络或 WebVPN 设置';
+      // 真实模式下禁止回退展示演示假教室数据
+      if (this.store.isDemoMode) {
+        const opts = ClassroomService.loadDemoOptions();
+        this.buildings = opts.buildings;
+        this.sections = opts.sections;
+        this.ensureBuildingSelection();
+        this.rooms = ClassroomService.loadDemoRooms(this.selectedBuildingId);
+      } else {
+        this.buildings = [];
+        this.sections = [];
+        this.rooms = [];
+      }
     } finally {
       this.isLoading = false;
     }
@@ -77,11 +82,11 @@ export struct EmptyClassroomPage {
       const m = now.getMonth() + 1;
       const d = now.getDate();
       const dateStr = `${y}-${m < 10 ? '0' + m : m}-${d < 10 ? '0' + d : d}`;
-      this.rooms = await ClassroomService.fetchLiveRooms(this.selectedBuildingId, dateStr, this.useWebVpn);
+      this.rooms = await ClassroomService.fetchLiveRooms(this.selectedBuildingId, dateStr, this.store.useWebVpn);
     } catch (err) {
       const e = err as Error;
-      this.errorMsg = e.message;
-      this.rooms = ClassroomService.loadDemoRooms(this.selectedBuildingId);
+      this.errorMsg = e.message.length > 0 ? e.message : '无法获取实时教室状态';
+      this.rooms = [];
     } finally {
       this.isLoading = false;
     }
@@ -197,11 +202,13 @@ export struct EmptyClassroomPage {
             Text('WebVPN')
               .fontSize(12)
               .fontColor(this.store.colors.textTertiary)
-            Toggle({ type: ToggleType.Switch, isOn: this.useWebVpn })
+            Toggle({ type: ToggleType.Switch, isOn: this.store.useWebVpn })
               .selectedColor(this.store.colors.accent)
               .onChange((isOn: boolean) => {
-                this.useWebVpn = isOn;
-                this.loadOptionsAndRooms();
+                if (isOn !== this.store.useWebVpn) {
+                  this.store.setUseWebVpn(isOn);
+                  this.loadOptionsAndRooms();
+                }
               })
           }
         }
@@ -291,6 +298,15 @@ export struct EmptyClassroomPage {
           .width('100%')
           .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
+        } else if (this.errorMsg.length > 0 && this.rooms.length === 0) {
+          ShuYoEmptyState({
+            emptyTitle: '空教室数据加载失败',
+            emptyHint: this.errorMsg,
+            actionText: '重新加载',
+            onActionTap: () => {
+              this.loadOptionsAndRooms();
+            }
+          })
         } else if (this.getDisplayedRooms().length === 0) {
           ShuYoEmptyState({
             emptyTitle: '所选节次暂无空闲教室',

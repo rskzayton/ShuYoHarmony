@@ -15,6 +15,20 @@ export class PreferencesService {
     }
   }
 
+  /**
+   * 跨进程强制刷新 Preferences 缓存（用于桌面卡片扩展进程读取主应用最新落盘数据）。
+   */
+  static reload(context: common.Context): void {
+    try {
+      preferences.removePreferencesFromCacheSync(context, {
+        name: PreferencesService.storeName
+      });
+    } catch (_err) {
+      // 忽略缓存清理异常
+    }
+    PreferencesService.init(context);
+  }
+
   static getString(key: string, fallback: string = ''): string {
     if (PreferencesService.prefs === undefined) {
       return fallback;

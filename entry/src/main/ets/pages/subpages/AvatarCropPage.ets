@@ -407,9 +407,9 @@ export struct AvatarCropPage {
       if (workingPm !== undefined) {
         shouldReleaseWorkingPm = true;
       } else {
+        // 回退复用预览原图时不可置空或提前释放，防止保存失败导致当前预览画面消失
         workingPm = this.sourcePixelMap;
-        this.sourcePixelMap = undefined;
-        shouldReleaseWorkingPm = true;
+        shouldReleaseWorkingPm = false;
       }
 
       const workInfo = await workingPm.getImageInfo();

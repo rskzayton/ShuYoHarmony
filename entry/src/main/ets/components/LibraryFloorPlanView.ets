@@ -8,6 +8,20 @@ import {
 } from '../services/LibraryFloorPlanLayout';
 import { ShuYoAppStore } from '../store/ShuYoAppStore';
 
+// ArkTS 要求 $rawfile() 参数必须为编译期字符串字面量，此处按配置路径静态映射
+function resolveFloorPlanRawfile(assetPath: string): Resource {
+  if (assetPath === 'library_booking/qianweichang_4f.jpg') {
+    return $rawfile('library_booking/qianweichang_4f.jpg');
+  }
+  if (assetPath === 'library_booking/qianweichang_5f.jpg') {
+    return $rawfile('library_booking/qianweichang_5f.jpg');
+  }
+  if (assetPath === 'library_booking/lib_map.jpg') {
+    return $rawfile('library_booking/lib_map.jpg');
+  }
+  return $rawfile('library_booking/seats.jpg');
+}
+
 interface RenderedSeatHit {
   point: ShuYoFloorPlanPoint;
   sx: number;
@@ -41,8 +55,8 @@ export struct LibraryFloorPlanView {
   @Param filterMode: number = 0; // 0 = 全部, 1 = 仅空闲, 2 = 仅清静位(邻座皆空)
   @Param dataRevision: number = 0;
   @Param isFullScreen: boolean = false;
-  @Param onSeatDetailTap: (pt: ShuYoFloorPlanPoint) => void = () => {};
-  @Param onRequestFullScreen: () => void = () => {};
+  @Event onSeatDetailTap: (pt: ShuYoFloorPlanPoint) => void = () => {};
+  @Event onRequestFullScreen: () => void = () => {};
 
   @Local zoomScale: number = 1.0;
   @Local offsetX: number = 0;
@@ -50,6 +64,7 @@ export struct LibraryFloorPlanView {
   @Local viewportW: number = 320;
   @Local viewportH: number = 300;
   @Local activeRealFloorPlan: boolean = false;
+  @Local activeImageAsset: string = 'library_booking/seats.jpg';
 
   private store: ShuYoAppStore = ShuYoAppStore.instance();
   private settings: RenderingContextSettings = new RenderingContextSettings(true);
@@ -107,6 +122,12 @@ export struct LibraryFloorPlanView {
     const pts = LibraryFloorPlanLayout.buildFloorPlanPoints(this.venueId, this.areaName, this.seats);
     this.cachedPoints = pts;
     this.activeRealFloorPlan = pts.length > 0 && pts[0].isRealFloorPlan;
+    const mappedAsset = LibraryFloorPlanLayout.getFloorPlanImageAsset(
+      this.venueId,
+      this.areaName,
+      this.seats.length
+    );
+    this.activeImageAsset = mappedAsset.length > 0 ? mappedAsset : 'library_booking/seats.jpg';
     return pts;
   }
 
@@ -418,7 +439,11 @@ export struct LibraryFloorPlanView {
   }
 
   private drawRealFloorPlanVectors(pts: ShuYoFloorPlanPoint[]): void {
-    const imgAspect = LibraryFloorPlanLayout.getFloorPlanAspectRatio(this.venueId);
+    const imgAspect = LibraryFloorPlanLayout.getFloorPlanAspectRatio(
+      this.venueId,
+      this.areaName,
+      pts.length
+    );
     const viewAspect = this.viewportW / this.viewportH;
     let imgW = this.viewportW;
     let imgH = this.viewportH;
@@ -773,7 +798,7 @@ export struct LibraryFloorPlanView {
             // Scaled & panned floor plan image layer (when real map exists)
             if (this.activeRealFloorPlan) {
               Stack({ alignContent: Alignment.TopStart }) {
-                Image($rawfile('library_booking/seats.jpg'))
+                Image(resolveFloorPlanRawfile(this.activeImageAsset))
                   .width('100%')
                   .height('100%')
                   .objectFit(ImageFit.Contain)
@@ -893,7 +918,7 @@ export struct LibrarySeatTicketCard {
   @Param selectedEndTime: string = '';
   @Param isSubmitting: boolean = false;
   @Param compact: boolean = false;
-  @Param onBookTap: () => void = () => {};
+  @Event onBookTap: () => void = () => {};
 
   private store: ShuYoAppStore = ShuYoAppStore.instance();
 

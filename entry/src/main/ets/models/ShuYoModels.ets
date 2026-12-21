@@ -504,3 +504,35 @@ export interface ShuYoVodPlayerParam {
   isLive: boolean;
   fromSearch: boolean;
 }
+
+export interface ShuYoExamTermOption {
+  key: string;
+  yearCode: string;
+  termCode: string; // '3' | '12' | '16' | '32' | 'ALL'
+  academicYearName: string;
+  termName: string;
+  label: string;
+}
+
+export interface ShuYoExamItem {
+  id: string;
+  courseCode: string;
+  courseName: string;
+  examName: string;
+  examTime: string;
+  examDate: string;
+  timeRangeText: string;
+  location: string;
+  campus: string;
+  seatNumber: string;
+  examMethod: string;
+  teacherName: string;
+  teachingClass: string;
+  college: string;
+  credit: string;
+  retakeMark: string;
+  paperCode: string;
+  remark: string;
+  academicYearName: string;
+  termName: string;
+}

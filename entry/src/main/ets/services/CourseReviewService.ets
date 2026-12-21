@@ -16,6 +16,7 @@ import {
 import { AuthService } from './AuthService';
 import { HttpClientService, ShuYoCookieJar, ShuYoHttpResult } from './HttpClientService';
 import { JsonHelpers } from './JsonHelpers';
+import { PreferencesService } from './PreferencesService';
 import { SecureStorageService } from './SecureStorageService';
 
 interface StoredRateStudentSession {
@@ -647,6 +648,19 @@ export class CourseReviewService {
     CourseReviewService.ensureJsonSuccess(firstResp.statusCode, firstResp.body, '提交课程评价失败');
   }
 
+  private static readonly consentKey: string = 'shuyo_rate_session_consent_v1';
+
+  /**
+   * 查询用户是否已同意向评课后端发送最小化教务会话标识用于学籍核验。
+   */
+  static hasIdentityConsent(): boolean {
+    return PreferencesService.getBoolean(CourseReviewService.consentKey, false);
+  }
+
+  static setIdentityConsent(agreed: boolean): void {
+    PreferencesService.setBoolean(CourseReviewService.consentKey, agreed);
+  }
+
   private static async ensureStudentToken(
     studentId: string,
     campusSystem: ShuYoCampusSystem,
@@ -657,6 +671,9 @@ export class CourseReviewService {
       if (saved !== undefined) {
         return saved.token;
       }
+    }
+    if (!CourseReviewService.hasIdentityConsent()) {
+      throw new Error('需要您的授权以核验上海大学学生身份');
     }
 
     let cookieStr = CourseReviewService.buildSchoolProofCookie(campusSystem);
@@ -723,7 +740,8 @@ export class CourseReviewService {
         continue;
       }
       const nameLower = part.substring(0, eqIdx).trim().toLowerCase();
-      if (nameLower === 'shu_oauth2' || nameLower === 'webvpn-token' || nameLower === 'gs_sessionid') {
+      // 最小化披露原则：仅转发教务会话标识，严禁携带无关校内子域 Cookie
+      if (nameLower !== 'jsessionid' && nameLower !== 'route') {
         continue;
       }
       kept.push(part);

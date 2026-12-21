@@ -392,7 +392,8 @@ export class AcademicProgressService {
 
     for (let start = 0; start < leafIndices.length; start += 4) {
       const batchIndices = leafIndices.slice(start, start + 4);
-      const batchCourses: ShuYoProgressCourse[][] = await Promise.all(
+      // 改用 Promise.allSettled，单个培养方案节点请求失败不阻断整体 GPA 与其余模块展示
+      const settled = await Promise.allSettled(
         batchIndices.map((idx: number): Promise<ShuYoProgressCourse[]> =>
           AcademicProgressService.fetchNodeCourses(
             jwxtBase,
@@ -404,7 +405,12 @@ export class AcademicProgressService {
         )
       );
       for (let b = 0; b < batchIndices.length; b++) {
-        resolvedNodes[batchIndices[b]].courses = batchCourses[b];
+        const res = settled[b];
+        if (res.status === 'fulfilled') {
+          resolvedNodes[batchIndices[b]].courses = res.value;
+        } else {
+          resolvedNodes[batchIndices[b]].courses = [];
+        }
       }
     }
 

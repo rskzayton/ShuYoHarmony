@@ -1,10 +1,10 @@
 {
   "name": "entry",
-  "version": "0.5.4",
+  "version": "0.7.0",
   "description": "Please describe the basic information.",
   "main": "",
   "author": "",
-  "license": "",
+  "license": "GPL-3.0",
   "dependencies": {}
 }
 

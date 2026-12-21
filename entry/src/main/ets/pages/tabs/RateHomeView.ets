@@ -199,58 +199,61 @@ export struct RateHomeView {
       .padding({ left: 16, right: 16, top: 14 })
       .alignItems(VerticalAlign.Center)
 
-      // Search input
-      Row({ space: 8 }) {
-        SymbolGlyph($r('sys.symbol.magnifyingglass'))
-          .fontSize(18)
-          .fontColor([this.store.colors.textMuted])
-        TextInput({ placeholder: '搜索课程名、课程号或教师姓名', text: this.searchKeyword })
-          .layoutWeight(1)
-          .height(38)
-          .backgroundColor(Color.Transparent)
-          .fontColor(this.store.colors.textPrimary)
-          .placeholderColor(this.store.colors.textMuted)
-          .fontSize(14)
-          .onChange((val: string) => {
-            this.searchKeyword = val;
-            if (val.trim().length === 0 && this.hasSearched) {
-              this.hasSearched = false;
-              this.searchResults = [];
-              this.searchError = '';
-            }
-          })
-          .onSubmit(() => {
-            this.runRemoteSearch();
-          })
-        if (this.searchKeyword.length > 0) {
-          SymbolGlyph($r('sys.symbol.xmark'))
-            .fontSize(16)
+      // 外层包裹 padding，避免内部 width('100%') 叠加 margin 导致水平溢出 32vp
+      Row() {
+        Row({ space: 8 }) {
+          SymbolGlyph($r('sys.symbol.magnifyingglass'))
+            .fontSize(18)
             .fontColor([this.store.colors.textMuted])
-            .onClick(() => {
-              this.clearSearch();
+          TextInput({ placeholder: '搜索课程名、课程号或教师姓名', text: this.searchKeyword })
+            .layoutWeight(1)
+            .height(38)
+            .backgroundColor(Color.Transparent)
+            .fontColor(this.store.colors.textPrimary)
+            .placeholderColor(this.store.colors.textMuted)
+            .fontSize(14)
+            .onChange((val: string) => {
+              this.searchKeyword = val;
+              if (val.trim().length === 0 && this.hasSearched) {
+                this.hasSearched = false;
+                this.searchResults = [];
+                this.searchError = '';
+              }
             })
-        }
-        if (!this.store.isDemoMode && this.searchKeyword.trim().length > 0) {
-          Button('搜索')
-            .height(28)
-            .fontSize(12)
-            .fontColor(this.store.colors.onAccent)
-            .backgroundColor(this.store.colors.accent)
-            .borderRadius(14)
-            .padding({ left: 12, right: 12 })
-            .onClick(() => {
+            .onSubmit(() => {
               this.runRemoteSearch();
             })
+          if (this.searchKeyword.length > 0) {
+            SymbolGlyph($r('sys.symbol.xmark'))
+              .fontSize(16)
+              .fontColor([this.store.colors.textMuted])
+              .onClick(() => {
+                this.clearSearch();
+              })
+          }
+          if (!this.store.isDemoMode && this.searchKeyword.trim().length > 0) {
+            Button('搜索')
+              .height(28)
+              .fontSize(12)
+              .fontColor(this.store.colors.onAccent)
+              .backgroundColor(this.store.colors.accent)
+              .borderRadius(14)
+              .padding({ left: 12, right: 12 })
+              .onClick(() => {
+                this.runRemoteSearch();
+              })
+          }
         }
+        .width('100%')
+        .height(44)
+        .padding({ left: 14, right: 10 })
+        .borderRadius(14)
+        .backgroundColor(ShuYoGlass.cardSurfaceBg(this.store.colors))
+        .border({ width: 0.8, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
+        .shadow(ShadowStyle.OUTER_DEFAULT_XS)
       }
       .width('100%')
-      .height(44)
-      .padding({ left: 14, right: 10 })
-      .margin({ left: 16, right: 16 })
-      .borderRadius(14)
-      .backgroundColor(ShuYoGlass.cardSurfaceBg(this.store.colors))
-      .border({ width: 0.8, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
-      .shadow(ShadowStyle.OUTER_DEFAULT_XS)
+      .padding({ left: 16, right: 16 })
 
       // Mode switch chips
       if (!this.hasSearched) {
@@ -348,79 +351,82 @@ export struct RateHomeView {
         })
       } else {
         List({ space: 10 }) {
-          ForEach(this.displayedUnits, (unit: ShuYoRateUnitItem, idx: number) => {
-            ListItem() {
-              Column({ space: 8 }) {
-                Row({ space: 10 }) {
-                  Column({ space: 4 }) {
-                    Text(unit.courseName)
-                      .fontSize(16)
-                      .fontWeight(FontWeight.Bold)
-                      .fontColor(this.store.colors.textPrimary)
-                    Text(`${unit.teacherName} · ${unit.courseId}${unit.college.length > 0 ? ' · ' + unit.college : ''}`)
-                      .fontSize(12)
-                      .fontColor(this.store.colors.textTertiary)
-                  }
-                  .alignItems(HorizontalAlign.Start)
-                  .layoutWeight(1)
-
-                  Column({ space: 2 }) {
-                    Row({ space: 4 }) {
-                      SymbolGlyph($r('sys.symbol.star_fill'))
-                        .fontSize(15)
-                        .fontColor([unit.reviewCount > 0 && unit.average > 0
-                          ? this.store.colors.warning
-                          : this.store.colors.textMuted])
-                      Text(this.formatUnitScore(unit))
-                        .fontSize(18)
+          Repeat<ShuYoRateUnitItem>(this.displayedUnits)
+            .each((ri: RepeatItem<ShuYoRateUnitItem>) => {
+              ListItem() {
+                Column({ space: 8 }) {
+                  Row({ space: 10 }) {
+                    Column({ space: 4 }) {
+                      Text(ri.item.courseName)
+                        .fontSize(16)
                         .fontWeight(FontWeight.Bold)
                         .fontColor(this.store.colors.textPrimary)
+                      Text(`${ri.item.teacherName} · ${ri.item.courseId}${ri.item.college.length > 0 ? ' · ' + ri.item.college : ''}`)
+                        .fontSize(12)
+                        .fontColor(this.store.colors.textTertiary)
                     }
-                    Text(`${unit.reviewCount} 条评价`)
-                      .fontSize(11)
-                      .fontColor(this.store.colors.textMuted)
-                  }
-                  .alignItems(HorizontalAlign.End)
-                }
-                .width('100%')
+                    .alignItems(HorizontalAlign.Start)
+                    .layoutWeight(1)
 
-                Row({ space: 6 }) {
-                  if (unit.tags.length > 0) {
-                    ForEach(unit.tags, (tag: string, tIdx: number) => {
-                      Text(tag)
+                    Column({ space: 2 }) {
+                      Row({ space: 4 }) {
+                        SymbolGlyph($r('sys.symbol.star_fill'))
+                          .fontSize(15)
+                          .fontColor([ri.item.reviewCount > 0 && ri.item.average > 0
+                            ? this.store.colors.warning
+                            : this.store.colors.textMuted])
+                        Text(this.formatUnitScore(ri.item))
+                          .fontSize(18)
+                          .fontWeight(FontWeight.Bold)
+                          .fontColor(this.store.colors.textPrimary)
+                      }
+                      Text(`${ri.item.reviewCount} 条评价`)
+                        .fontSize(11)
+                        .fontColor(this.store.colors.textMuted)
+                    }
+                    .alignItems(HorizontalAlign.End)
+                  }
+                  .width('100%')
+
+                  Row({ space: 6 }) {
+                    if (ri.item.tags.length > 0) {
+                      ForEach(ri.item.tags, (tag: string, tIdx: number) => {
+                        Text(tag)
+                          .fontSize(11)
+                          .fontColor(this.store.colors.accent)
+                          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                          .borderRadius(6)
+                          .backgroundColor(this.store.colors.accentSoft)
+                      }, (tag: string, tIdx: number): string => `${ri.item.id}-tag-${tIdx}`)
+                    } else if (ri.item.credits.length > 0) {
+                      Text(`${ri.item.credits} 学分`)
                         .fontSize(11)
                         .fontColor(this.store.colors.accent)
                         .padding({ left: 8, right: 8, top: 3, bottom: 3 })
                         .borderRadius(6)
                         .backgroundColor(this.store.colors.accentSoft)
-                    }, (tag: string, tIdx: number): string => `${unit.id}-tag-${tIdx}`)
-                  } else if (unit.credits.length > 0) {
-                    Text(`${unit.credits} 学分`)
+                    }
+                    Blank()
+                    Text(ri.item.lastReviewedText)
                       .fontSize(11)
-                      .fontColor(this.store.colors.accent)
-                      .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                      .borderRadius(6)
-                      .backgroundColor(this.store.colors.accentSoft)
+                      .fontColor(this.store.colors.textMuted)
                   }
-                  Blank()
-                  Text(unit.lastReviewedText)
-                    .fontSize(11)
-                    .fontColor(this.store.colors.textMuted)
+                  .width('100%')
                 }
                 .width('100%')
+                .padding(14)
+                .borderRadius(16)
+                .backgroundColor(ShuYoGlass.cardSurfaceBg(this.store.colors))
+                .border({ width: 0.8, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
+                .shadow(ShadowStyle.OUTER_DEFAULT_XS)
+                .clickEffect(ShuYoMotion.lightClick)
+                .onClick(() => {
+                  this.openDetail(ri.item);
+                })
               }
-              .width('100%')
-              .padding(14)
-              .borderRadius(16)
-              .backgroundColor(ShuYoGlass.cardSurfaceBg(this.store.colors))
-              .border({ width: 0.8, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
-              .shadow(ShadowStyle.OUTER_DEFAULT_XS)
-              .clickEffect(ShuYoMotion.lightClick)
-              .onClick(() => {
-                this.openDetail(unit);
-              })
-            }
-          }, (unit: ShuYoRateUnitItem): string => `${unit.id}-${unit.reviewCount}`)
+            })
+            .key((unit: ShuYoRateUnitItem): string => `${unit.id}-${unit.reviewCount}`)
+            .virtualScroll({ totalCount: this.displayedUnits.length })
         }
         .cachedCount(4)
         .width('100%')

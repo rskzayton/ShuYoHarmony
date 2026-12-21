@@ -63,7 +63,11 @@ export class JsonHelpers {
       return Number.isFinite(val) ? val : fallback;
     }
     if (typeof val === 'string') {
-      const n = Number(val);
+      const trimmed = val.trim();
+      if (trimmed.length === 0) {
+        return fallback;
+      }
+      const n = Number(trimmed);
       return Number.isFinite(n) ? n : fallback;
     }
     return fallback;

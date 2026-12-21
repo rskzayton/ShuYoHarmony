@@ -9,7 +9,6 @@ import { NativeSystemService, ShuYoBundleMeta } from '../../services/NativeSyste
 import { PreferencesService } from '../../services/PreferencesService';
 import { ScheduleWidgetService } from '../../services/ScheduleWidgetService';
 import { SecureStorageService } from '../../services/SecureStorageService';
-import { ShuYoWebVpnFailure, WebVpnAuthService } from '../../services/WebVpnAuthService';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { ShuYoTopBar } from '../../components/ShuYoCommonViews';
 
@@ -141,13 +140,9 @@ export struct SettingsPage {
   }
 
   private clearCache(): void {
-    ShuYoCookieJar.clearAll();
-    CampusCardService.clearSession();
-    CourseRecordingService.clearSession();
-    CourseReviewService.clearStudentToken();
-    PreferencesService.clearAll();
-    this.store.refreshNativeIntegrations();
-    this.getUIContext().getPromptAction().showToast({ message: '本地偏好、会话与缓存已清理' });
+    // 仅清理业务缓存，保留登录会话、课表合集与引导完成状态，防止内存与持久化状态撕裂
+    this.store.clearBusinessCaches();
+    this.getUIContext().getPromptAction().showToast({ message: '已清理业务缓存（保留登录状态）' });
   }
 
   private async handleReminderToggle(val: boolean): Promise<void> {
@@ -174,20 +169,6 @@ export struct SettingsPage {
     const count = await ScheduleWidgetService.reloadWidgets(ctx);
     this.getUIContext().getPromptAction().showToast({
       message: count > 0 ? `已刷新 ${count} 张桌面课表卡片` : '桌面卡片快照已更新，可从桌面添加“今日课表”'
-    });
-  }
-
-  private async handleWebVpnToggle(val: boolean): Promise<void> {
-    if (val === this.store.useWebVpn) {
-      return;
-    }
-    this.store.setUseWebVpn(val);
-    if (!val || this.store.isDemoMode) {
-      return;
-    }
-    const vpn = await WebVpnAuthService.ensureSession();
-    this.getUIContext().getPromptAction().showToast({
-      message: vpn.failure === ShuYoWebVpnFailure.NONE ? 'WebVPN 已连接' : vpn.message
     });
   }
 
@@ -510,7 +491,7 @@ export struct SettingsPage {
                 Toggle({ type: ToggleType.Switch, isOn: this.store.useWebVpn })
                   .selectedColor(this.store.colors.accent)
                   .onChange((val: boolean) => {
-                    this.handleWebVpnToggle(val);
+                    this.store.setUseWebVpn(val);
                   })
               }
               .width('100%')
@@ -581,11 +562,17 @@ export struct SettingsPage {
               Text(`改编自开源项目 shuosc/ShuYo · Bundle: ${this.bundleMeta.bundleName}`)
                 .fontSize(11)
                 .fontColor(this.store.colors.textMuted)
+              Text('开源许可：GPL-3.0（源自 shuosc/ShuYo）')
+                .fontSize(11)
+                .fontColor(this.store.colors.accent)
+                .onClick(() => {
+                  NativeSystemService.openExternalUrl('https://github.com/shuosc/ShuYo/blob/main/LICENSE', this.getUIContext());
+                })
               Text('查看 ShuYoHarmony 开源仓库')
                 .fontSize(12)
                 .fontColor(this.store.colors.accent)
                 .onClick(() => {
-                  NativeSystemService.openExternalUrl('https://github.com/rsk2ayton-dev/ShuYoHarmony', this.getUIContext());
+                  NativeSystemService.openExternalUrl('https://github.com/rskzayton/ShuYoHarmony', this.getUIContext());
                 })
             }
             .width('100%')

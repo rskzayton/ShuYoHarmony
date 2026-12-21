@@ -22,8 +22,8 @@ export struct ShuYoTopBar {
         }
         .width(36)
         .height(36)
-        .backgroundColor(Color.Transparent)
-        .systemMaterial(ShuYoGlass.interactiveButtonMaterial(this.store.colors.isDark))
+        .backgroundColor(this.store.colors.surfaceAlt)
+        .border({ width: 0.6, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
         .clickEffect(ShuYoMotion.snappyClick)
         .onClick(() => {
           this.onBackTap();
@@ -69,8 +69,8 @@ export struct ShuYoTopBar {
         }
         .width(36)
         .height(36)
-        .backgroundColor(Color.Transparent)
-        .systemMaterial(ShuYoGlass.interactiveButtonMaterial(this.store.colors.isDark))
+        .backgroundColor(this.store.colors.surfaceAlt)
+        .border({ width: 0.6, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
         .clickEffect(ShuYoMotion.snappyClick)
         .onClick(() => {
           this.onRightTap();
@@ -83,8 +83,8 @@ export struct ShuYoTopBar {
         }
         .width(36)
         .height(36)
-        .backgroundColor(Color.Transparent)
-        .systemMaterial(ShuYoGlass.interactiveButtonMaterial(this.store.colors.isDark))
+        .backgroundColor(this.store.colors.surfaceAlt)
+        .border({ width: 0.6, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
         .clickEffect(ShuYoMotion.snappyClick)
         .onClick(() => {
           this.onRightTap();

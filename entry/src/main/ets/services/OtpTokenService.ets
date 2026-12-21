@@ -1,9 +1,6 @@
-import { http } from '@kit.NetworkKit';
 import { ShuYoConstants } from '../core/ShuYoConstants';
 import { ShuYoOtpToken } from '../models/ShuYoModels';
-import { HttpClientService, ShuYoHttpResult } from './HttpClientService';
-import { ShuYoWebVpnFailure, WebVpnAuthService } from './WebVpnAuthService';
-import { WebVpnProtocol } from './WebVpnProtocol';
+import { HttpClientService } from './HttpClientService';
 
 export class OtpTokenService {
   static fetchDemoToken(): ShuYoOtpToken {
@@ -21,55 +18,10 @@ export class OtpTokenService {
     };
   }
 
-  private static async walkOtpRedirects(startUrl: string, useWebVpn: boolean): Promise<ShuYoHttpResult> {
-    let current = startUrl;
-    let lastResp: ShuYoHttpResult = { statusCode: 0, body: '', headers: {}, location: current };
-    for (let hop = 0; hop < 12; hop++) {
-      lastResp = await HttpClientService.request(http.RequestMethod.GET, current, {
-        'Accept': 'text/html,application/xhtml+xml,*/*'
-      });
-      if (lastResp.statusCode >= 300 && lastResp.statusCode < 400 && lastResp.location.length > 0) {
-        const nextRaw = HttpClientService.resolveUrl(current, lastResp.location);
-        if (useWebVpn && WebVpnProtocol.isWebVpnPortalRedirect(lastResp.statusCode, nextRaw)) {
-          lastResp.location = nextRaw;
-          return lastResp;
-        }
-        const canonical = WebVpnProtocol.canonicalSsoUrl(nextRaw);
-        const nextPath = WebVpnProtocol.extractPath(canonical);
-        if (nextPath.includes('/oauth2/login/')) {
-          throw new Error('动态口令会话未登录或已过期，请先登录统一身份认证');
-        }
-        current = canonical;
-      } else {
-        lastResp.location = current;
-        return lastResp;
-      }
-    }
-    lastResp.location = current;
-    return lastResp;
-  }
-
   static async fetchLiveToken(useWebVpn: boolean): Promise<ShuYoOtpToken> {
-    if (useWebVpn) {
-      const vpn = await WebVpnAuthService.ensureSession();
-      if (vpn.failure !== ShuYoWebVpnFailure.NONE) {
-        throw new Error(vpn.message);
-      }
-    }
     const host = useWebVpn ? ShuYoConstants.otpWebVpnHost : ShuYoConstants.otpDirectHost;
     const url = `https://${host}${ShuYoConstants.otpLandingPath}`;
-    let resp = await OtpTokenService.walkOtpRedirects(url, useWebVpn);
-    if (useWebVpn &&
-      (resp.statusCode === 401 ||
-        resp.statusCode === 403 ||
-        WebVpnProtocol.isWebVpnPortalRedirect(resp.statusCode, resp.location))) {
-      WebVpnAuthService.clearSession();
-      const retryVpn = await WebVpnAuthService.ensureSession();
-      if (retryVpn.failure !== ShuYoWebVpnFailure.NONE) {
-        throw new Error(retryVpn.message);
-      }
-      resp = await OtpTokenService.walkOtpRedirects(url, useWebVpn);
-    }
+    const resp = await HttpClientService.getWithRedirects(url, 8);
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw new Error(`无法访问动态口令系统 (${resp.statusCode})`);
     }

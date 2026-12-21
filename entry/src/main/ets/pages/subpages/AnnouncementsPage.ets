@@ -79,7 +79,6 @@ struct AnnouncementTableView {
                   .lineHeight(18)
                   .fontWeight(rIdx === 0 && this.rows.length > 1 ? FontWeight.Medium : FontWeight.Normal)
                   .fontColor(this.cellTextColor)
-                  .copyOption(CopyOptions.LocalDevice)
                   .border({
                     width: { right: cIdx < this.colWidths.length - 1 ? 1 : 0 },
                     color: this.lineBorderColor
@@ -98,7 +97,6 @@ struct AnnouncementTableView {
       }
       .scrollable(ScrollDirection.Horizontal)
       .scrollBar(BarState.Auto)
-      .edgeEffect(EdgeEffect.Spring)
       .width('100%')
       .borderRadius(10)
       .border({ width: 1, color: this.lineBorderColor })
@@ -131,7 +129,6 @@ export struct AnnouncementsPage {
   @Local detailError: string = '';
   private store: ShuYoAppStore = ShuYoAppStore.instance();
   private sourceCache: Map<string, ShuYoAnnouncementItem[]> = new Map<string, ShuYoAnnouncementItem[]>();
-  private detailScroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
     if (this.store.isDemoMode) {
@@ -176,7 +173,7 @@ export struct AnnouncementsPage {
     this.errorMessage = '';
     const requestedSource = this.selectedSource;
     try {
-      const liveItems = await AnnouncementService.fetchLiveAnnouncements(requestedSource);
+      const liveItems = await AnnouncementService.fetchLiveAnnouncements(requestedSource, this.store.useWebVpn);
       this.sourceCache.set(requestedSource, liveItems);
       if (this.selectedSource === requestedSource) {
         this.items = liveItems;
@@ -206,17 +203,12 @@ export struct AnnouncementsPage {
     this.selectedDetail = item;
     this.detailError = '';
     this.showDetailSheet = true;
-    try {
-      this.detailScroller.scrollEdge(Edge.Top);
-    } catch (_err) {
-      // Ignore if scroller is not attached yet
-    }
     if (this.store.isDemoMode || item.blocks.length > 0) {
       return;
     }
     this.isLoadingDetail = true;
     try {
-      const detailed = await AnnouncementService.fetchLiveDetail(item);
+      const detailed = await AnnouncementService.fetchLiveDetail(item, this.store.useWebVpn);
       if (this.selectedDetail !== undefined && this.selectedDetail.url === item.url) {
         this.selectedDetail = detailed;
       }
@@ -235,6 +227,45 @@ export struct AnnouncementsPage {
       nextList.push(this.items[i].url === updated.url ? updated : this.items[i]);
     }
     this.items = nextList;
+    this.sourceCache.forEach((list: ShuYoAnnouncementItem[], key: string) => {
+      let changed = false;
+      const updatedCache: ShuYoAnnouncementItem[] = [];
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].url === updated.url) {
+          updatedCache.push(updated);
+          changed = true;
+        } else {
+          updatedCache.push(list[i]);
+        }
+      }
+      if (changed) {
+        this.sourceCache.set(key, updatedCache);
+      }
+    });
+  }
+
+  private copyDetailFullText(): void {
+    if (this.selectedDetail === undefined) {
+      return;
+    }
+    const parts: string[] = [this.selectedDetail.title];
+    if (this.selectedDetail.blocks.length > 0) {
+      for (let i = 0; i < this.selectedDetail.blocks.length; i++) {
+        const blk = this.selectedDetail.blocks[i];
+        if (blk.blockType === 'text' && blk.blockValue.trim().length > 0) {
+          parts.push(blk.blockValue.trim());
+        } else if (blk.blockType === 'link') {
+          parts.push(`${this.getLinkLabel(blk)}: ${this.getLinkUrl(blk)}`);
+        }
+      }
+    } else if (this.selectedDetail.summary.trim().length > 0) {
+      parts.push(this.selectedDetail.summary.trim());
+    }
+    if (NativeSystemService.copyToClipboard(parts.join('\n\n'))) {
+      this.getUIContext().getPromptAction().showToast({ message: '已复制公告正文到剪贴板' });
+    } else {
+      this.getUIContext().getPromptAction().showToast({ message: '复制正文失败' });
+    }
   }
 
   private copyUrlToClipboard(urlText: string): void {
@@ -337,6 +368,18 @@ export struct AnnouncementsPage {
               NativeSystemService.openExternalUrl(this.previewImageUrl, this.getUIContext());
             })
         }
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(16)
+            .fontColor([this.store.colors.textPrimary])
+        }
+        .width(32)
+        .height(32)
+        .margin({ left: 8 })
+        .backgroundColor(this.store.colors.surfaceAlt)
+        .onClick(() => {
+          this.showImagePreview = false;
+        })
       }
       .width('100%')
 
@@ -351,57 +394,74 @@ export struct AnnouncementsPage {
     }
     .width('100%')
     .height('100%')
-    .padding({ left: 16, right: 16, top: 8, bottom: 24 })
-    .backgroundColor(Color.Transparent)
+    .padding({ left: 16, right: 16, top: 44, bottom: 28 })
+    .backgroundColor(this.store.colors.background)
   }
 
   @Builder
   private detailSheetBuilder() {
+    // 外层 Column 承接半模态剩余可视高度，避免 showClose 栏挤压导致 Scroll 无法滑到底
     Column() {
-      Scroll(this.detailScroller) {
+      Scroll() {
         Column({ space: 12 }) {
-        if (this.selectedDetail !== undefined) {
-          Text(this.selectedDetail.title)
-            .fontSize(18)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.store.colors.textPrimary)
+          if (this.selectedDetail !== undefined) {
+            Text(this.selectedDetail.title)
+              .fontSize(18)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.store.colors.textPrimary)
 
-          Row({ space: 6 }) {
-            Text(`${this.selectedDetail.sourceName} · ${this.selectedDetail.dateText}`)
-              .fontSize(12)
-              .fontColor(this.store.colors.textTertiary)
-              .layoutWeight(1)
-            if (this.selectedDetail.url.length > 0) {
-              Button('浏览器打开')
-                .height(26)
-                .fontSize(11)
-                .fontColor(this.store.colors.onAccent)
-                .backgroundColor(this.store.colors.accent)
-                .borderRadius(13)
-                .padding({ left: 10, right: 10 })
-                .onClick(() => {
-                  if (this.selectedDetail !== undefined) {
-                    NativeSystemService.openExternalUrl(this.selectedDetail.url, this.getUIContext());
-                  }
-                })
-              Button('分享')
-                .height(26)
-                .fontSize(11)
-                .fontColor(this.store.colors.accent)
-                .backgroundColor(this.store.colors.accentSoft)
-                .borderRadius(13)
-                .padding({ left: 10, right: 10 })
-                .onClick(() => {
-                  if (this.selectedDetail !== undefined) {
-                    NativeSystemService.shareLink(
-                      this.selectedDetail.title,
-                      this.selectedDetail.url,
-                      this.selectedDetail.sourceName,
-                      this.getUIContext()
-                    );
-                  }
-                })
-              Button('复制')
+            Row({ space: 6 }) {
+              Text(`${this.selectedDetail.sourceName} · ${this.selectedDetail.dateText}`)
+                .fontSize(12)
+                .fontColor(this.store.colors.textTertiary)
+                .layoutWeight(1)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              if (this.selectedDetail.url.length > 0) {
+                Button('打开')
+                  .height(26)
+                  .fontSize(11)
+                  .fontColor(this.store.colors.onAccent)
+                  .backgroundColor(this.store.colors.accent)
+                  .borderRadius(13)
+                  .padding({ left: 10, right: 10 })
+                  .onClick(() => {
+                    if (this.selectedDetail !== undefined) {
+                      NativeSystemService.openExternalUrl(this.selectedDetail.url, this.getUIContext());
+                    }
+                  })
+                Button('分享')
+                  .height(26)
+                  .fontSize(11)
+                  .fontColor(this.store.colors.accent)
+                  .backgroundColor(this.store.colors.accentSoft)
+                  .borderRadius(13)
+                  .padding({ left: 10, right: 10 })
+                  .onClick(() => {
+                    if (this.selectedDetail !== undefined) {
+                      NativeSystemService.shareLink(
+                        this.selectedDetail.title,
+                        this.selectedDetail.url,
+                        this.selectedDetail.sourceName,
+                        this.getUIContext()
+                      );
+                    }
+                  })
+                Button('复制链接')
+                  .height(26)
+                  .fontSize(11)
+                  .fontColor(this.store.colors.textSecondary)
+                  .backgroundColor(this.store.colors.surfaceAlt)
+                  .border({ width: 1, color: this.store.colors.border })
+                  .borderRadius(13)
+                  .padding({ left: 8, right: 8 })
+                  .onClick(() => {
+                    if (this.selectedDetail !== undefined) {
+                      this.copyUrlToClipboard(this.selectedDetail.url);
+                    }
+                  })
+              }
+              Button('复制正文')
                 .height(26)
                 .fontSize(11)
                 .fontColor(this.store.colors.textSecondary)
@@ -410,136 +470,125 @@ export struct AnnouncementsPage {
                 .borderRadius(13)
                 .padding({ left: 8, right: 8 })
                 .onClick(() => {
-                  if (this.selectedDetail !== undefined) {
-                    this.copyUrlToClipboard(this.selectedDetail.url);
-                  }
-                })
-            }
-          }
-          .width('100%')
-
-          if (this.isLoadingDetail) {
-            Row({ space: 8 }) {
-              LoadingProgress().width(20).height(20).color(this.store.colors.accent)
-              Text('正在加载公告正文...')
-                .fontSize(13)
-                .fontColor(this.store.colors.textSecondary)
-            }
-            .width('100%')
-            .padding({ top: 12, bottom: 12 })
-          } else if (this.detailError.length > 0) {
-            Column({ space: 8 }) {
-              Text(this.detailError)
-                .fontSize(13)
-                .fontColor(this.store.colors.danger)
-              Button('重试加载')
-                .height(34)
-                .fontSize(12)
-                .fontColor(this.store.colors.onAccent)
-                .backgroundColor(this.store.colors.accent)
-                .borderRadius(10)
-                .onClick(() => {
-                  if (this.selectedDetail !== undefined) {
-                    this.openDetail(this.selectedDetail);
-                  }
+                  this.copyDetailFullText();
                 })
             }
             .width('100%')
-            .padding(12)
-            .borderRadius(10)
-            .backgroundColor(this.store.colors.surfaceAlt)
-            .alignItems(HorizontalAlign.Start)
-          }
 
-          if (this.selectedDetail.summary.length > 0 && this.selectedDetail.blocks.length === 0) {
-            Text(this.selectedDetail.summary)
-              .fontSize(14)
-              .lineHeight(22)
-              .fontColor(this.store.colors.textSecondary)
-              .padding(12)
-              .borderRadius(10)
-              .backgroundColor(this.store.colors.surfaceAlt)
-              .width('100%')
-          }
-
-          ForEach(this.selectedDetail.blocks, (blk: ShuYoAnnouncementBlock, idx: number) => {
-            if (blk.blockType === 'table' && blk.rows !== undefined && blk.rows.length > 0) {
-              AnnouncementTableView({
-                rows: blk.rows,
-                cellSurfaceColor: this.store.colors.surface,
-                headerBgColor: this.store.colors.surfaceAlt,
-                lineBorderColor: this.store.colors.border,
-                cellTextColor: this.store.colors.textPrimary,
-                captionMutedColor: this.store.colors.textMuted
-              })
-            } else if (blk.blockType === 'image' && blk.blockValue.length > 0) {
-              this.imageBlockView(blk)
-            } else if (blk.blockType === 'link') {
+            if (this.isLoadingDetail) {
               Row({ space: 8 }) {
-                SymbolGlyph($r('sys.symbol.paperclip'))
-                  .fontSize(16)
-                  .fontColor([this.store.colors.accent])
-                Column({ space: 2 }) {
-                  Text(this.getLinkLabel(blk))
-                    .fontSize(13)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.store.colors.accent)
-                  Text(this.getLinkUrl(blk))
-                    .fontSize(11)
-                    .fontColor(this.store.colors.textMuted)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1)
-                Text('打开')
+                LoadingProgress().width(20).height(20).color(this.store.colors.accent)
+                Text('正在加载公告正文...')
+                  .fontSize(13)
+                  .fontColor(this.store.colors.textSecondary)
+              }
+              .width('100%')
+              .padding({ top: 12, bottom: 12 })
+            } else if (this.detailError.length > 0) {
+              Column({ space: 8 }) {
+                Text(this.detailError)
+                  .fontSize(13)
+                  .fontColor(this.store.colors.danger)
+                Button('重试加载')
+                  .height(34)
                   .fontSize(12)
-                  .fontColor(this.store.colors.accent)
+                  .fontColor(this.store.colors.onAccent)
+                  .backgroundColor(this.store.colors.accent)
+                  .borderRadius(10)
+                  .onClick(() => {
+                    if (this.selectedDetail !== undefined) {
+                      this.openDetail(this.selectedDetail);
+                    }
+                  })
               }
               .width('100%')
               .padding(12)
               .borderRadius(10)
-              .backgroundColor(this.store.colors.accentSoft)
-              .onClick(() => {
-                NativeSystemService.openExternalUrl(this.getLinkUrl(blk), this.getUIContext());
-              })
-            } else {
-              Text(blk.blockValue)
+              .backgroundColor(this.store.colors.surfaceAlt)
+              .alignItems(HorizontalAlign.Start)
+            }
+
+            if (this.selectedDetail.summary.length > 0 && this.selectedDetail.blocks.length === 0) {
+              Text(this.selectedDetail.summary)
                 .fontSize(14)
                 .lineHeight(22)
-                .fontColor(this.store.colors.textPrimary)
-                .copyOption(CopyOptions.LocalDevice)
+                .fontColor(this.store.colors.textSecondary)
+                .padding(12)
+                .borderRadius(10)
+                .backgroundColor(this.store.colors.surfaceAlt)
                 .width('100%')
             }
-          }, (blk: ShuYoAnnouncementBlock, idx: number): string => `blk-${idx}-${blk.blockType}`)
+
+            ForEach(this.selectedDetail.blocks, (blk: ShuYoAnnouncementBlock, idx: number) => {
+              if (blk.blockType === 'table' && blk.rows !== undefined && blk.rows.length > 0) {
+                AnnouncementTableView({
+                  rows: blk.rows,
+                  cellSurfaceColor: this.store.colors.surface,
+                  headerBgColor: this.store.colors.surfaceAlt,
+                  lineBorderColor: this.store.colors.border,
+                  cellTextColor: this.store.colors.textPrimary,
+                  captionMutedColor: this.store.colors.textMuted
+                })
+              } else if (blk.blockType === 'image' && blk.blockValue.length > 0) {
+                this.imageBlockView(blk)
+              } else if (blk.blockType === 'link') {
+                Row({ space: 8 }) {
+                  SymbolGlyph($r('sys.symbol.paperclip'))
+                    .fontSize(16)
+                    .fontColor([this.store.colors.accent])
+                  Column({ space: 2 }) {
+                    Text(this.getLinkLabel(blk))
+                      .fontSize(13)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.store.colors.accent)
+                    Text(this.getLinkUrl(blk))
+                      .fontSize(11)
+                      .fontColor(this.store.colors.textMuted)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1)
+                  Text('打开')
+                    .fontSize(12)
+                    .fontColor(this.store.colors.accent)
+                }
+                .width('100%')
+                .padding(12)
+                .borderRadius(10)
+                .backgroundColor(this.store.colors.accentSoft)
+                .onClick(() => {
+                  NativeSystemService.openExternalUrl(this.getLinkUrl(blk), this.getUIContext());
+                })
+              } else {
+                // 移除全宽段落 copyOption，避免选区手势阻断半模态内部纵向滑动；用户可通过顶部“复制正文”按钮复制
+                Text(blk.blockValue)
+                  .fontSize(14)
+                  .lineHeight(22)
+                  .fontColor(this.store.colors.textPrimary)
+                  .width('100%')
+              }
+            }, (blk: ShuYoAnnouncementBlock, idx: number): string => `blk-${idx}-${blk.blockType}`)
+          }
         }
+        .width('100%')
+        .padding({ left: 20, right: 20, top: 8, bottom: 36 })
+        .alignItems(HorizontalAlign.Start)
       }
+      .layoutWeight(1)
       .width('100%')
-      .padding({ left: 20, right: 20, top: 8, bottom: 48 })
-      .alignItems(HorizontalAlign.Start)
-    }
-    .layoutWeight(1)
-    .width('100%')
-    .align(Alignment.TopStart)
-    .scrollable(ScrollDirection.Vertical)
-    .scrollBar(BarState.Auto)
-    .edgeEffect(EdgeEffect.Spring)
-    .nestedScroll({
-      scrollForward: NestedScrollMode.PARENT_FIRST,
-      scrollBackward: NestedScrollMode.SELF_FIRST
-    })
-    .backgroundColor(Color.Transparent)
+      .scrollable(ScrollDirection.Vertical)
+      .scrollBar(BarState.Auto)
+      .align(Alignment.TopStart)
+      .edgeEffect(EdgeEffect.Spring)
+      .nestedScroll({
+        scrollForward: NestedScrollMode.PARENT_FIRST,
+        scrollBackward: NestedScrollMode.SELF_FIRST
+      })
     }
     .width('100%')
     .height('100%')
     .backgroundColor(Color.Transparent)
-    .bindSheet($$this.showImagePreview, this.imagePreviewSheetBuilder(), {
-      height: SheetSize.LARGE,
-      dragBar: true,
-      showClose: true,
-      backgroundColor: Color.Transparent,
-      systemMaterial: ShuYoGlass.sheetMaterial()
-    })
   }
 
   build() {
@@ -635,51 +684,53 @@ export struct AnnouncementsPage {
           })
         } else {
           List({ space: 10 }) {
-            ForEach(this.displayedItems, (item: ShuYoAnnouncementItem, idx: number) => {
-              ListItem() {
-                Column({ space: 6 }) {
-                  Text(item.title)
-                    .fontSize(15)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor(this.store.colors.textPrimary)
-                  if (item.summary.length > 0) {
-                    Text(item.summary)
-                      .fontSize(13)
-                      .fontColor(this.store.colors.textSecondary)
-                      .maxLines(2)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  }
-                  Row() {
-                    Text(item.sourceName)
-                      .fontSize(11)
-                      .fontColor(this.store.colors.accent)
-                    Blank()
-                    Text(item.dateText)
-                      .fontSize(11)
-                      .fontColor(this.store.colors.textMuted)
+            Repeat<ShuYoAnnouncementItem>(this.displayedItems)
+              .each((ri: RepeatItem<ShuYoAnnouncementItem>) => {
+                ListItem() {
+                  Column({ space: 6 }) {
+                    Text(ri.item.title)
+                      .fontSize(15)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor(this.store.colors.textPrimary)
+                    if (ri.item.summary.length > 0) {
+                      Text(ri.item.summary)
+                        .fontSize(13)
+                        .fontColor(this.store.colors.textSecondary)
+                        .maxLines(2)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    }
+                    Row() {
+                      Text(ri.item.sourceName)
+                        .fontSize(11)
+                        .fontColor(this.store.colors.accent)
+                      Blank()
+                      Text(ri.item.dateText)
+                        .fontSize(11)
+                        .fontColor(this.store.colors.textMuted)
+                    }
+                    .width('100%')
                   }
                   .width('100%')
+                  .padding(14)
+                  .borderRadius(16)
+                  .backgroundColor(ShuYoGlass.cardSurfaceBg(this.store.colors))
+                  .border({ width: 0.8, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
+                  .shadow(ShadowStyle.OUTER_DEFAULT_XS)
+                  .alignItems(HorizontalAlign.Start)
+                  .clickEffect(ShuYoMotion.lightClick)
+                  .onClick(() => {
+                    this.openDetail(ri.item);
+                  })
                 }
-                .width('100%')
-                .padding(14)
-                .borderRadius(16)
-                .backgroundColor(ShuYoGlass.cardSurfaceBg(this.store.colors))
-                .border({ width: 0.8, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
-                .shadow(ShadowStyle.OUTER_DEFAULT_XS)
-                .alignItems(HorizontalAlign.Start)
-                .clickEffect(ShuYoMotion.lightClick)
-                .onClick(() => {
-                  this.openDetail(item);
-                })
-              }
-            }, (item: ShuYoAnnouncementItem, idx: number): string => `${item.id}-${item.url}-${idx}`)
+              })
+              .key((item: ShuYoAnnouncementItem, idx: number): string => `${item.id}-${item.url}-${idx}`)
+              .virtualScroll({ totalCount: this.displayedItems.length })
           }
           .cachedCount(4)
           .layoutWeight(1)
           .width('100%')
           .padding({ left: 16, right: 16, bottom: 20 })
-          .scrollBar(BarState.Auto)
-          .edgeEffect(EdgeEffect.Spring)
+          .scrollBar(BarState.Off)
         }
       }
       .width('100%')
@@ -694,6 +745,9 @@ export struct AnnouncementsPage {
         showClose: true,
         backgroundColor: Color.Transparent,
         systemMaterial: ShuYoGlass.sheetMaterial()
+      })
+      .bindContentCover($$this.showImagePreview, this.imagePreviewSheetBuilder(), {
+        modalTransition: ModalTransition.DEFAULT
       })
     }
     .hideTitleBar(true)

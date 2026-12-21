@@ -12,20 +12,25 @@ export function OtpTokenPageBuilder(): void {
 @ComponentV2
 export struct OtpTokenPage {
   @Local navStack: NavPathStack = new NavPathStack();
-  @Local token: ShuYoOtpToken = OtpTokenService.fetchDemoToken();
-  @Local useWebVpn: boolean = false;
+  @Local token: ShuYoOtpToken = { code: '------', account: '', remaining: 0, period: 30 };
   @Local isRefreshing: boolean = false;
   @Local errorMsg: string = '';
   private store: ShuYoAppStore = ShuYoAppStore.instance();
   private timerId: number = -1;
 
   aboutToAppear(): void {
-    this.useWebVpn = this.store.useWebVpn;
+    if (this.store.isDemoMode) {
+      this.token = OtpTokenService.fetchDemoToken();
+    }
     this.refreshToken();
     this.startCountdown();
   }
 
   aboutToDisappear(): void {
+    this.stopCountdown();
+  }
+
+  private stopCountdown(): void {
     if (this.timerId !== -1) {
       clearInterval(this.timerId);
       this.timerId = -1;
@@ -33,9 +38,14 @@ export struct OtpTokenPage {
   }
 
   private startCountdown(): void {
+    if (this.timerId !== -1) {
+      return;
+    }
     this.timerId = setInterval(() => {
       if (this.token.remaining <= 1) {
-        this.refreshToken();
+        if (this.token.code !== '------' || this.store.isDemoMode) {
+          this.refreshToken();
+        }
       } else {
         this.token = {
           code: this.token.code,
@@ -58,18 +68,27 @@ export struct OtpTokenPage {
     }
     this.isRefreshing = true;
     try {
-      this.token = await OtpTokenService.fetchLiveToken(this.useWebVpn);
+      this.token = await OtpTokenService.fetchLiveToken(this.store.useWebVpn);
       this.errorMsg = '';
     } catch (err) {
       const e = err as Error;
-      this.errorMsg = e.message;
-      this.token = OtpTokenService.fetchDemoToken();
+      this.errorMsg = e.message.length > 0 ? e.message : '无法获取动态口令，请检查网络或 WebVPN 设置';
+      // 真实模式下禁止回退展示假口令
+      this.token = { code: '------', account: '', remaining: 0, period: 30 };
     } finally {
       this.isRefreshing = false;
     }
   }
 
+  private isCodeCopyable(): boolean {
+    return this.store.isDemoMode || (this.errorMsg.length === 0 && this.token.code.length === 6 && this.token.code !== '------');
+  }
+
   private copyCode(): void {
+    if (!this.isCodeCopyable()) {
+      this.getUIContext().getPromptAction().showToast({ message: '当前无有效动态口令，无法复制' });
+      return;
+    }
     try {
       const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.token.code);
       pasteboard.getSystemPasteboard().setDataSync(data);
@@ -126,8 +145,9 @@ export struct OtpTokenPage {
               .width('100%')
               .height(44)
               .fontSize(15)
-              .fontColor(this.store.colors.onAccent)
-              .backgroundColor(this.store.colors.accent)
+              .fontColor(this.isCodeCopyable() ? this.store.colors.onAccent : this.store.colors.textMuted)
+              .backgroundColor(this.isCodeCopyable() ? this.store.colors.accent : this.store.colors.disabledFill)
+              .enabled(this.isCodeCopyable())
               .borderRadius(12)
               .margin({ top: 6 })
               .onClick(() => {
@@ -154,11 +174,13 @@ export struct OtpTokenPage {
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1)
 
-            Toggle({ type: ToggleType.Switch, isOn: this.useWebVpn })
+            Toggle({ type: ToggleType.Switch, isOn: this.store.useWebVpn })
               .selectedColor(this.store.colors.accent)
               .onChange((val: boolean) => {
-                this.useWebVpn = val;
-                this.refreshToken();
+                if (val !== this.store.useWebVpn) {
+                  this.store.setUseWebVpn(val);
+                  this.refreshToken();
+                }
               })
           }
           .width('100%')
@@ -181,6 +203,15 @@ export struct OtpTokenPage {
       .backgroundColor(this.store.colors.background)
     }
     .hideTitleBar(true)
+    .onHidden(() => {
+      this.stopCountdown();
+    })
+    .onShown(() => {
+      this.startCountdown();
+      if (this.errorMsg.length > 0 && !this.store.isDemoMode) {
+        this.refreshToken();
+      }
+    })
     .onReady((ctx: NavDestinationContext) => {
       this.navStack = ctx.pathStack;
     })
