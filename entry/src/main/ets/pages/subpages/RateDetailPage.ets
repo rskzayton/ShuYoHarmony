@@ -25,9 +25,10 @@ export struct RateDetailPage {
   @Local isLoading: boolean = false;
   @Local errorMessage: string = '';
   private store: ShuYoAppStore = ShuYoAppStore.instance();
+  private hasInitialLoaded: boolean = false;
 
   private async reloadData(): Promise<void> {
-    if (this.unitId.length === 0) {
+    if (this.unitId.length === 0 || this.isLoading) {
       return;
     }
     if (this.store.isDemoMode) {
@@ -288,10 +289,15 @@ export struct RateDetailPage {
       const param = ctx.pathInfo.param as ShuYoRateDetailParam | undefined;
       if (param !== undefined) {
         this.unitId = param.unitId;
+        this.hasInitialLoaded = true;
         this.reloadData();
       }
     })
     .onShown(() => {
+      if (this.hasInitialLoaded) {
+        this.hasInitialLoaded = false;
+        return;
+      }
       this.reloadData();
     })
   }

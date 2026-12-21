@@ -28,16 +28,25 @@ export struct ScheduleEditorPage {
   @Local noteInput: string = '';
   private store: ShuYoAppStore = ShuYoAppStore.instance();
   private readonly weekdayChoices: number[] = [1, 2, 3, 4, 5, 6, 7];
+  private originalCourseCode: string = '_manual';
+  private originalTeachingClassId: string = '';
+  private originalIsManual: boolean = true;
 
   private loadExisting(sessionId: string, defaultWeekday: number): void {
     this.editingId = sessionId;
     if (sessionId.length === 0) {
+      this.originalCourseCode = '_manual';
+      this.originalTeachingClassId = '';
+      this.originalIsManual = true;
       this.weekdayValue = defaultWeekday >= 1 && defaultWeekday <= 7 ? defaultWeekday : 1;
       return;
     }
     for (let i = 0; i < this.store.scheduleData.sessions.length; i++) {
       const s = this.store.scheduleData.sessions[i];
       if (s.id === sessionId) {
+        this.originalCourseCode = s.courseCode;
+        this.originalTeachingClassId = s.teachingClassId;
+        this.originalIsManual = s.isManual;
         this.courseNameInput = s.courseName;
         this.teacherInput = s.teacherName;
         this.locationInput = s.location;
@@ -70,8 +79,8 @@ export struct ScheduleEditorPage {
     const session: ShuYoCourseSession = {
       id: id,
       courseName: trimmedName,
-      courseCode: '_manual',
-      teachingClassId: '',
+      courseCode: this.editingId.length > 0 ? this.originalCourseCode : '_manual',
+      teachingClassId: this.editingId.length > 0 ? this.originalTeachingClassId : '',
       teacherName: this.teacherInput.trim(),
       campus: this.campusInput.trim(),
       location: this.locationInput.trim(),
@@ -83,7 +92,7 @@ export struct ScheduleEditorPage {
       weekText: this.weekTextInput.trim(),
       credit: this.creditInput.trim(),
       note: this.noteInput.trim(),
-      isManual: true
+      isManual: this.editingId.length > 0 ? this.originalIsManual : true
     };
     this.store.upsertCourseSession(session);
     this.getUIContext().getPromptAction().showToast({ message: '课程已保存' });

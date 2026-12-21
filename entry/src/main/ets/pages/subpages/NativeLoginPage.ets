@@ -114,7 +114,8 @@ export struct NativeLoginPage {
     const result = await AuthService.loginWithCredentials(
       this.studentIdInput,
       this.passwordInput,
-      this.selectedSystem
+      this.selectedSystem,
+      this.store.useWebVpn
     );
     this.isSubmitting = false;
 
@@ -166,7 +167,11 @@ export struct NativeLoginPage {
     this.errorMsg = '';
     this.infoMsg = '';
     this.isSubmitting = true;
-    const result = await AuthService.verifyTwoStepCode(this.selectedMethod, this.verifyCodeInput);
+    const result = await AuthService.verifyTwoStepCode(
+      this.selectedMethod,
+      this.verifyCodeInput,
+      this.store.useWebVpn
+    );
     if (result.success) {
       this.stopCountdown();
       this.infoMsg = '二次验证成功，正在同步您的真实课程表...';
@@ -228,6 +233,33 @@ export struct NativeLoginPage {
                 })
             }
             .width('100%')
+
+            // 校外 WebVPN 模式开关，确保登录态写入对应代理域名
+            Row() {
+              Column({ space: 2 }) {
+                Text('校外 WebVPN 模式')
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.store.colors.textPrimary)
+                Text('校外或蜂窝网络下开启，登录后将直接同步校内会话')
+                  .fontSize(11)
+                  .fontColor(this.store.colors.textTertiary)
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start)
+
+              Toggle({ type: ToggleType.Switch, isOn: this.store.useWebVpn })
+                .selectedColor(this.store.colors.accent)
+                .enabled(!this.needsTwoStep && !this.isSubmitting)
+                .onChange((isOn: boolean) => {
+                  this.store.setUseWebVpn(isOn);
+                })
+            }
+            .width('100%')
+            .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+            .borderRadius(12)
+            .backgroundColor(this.store.colors.surface)
+            .border({ width: 1, color: this.store.colors.border })
 
             // Credentials / Two-Step Card
             Column({ space: 12 }) {

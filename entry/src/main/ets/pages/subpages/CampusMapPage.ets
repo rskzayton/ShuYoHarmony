@@ -81,6 +81,7 @@ export struct CampusMapPage {
   private lastWgsLat: number = 0;
   private lastAccuracyMeters: number = 0;
   private watchCallback: ((loc: geoLocationManager.Location) => void) | undefined = undefined;
+  private wasWatchingBeforeHide: boolean = false;
   private mapBridge: ShuYoMapJsBridge = new ShuYoMapJsBridge((msg: string) => {
     this.handleBridgeMessage(msg);
   });
@@ -93,9 +94,15 @@ export struct CampusMapPage {
   }
 
   aboutToDisappear(): void {
+    this.wasWatchingBeforeHide = false;
     if (this.watchCallback !== undefined) {
       CampusLocationService.stopWatching(this.watchCallback);
       this.watchCallback = undefined;
+    }
+    try {
+      this.webController.deleteJavaScriptRegister('ShuyoMap');
+    } catch (_err) {
+      // 忽略 WebView 桥接注销异常
     }
   }
 
@@ -309,53 +316,58 @@ export struct CampusMapPage {
 
   @Builder
   private placeSheetBuilder() {
-    Column({ space: 10 }) {
-      if (this.selectedPlace !== undefined) {
-        Row() {
-          Text(this.selectedPlace.name)
-            .fontSize(20)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.store.colors.textPrimary)
-          Blank()
-          if (this.selectedPlace.kind.length > 0) {
-            Text(this.selectedPlace.kind)
-              .fontSize(12)
-              .fontColor(this.store.colors.accent)
-              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-              .borderRadius(8)
-              .backgroundColor(this.store.colors.accentSoft)
-          }
-        }
-        .width('100%')
-
-        if (this.selectedPlace.address.length > 0) {
-          Text(this.selectedPlace.address)
-            .fontSize(13)
-            .fontColor(this.store.colors.textTertiary)
-        }
-        if (this.selectedPlace.description.length > 0) {
-          Text(this.selectedPlace.description)
-            .fontSize(14)
-            .fontColor(this.store.colors.textSecondary)
-        }
-        ForEach(this.selectedPlace.facts, (fact: ShuYoMapFact, idx: number) => {
-          Row({ space: 8 }) {
-            Text(fact.factLabel)
-              .width(78)
-              .fontSize(12)
-              .fontColor(this.store.colors.textTertiary)
-            Text(fact.factValue)
-              .layoutWeight(1)
-              .fontSize(13)
+    Scroll() {
+      Column({ space: 10 }) {
+        if (this.selectedPlace !== undefined) {
+          Row() {
+            Text(this.selectedPlace.name)
+              .fontSize(20)
+              .fontWeight(FontWeight.Bold)
               .fontColor(this.store.colors.textPrimary)
+            Blank()
+            if (this.selectedPlace.kind.length > 0) {
+              Text(this.selectedPlace.kind)
+                .fontSize(12)
+                .fontColor(this.store.colors.accent)
+                .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                .borderRadius(8)
+                .backgroundColor(this.store.colors.accentSoft)
+            }
           }
           .width('100%')
-        }, (fact: ShuYoMapFact, idx: number): string => `fact-${idx}`)
+
+          if (this.selectedPlace.address.length > 0) {
+            Text(this.selectedPlace.address)
+              .fontSize(13)
+              .fontColor(this.store.colors.textTertiary)
+          }
+          if (this.selectedPlace.description.length > 0) {
+            Text(this.selectedPlace.description)
+              .fontSize(14)
+              .fontColor(this.store.colors.textSecondary)
+          }
+          ForEach(this.selectedPlace.facts, (fact: ShuYoMapFact, idx: number) => {
+            Row({ space: 8 }) {
+              Text(fact.factLabel)
+                .width(78)
+                .fontSize(12)
+                .fontColor(this.store.colors.textTertiary)
+              Text(fact.factValue)
+                .layoutWeight(1)
+                .fontSize(13)
+                .fontColor(this.store.colors.textPrimary)
+            }
+            .width('100%')
+          }, (fact: ShuYoMapFact, idx: number): string => `fact-${idx}`)
+        }
       }
+      .width('100%')
+      .padding({ left: 20, right: 20, top: 8, bottom: 28 })
+      .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
-    .padding({ left: 20, right: 20, top: 8, bottom: 28 })
-    .alignItems(HorizontalAlign.Start)
+    .height('100%')
+    .align(Alignment.TopStart)
     .backgroundColor(this.store.colors.surface)
   }
 
@@ -550,6 +562,19 @@ export struct CampusMapPage {
       })
     }
     .hideTitleBar(true)
+    .onHidden(() => {
+      if (this.watchCallback !== undefined) {
+        this.wasWatchingBeforeHide = true;
+        CampusLocationService.stopWatching(this.watchCallback);
+        this.watchCallback = undefined;
+      }
+    })
+    .onShown(() => {
+      if (this.wasWatchingBeforeHide) {
+        this.wasWatchingBeforeHide = false;
+        this.ensureWatchingLocation();
+      }
+    })
     .onReady((ctx: NavDestinationContext) => {
       this.navStack = ctx.pathStack;
     })

@@ -151,6 +151,27 @@ export struct RatePublishPage {
       return;
     }
 
+    if (!this.store.isDemoMode && !CourseReviewService.hasIdentityConsent()) {
+      this.getUIContext().showAlertDialog({
+        title: '学生身份核验授权',
+        message: '提交真实课程评价前，需要向评课服务（api.shuyo.work）发送最小化的教务会话标识（本科 JSESSIONID / 研究生 GS_SESSIONID）以确认上海大学在籍身份并换取短期评课令牌。是否同意并继续提交？',
+        autoCancel: true,
+        primaryButton: {
+          value: '暂不同意',
+          action: () => {}
+        },
+        secondaryButton: {
+          value: '同意并提交',
+          fontColor: this.store.colors.accent,
+          action: () => {
+            CourseReviewService.setIdentityConsent(true);
+            this.submitReview();
+          }
+        }
+      });
+      return;
+    }
+
     this.isSubmitting = true;
     try {
       const cleanAnswers: Record<string, string[]> = {};

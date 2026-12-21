@@ -15,11 +15,18 @@
 
 ## 已知问题与下一步目标
 
-本版（`v0.6.0.2` 毛玻璃版）已完成鸿蒙原生毛玻璃/液态玻璃动效与性能优化，目前可正常查看图书馆各区域座位空闲与平面图分布情况。下一步研发重心聚焦以下三项（其余模块暂保持现状不动）：
+本版（`v0.6.1-beta.1` Beta 预览版）基于 `v0.6.0.2` 完成了三大核心改造及安全/性能/生命周期加固，重点修复与打通了以下内容：
 
-1. **WebVPN 适配**：打通校外 WebVPN 认证与接口访问链路。
-2. **图书馆座位预约提交**：补齐实时选座后的预约提交闭环。
-3. **通知公告滑动问题修复**：排查并修复通知部分无法上下滑动的问题。
+1. **WebVPN 全局链路贯通**：补齐网关域名归一化、显式端口保留、首次缺失 `webvpn-token` 自动握手与过期重握手重试；在登录页新增“校外 WebVPN 模式”开关，并将 `useWebVpn` 贯通账号密码、二步验证、企业微信扫码、研究生登录及课表、一卡通、公告、空教室、动态口令等核心服务。
+2. **图书馆座位预约闭环加固**：非演示模式断网或失效时严禁写入假本地预约；补齐超星与 `there.shu.edu.cn` 远端取消（含二次确认弹窗）与“我的预约”拉取合并，统一预约去重键避免跨馆区重复记录。
+3. **通知公告滑动与全屏图片预览**：详情半模态重构为 `Column + Scroll(.layoutWeight(1))` 并配置 `nestedScroll`，图片预览改为全屏 `bindContentCover`，正文改为顶部“复制正文”按钮并升级长列表为 `Repeat(...).virtualScroll()`。
+4. **安全合规、桌面卡片与性能治理**：加固硬件 Asset 存储与 `v2` 代际分片（修正错误码并保留原始 `BusinessError`）、开启 Release 顶层安全混淆、修复启动主题同步时机与跨进程卡片尺寸独占存储（`shuyo_widget_dims_prefs`）、新增东八区统一时钟 `ShanghaiClock` 适配 `2*2` 桌面卡片跨天刷新、共享 `rcp.Session` 防并发误杀、修复课前提醒串行队列及录播并发鉴权隔离。
+
+**Beta 待真机实测收敛项**（本版不宣称已完成全部实网验证）：
+- 校外蜂窝网络下 WebVPN 全链路实网登录与各业务接口兼容性；
+- `there.shu.edu.cn`（`/api/v3/my/bookings`、`DELETE/POST cancel`）与超星（`/data/apps/seat/cancel`、`/data/apps/seat/reservelist`）真实报文确认；
+- 课程评课（`api.shuyo.work`）本科最小化证明 Cookie（仅 `JSESSIONID`/`route`）兼容性；
+- Release 混淆（`-enable-toplevel-obfuscation -compact -remove-log`）真机运行态回归。
 
 ## 项目信息
 
@@ -27,7 +34,7 @@
 |---|---|
 | 应用名称 | `SHU友` |
 | Bundle Name | `com.rsk2ayton.shuyo.harmony` |
-| 当前版本 | `v0.6.0.2`（`versionCode: 1000005`） |
+| 当前版本 | `v0.6.1-beta.1`（`versionCode: 1000007`） |
 | 目标 / 兼容 SDK | `HarmonyOS 26.0.0`（Stage 模型 / ArkUI V2） |
 | 支持设备 | `phone` |
 
@@ -36,7 +43,7 @@
 前往本仓库的 [Releases 页面](https://github.com/rsk2ayton-dev/ShuYoHarmony/releases) 下载对应版本的安装包。
 
 > [!NOTE]
-> Release 附件中的 `ShuYoHarmony-v0.6.0.2-unsigned.hap` 为**未签名（unsigned）** HAP 安装包（本仓库不包含签名密钥）。  
+> Release 附件中的 `ShuYoHarmony-v0.6.1-beta.1-unsigned.hap` 为**未签名（unsigned）** HAP 安装包（本仓库不包含签名密钥）。  
 > 如需在真机安装运行，请在 DevEco Studio 中配置自动签名（或执行 `devecocli signature generate` 后运行 `devecocli run`），或使用您自己的 HarmonyOS 签名证书与 Profile 对 HAP 进行签名后再安装。
 
 ## 构建与开发

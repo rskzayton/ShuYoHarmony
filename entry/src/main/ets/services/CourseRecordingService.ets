@@ -247,6 +247,8 @@ export class CourseRecordingService {
     return jwt;
   }
 
+  private static authInFlightByKey: Map<string, Promise<string>> = new Map<string, Promise<string>>();
+
   private static async ensureJwtToken(
     expectedStudentId: string,
     useWebVpn: boolean,
@@ -256,17 +258,30 @@ export class CourseRecordingService {
     if (cleanId.length === 0) {
       throw new Error(`${CourseRecordingService.authRequiredPrefix}请先登录上海大学统一身份认证账号`);
     }
+    // 优先直接使用本地缓存 JWT，仅在业务返回 401/鉴权失败或 forceReauth 时重走 SSO，避免每次请求翻倍
     if (!forceReauth) {
       const saved = CourseRecordingService.loadSavedSession(cleanId, useWebVpn);
       if (saved.length > 0) {
-        const ok = await CourseRecordingService.verifyJwtToken(saved, cleanId, useWebVpn);
-        if (ok) {
-          return saved;
-        }
+        return saved;
       }
     }
-    CourseRecordingService.clearSession();
-    return CourseRecordingService.authorizeVodViaSso(cleanId, useWebVpn);
+    const flightKey = `${cleanId}|${useWebVpn ? 'vpn' : 'dir'}`;
+    const existing = CourseRecordingService.authInFlightByKey.get(flightKey);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const task = (async (): Promise<string> => {
+      CourseRecordingService.clearSession();
+      return CourseRecordingService.authorizeVodViaSso(cleanId, useWebVpn);
+    })();
+    CourseRecordingService.authInFlightByKey.set(flightKey, task);
+    try {
+      return await task;
+    } finally {
+      if (CourseRecordingService.authInFlightByKey.get(flightKey) === task) {
+        CourseRecordingService.authInFlightByKey.delete(flightKey);
+      }
+    }
   }
 
   private static async vodApiRequestOnce(
@@ -668,34 +683,41 @@ export class CourseRecordingService {
     termId: number,
     useWebVpn: boolean
   ): Promise<ShuYoVodCatalogData> {
-    const courseResp = await CourseRecordingService.vodApiRequest(
-      studentId,
-      '/v1/group_subject_vod_list/t-1',
-      [
-        `acteId=${termId}`,
-        `page.pageIndex=1`,
-        `page.pageSize=100`,
-        `page.orders[0].field=updateTime`,
-        `page.orders[0].asc=false`
-      ],
-      undefined,
-      useWebVpn
-    );
-    const courseObj = JsonHelpers.asObject(courseResp);
-    const courseData = JsonHelpers.asObject(courseObj !== undefined ? courseObj['data'] : undefined);
-    const courseRecords = JsonHelpers.asArray(courseData !== undefined ? courseData['records'] : undefined);
-
     const courseMap = new Map<number, ShuYoVodCourse>();
     const courseOrder: number[] = [];
-    for (let i = 0; i < courseRecords.length; i++) {
-      const rec = JsonHelpers.asObject(courseRecords[i]);
-      if (rec === undefined) {
-        continue;
+    const maxPages = 5;
+    for (let pageIdx = 1; pageIdx <= maxPages; pageIdx++) {
+      const courseResp = await CourseRecordingService.vodApiRequest(
+        studentId,
+        '/v1/group_subject_vod_list/t-1',
+        [
+          `acteId=${termId}`,
+          `page.pageIndex=${pageIdx}`,
+          `page.pageSize=100`,
+          `page.orders[0].field=updateTime`,
+          `page.orders[0].asc=false`
+        ],
+        undefined,
+        useWebVpn
+      );
+      const courseObj = JsonHelpers.asObject(courseResp);
+      const courseData = JsonHelpers.asObject(courseObj !== undefined ? courseObj['data'] : undefined);
+      const courseRecords = JsonHelpers.asArray(courseData !== undefined ? courseData['records'] : undefined);
+      for (let i = 0; i < courseRecords.length; i++) {
+        const rec = JsonHelpers.asObject(courseRecords[i]);
+        if (rec === undefined) {
+          continue;
+        }
+        const c = CourseRecordingService.parseCourse(rec);
+        if (c.teachingClassId > 0 && c.name.length > 0 && !courseMap.has(c.teachingClassId)) {
+          courseMap.set(c.teachingClassId, c);
+          courseOrder.push(c.teachingClassId);
+        }
       }
-      const c = CourseRecordingService.parseCourse(rec);
-      if (c.teachingClassId > 0 && c.name.length > 0 && !courseMap.has(c.teachingClassId)) {
-        courseMap.set(c.teachingClassId, c);
-        courseOrder.push(c.teachingClassId);
+      const total = JsonHelpers.num(courseData, 'total', 0);
+      const pages = JsonHelpers.num(courseData, 'pages', 0);
+      if (courseRecords.length < 100 || (pages > 0 && pageIdx >= pages) || (total > 0 && pageIdx * 100 >= total)) {
+        break;
       }
     }
 
@@ -889,6 +911,8 @@ export class CourseRecordingService {
           continue;
         }
         const token = JsonHelpers.str(vObj, 'mainTokenStr').trim();
+        // 附加直播令牌前强制将校内明文 HTTP 升级为 HTTPS
+        src = HttpClientService.upgradeShuHttpUrl(src);
         if (token.length > 0 && !src.includes('account_token=')) {
           const sep = src.includes('?') ? '&' : '?';
           src = `${src}${sep}account_token=${encodeURIComponent(token)}`;

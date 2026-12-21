@@ -41,8 +41,8 @@ export struct LibraryFloorPlanView {
   @Param filterMode: number = 0; // 0 = 全部, 1 = 仅空闲, 2 = 仅清静位(邻座皆空)
   @Param dataRevision: number = 0;
   @Param isFullScreen: boolean = false;
-  @Param onSeatDetailTap: (pt: ShuYoFloorPlanPoint) => void = () => {};
-  @Param onRequestFullScreen: () => void = () => {};
+  @Event onSeatDetailTap: (pt: ShuYoFloorPlanPoint) => void = () => {};
+  @Event onRequestFullScreen: () => void = () => {};
 
   @Local zoomScale: number = 1.0;
   @Local offsetX: number = 0;
@@ -893,7 +893,7 @@ export struct LibrarySeatTicketCard {
   @Param selectedEndTime: string = '';
   @Param isSubmitting: boolean = false;
   @Param compact: boolean = false;
-  @Param onBookTap: () => void = () => {};
+  @Event onBookTap: () => void = () => {};
 
   private store: ShuYoAppStore = ShuYoAppStore.instance();
 

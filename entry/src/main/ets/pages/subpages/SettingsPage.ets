@@ -140,13 +140,9 @@ export struct SettingsPage {
   }
 
   private clearCache(): void {
-    ShuYoCookieJar.clearAll();
-    CampusCardService.clearSession();
-    CourseRecordingService.clearSession();
-    CourseReviewService.clearStudentToken();
-    PreferencesService.clearAll();
-    this.store.refreshNativeIntegrations();
-    this.getUIContext().getPromptAction().showToast({ message: '本地偏好、会话与缓存已清理' });
+    // 仅清理业务缓存，保留登录会话、课表合集与引导完成状态，防止内存与持久化状态撕裂
+    this.store.clearBusinessCaches();
+    this.getUIContext().getPromptAction().showToast({ message: '已清理业务缓存（保留登录状态）' });
   }
 
   private async handleReminderToggle(val: boolean): Promise<void> {

@@ -17,14 +17,16 @@
   ],
   "rules": {
     "@security/no-unsafe-aes": "error",
-    "@security/no-unsafe-hash": "error",
+    // 上游超星选座服务端强制要求 MD5 签名，仅作兼容降级为 warn
+    "@security/no-unsafe-hash": "warn",
     "@security/no-unsafe-mac": "warn",
     "@security/no-unsafe-dh": "error",
     "@security/no-unsafe-dsa": "error",
     "@security/no-unsafe-ecdsa": "error",
-    "@security/no-unsafe-rsa-encrypt": "error",
+    // 校方统一认证服务端强制要求 RSA1024/PKCS1 加密，仅作兼容降级为 warn
+    "@security/no-unsafe-rsa-encrypt": "warn",
     "@security/no-unsafe-rsa-sign": "error",
-    "@security/no-unsafe-rsa-key": "error",
+    "@security/no-unsafe-rsa-key": "warn",
     "@security/no-unsafe-dsa-key": "error",
     "@security/no-unsafe-dh-key": "error",
     "@security/no-unsafe-3des": "error"

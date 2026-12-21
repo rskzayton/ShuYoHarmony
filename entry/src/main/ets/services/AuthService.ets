@@ -67,6 +67,7 @@ export class AuthService {
   private static pendingEncryptedPassword: string = '';
   private static pendingCampusSystem: ShuYoCampusSystem = ShuYoCampusSystem.UNDERGRADUATE;
   private static pendingGraduateAuthorizeUri: string = '';
+  private static pendingUseWebVpn: boolean = false;
 
   static clearPendingChallenge(): void {
     AuthService.pendingLoginUri = '';
@@ -76,6 +77,7 @@ export class AuthService {
     AuthService.pendingEncryptedPassword = '';
     AuthService.pendingCampusSystem = ShuYoCampusSystem.UNDERGRADUATE;
     AuthService.pendingGraduateAuthorizeUri = '';
+    AuthService.pendingUseWebVpn = false;
   }
 
   static canonicalSsoUrl(rawUrl: string): string {
@@ -144,13 +146,17 @@ export class AuthService {
   static isTicketLoginUrl(rawUrl: string): boolean {
     const host = HttpClientService.extractHost(rawUrl).toLowerCase();
     const path = HttpClientService.extractPath(rawUrl);
-    return host === ShuYoConstants.jwxtHost && path.endsWith('/jwglxt/ticketlogin');
+    const isJwxtHost = host === ShuYoConstants.jwxtHost ||
+      host === 'https-jwxt-shu-edu-cn-443.webvpn.shu.edu.cn';
+    return isJwxtHost && path.endsWith('/jwglxt/ticketlogin');
   }
 
   static isAcademicSessionUrl(rawUrl: string): boolean {
     const host = HttpClientService.extractHost(rawUrl).toLowerCase();
     const path = HttpClientService.extractPath(rawUrl);
-    return host === ShuYoConstants.jwxtHost &&
+    const isJwxtHost = host === ShuYoConstants.jwxtHost ||
+      host === 'https-jwxt-shu-edu-cn-443.webvpn.shu.edu.cn';
+    return isJwxtHost &&
       path.startsWith('/jwglxt/') &&
       !path.endsWith('/jwglxt/ticketlogin') &&
       !path.endsWith('/jwglxt/xtgl/login_slogin.html');
@@ -214,7 +220,26 @@ export class AuthService {
       const headers: Record<string, string> = {
         'Accept': 'application/json, text/plain, */*'
       };
-      const resp = await HttpClientService.request(http.RequestMethod.GET, current, headers);
+      let resp: ShuYoHttpResult;
+      try {
+        resp = await HttpClientService.request(http.RequestMethod.GET, current, headers);
+      } catch (err) {
+        // 校外直连本科教务入口不可达时，直接构造统一身份认证登录地址（不依赖内网探测）
+        if (i === 0 && campusSystem === ShuYoCampusSystem.UNDERGRADUATE) {
+          const stateObj: Record<string, string> = {
+            'responseType': 'code',
+            'clientId': ShuYoConstants.targetAcademic.clientId,
+            'clientName': ShuYoConstants.targetAcademic.clientName,
+            'scope': ShuYoConstants.targetAcademic.scope,
+            'redirectUri': ShuYoConstants.targetAcademic.redirectUri,
+            'state': ''
+          };
+          const params = AuthService.encodeOAuthParams(stateObj);
+          const loginUri = `${ShuYoConstants.ssoBaseUrl}${AuthService.newssoLoginMarker}${params}`;
+          return { loginUri: loginUri, params: params, callbackUri: '' };
+        }
+        throw err as Error;
+      }
       const hasRedirect = resp.statusCode >= 300 && resp.statusCode < 400 && resp.location.length > 0;
       let nextUrl = hasRedirect ? HttpClientService.resolveUrl(current, resp.location) : '';
       if (hasRedirect && campusSystem === ShuYoCampusSystem.GRADUATE) {
@@ -320,20 +345,26 @@ export class AuthService {
     callbackUri: string,
     refererUri: string,
     campusSystem: ShuYoCampusSystem,
-    fallbackStudentId: string
+    fallbackStudentId: string,
+    useWebVpn: boolean = false
   ): Promise<string> {
     if (campusSystem === ShuYoCampusSystem.GRADUATE) {
-      return AuthService.completeGraduateLogin(callbackUri, refererUri, fallbackStudentId);
+      return AuthService.completeGraduateLogin(callbackUri, refererUri, fallbackStudentId, useWebVpn);
     }
-    return AuthService.completeAcademicLogin(callbackUri, refererUri, fallbackStudentId);
+    return AuthService.completeAcademicLogin(callbackUri, refererUri, fallbackStudentId, useWebVpn);
   }
 
   private static async completeAcademicLogin(
     callbackUri: string,
     refererUri: string,
-    fallbackStudentId: string
+    fallbackStudentId: string,
+    useWebVpn: boolean = false
   ): Promise<string> {
-    let current = AuthService.canonicalSsoUrl(HttpClientService.upgradeShuHttpUrl(callbackUri));
+    const jwxtBase = HttpClientService.maybeWebVpnUrl(ShuYoConstants.jwxtBaseUrl, useWebVpn);
+    let current = HttpClientService.normalizeRedirectForWebVpn(
+      AuthService.canonicalSsoUrl(HttpClientService.upgradeShuHttpUrl(callbackUri)),
+      useWebVpn
+    );
     let ticketReloaded = false;
     let lastBody = '';
     let referer = refererUri;
@@ -351,7 +382,10 @@ export class AuthService {
       const hasRedirect = resp.statusCode >= 300 && resp.statusCode < 400 && resp.location.length > 0;
       if (hasRedirect) {
         referer = current;
-        current = AuthService.canonicalSsoUrl(HttpClientService.resolveUrl(current, resp.location));
+        current = HttpClientService.normalizeRedirectForWebVpn(
+          AuthService.canonicalSsoUrl(HttpClientService.resolveUrl(current, resp.location)),
+          useWebVpn
+        );
         if (current.includes(AuthService.newssoLoginMarker)) {
           throw new Error('教务系统单点登录未能完成，请重试');
         }
@@ -361,7 +395,7 @@ export class AuthService {
       if (!ticketReloaded && AuthService.isTicketLoginUrl(current)) {
         ticketReloaded = true;
         referer = current;
-        current = `${ShuYoConstants.jwxtBaseUrl}/jwglxt/xtgl/index_initMenu.html?jsdm=xs&_t=${Date.now()}&echarts=1`;
+        current = `${jwxtBase}/jwglxt/xtgl/index_initMenu.html?jsdm=xs&_t=${Date.now()}&echarts=1`;
         continue;
       }
 
@@ -371,7 +405,7 @@ export class AuthService {
 
       let verifiedId = AuthService.extractAcademicStudentId(lastBody);
       if (verifiedId.length === 0) {
-        const identityUrl = `${ShuYoConstants.jwxtBaseUrl}/jwglxt/xtgl/index_initMenu.html?jsdm=xs&echarts=1`;
+        const identityUrl = `${jwxtBase}/jwglxt/xtgl/index_initMenu.html?jsdm=xs&echarts=1`;
         const idResp = await HttpClientService.request(http.RequestMethod.GET, identityUrl, {
           'Accept': 'text/html,application/xhtml+xml',
           'Referer': current
@@ -390,7 +424,7 @@ export class AuthService {
     throw new Error('教务系统登录跳转次数过多');
   }
 
-  static async trySilentAcademicReauth(): Promise<boolean> {
+  static async trySilentAcademicReauth(useWebVpn: boolean = false): Promise<boolean> {
     if (!ShuYoCookieJar.hasCookie(ShuYoConstants.ssoBaseUrl, 'SHU_OAUTH2')) {
       return false;
     }
@@ -408,7 +442,7 @@ export class AuthService {
       if (resp.statusCode >= 300 && resp.statusCode < 400 && resp.location.length > 0) {
         const nextUrl = AuthService.canonicalSsoUrl(HttpClientService.resolveUrl(authUrl, resp.location));
         if (AuthService.isAuthorizedCallback(nextUrl)) {
-          const verified = await AuthService.completeAcademicLogin(nextUrl, authUrl, '');
+          const verified = await AuthService.completeAcademicLogin(nextUrl, authUrl, '', useWebVpn);
           return verified.length > 0;
         }
       }
@@ -421,9 +455,17 @@ export class AuthService {
   private static async completeGraduateLogin(
     callbackUri: string,
     refererUri: string,
-    fallbackStudentId: string
+    fallbackStudentId: string,
+    useWebVpn: boolean = false
   ): Promise<string> {
-    let current = AuthService.canonicalSsoUrl(HttpClientService.upgradeShuHttpUrl(callbackUri));
+    const yjsBase = HttpClientService.maybeWebVpnUrl(ShuYoConstants.yjsBaseUrl, useWebVpn);
+    const yjsPortal = HttpClientService.maybeWebVpnUrl(AuthService.graduatePortalUrl, useWebVpn);
+    const yjsUserInfo = HttpClientService.maybeWebVpnUrl(AuthService.graduateUserInfoUrl, useWebVpn);
+    const expectedYjsHost = HttpClientService.extractHost(yjsBase).toLowerCase();
+    let current = HttpClientService.normalizeRedirectForWebVpn(
+      AuthService.canonicalSsoUrl(HttpClientService.upgradeShuHttpUrl(callbackUri)),
+      useWebVpn
+    );
     let referer = refererUri;
 
     for (let i = 0; i < AuthService.maxRedirects; i++) {
@@ -437,7 +479,10 @@ export class AuthService {
       const resp = await HttpClientService.request(http.RequestMethod.GET, current, headers);
       const hasRedirect = resp.statusCode >= 300 && resp.statusCode < 400 && resp.location.length > 0;
       const nextUrl = hasRedirect
-        ? AuthService.canonicalSsoUrl(HttpClientService.resolveUrl(current, resp.location))
+        ? HttpClientService.normalizeRedirectForWebVpn(
+            AuthService.canonicalSsoUrl(HttpClientService.resolveUrl(current, resp.location)),
+            useWebVpn
+          )
         : '';
 
       if (current.includes(AuthService.newssoLoginMarker) ||
@@ -453,15 +498,15 @@ export class AuthService {
       }
 
       if (resp.statusCode === 200 &&
-        HttpClientService.extractHost(current).toLowerCase() === ShuYoConstants.yjsHost &&
-        ShuYoCookieJar.hasCookie(AuthService.graduateUserInfoUrl, 'GS_SESSIONID')) {
+        HttpClientService.extractHost(current).toLowerCase() === expectedYjsHost &&
+        ShuYoCookieJar.hasCookie(yjsUserInfo, 'GS_SESSIONID')) {
         const infoResp = await HttpClientService.request(
           http.RequestMethod.POST,
-          AuthService.graduateUserInfoUrl,
+          yjsUserInfo,
           {
             'Accept': 'application/json, text/javascript, */*; q=0.01',
-            'Referer': AuthService.graduatePortalUrl,
-            'Origin': ShuYoConstants.yjsBaseUrl,
+            'Referer': yjsPortal,
+            'Origin': yjsBase,
             'X-Requested-With': 'XMLHttpRequest'
           }
         );
@@ -487,7 +532,8 @@ export class AuthService {
   static async loginWithCredentials(
     username: string,
     password: string,
-    campusSystem: ShuYoCampusSystem
+    campusSystem: ShuYoCampusSystem,
+    useWebVpn: boolean = false
   ): Promise<ShuYoLoginOutcome> {
     const trimmedUser = username.trim();
     if (trimmedUser.length === 0 || password.length === 0) {
@@ -504,6 +550,7 @@ export class AuthService {
       AuthService.clearPendingChallenge();
       ShuYoCookieJar.clearAll();
       AuthService.pendingCampusSystem = campusSystem;
+      AuthService.pendingUseWebVpn = useWebVpn;
 
       const discovery = await AuthService.discoverLoginEntry(campusSystem);
       if (discovery.callbackUri.length > 0) {
@@ -511,7 +558,8 @@ export class AuthService {
           discovery.callbackUri,
           discovery.loginUri,
           campusSystem,
-          trimmedUser
+          trimmedUser,
+          useWebVpn
         );
         return {
           success: true,
@@ -579,7 +627,8 @@ export class AuthService {
         redirectTarget,
         discovery.loginUri,
         campusSystem,
-        trimmedUser
+        trimmedUser,
+        useWebVpn
       );
       AuthService.clearPendingChallenge();
       return {
@@ -639,7 +688,11 @@ export class AuthService {
     }
   }
 
-  static async verifyTwoStepCode(method: string, code: string): Promise<ShuYoLoginOutcome> {
+  static async verifyTwoStepCode(
+    method: string,
+    code: string,
+    useWebVpn: boolean = AuthService.pendingUseWebVpn
+  ): Promise<ShuYoLoginOutcome> {
     const trimmedCode = code.trim();
     if (trimmedCode.length === 0) {
       return {
@@ -696,7 +749,8 @@ export class AuthService {
         redirectTarget,
         AuthService.pendingLoginUri,
         AuthService.pendingCampusSystem,
-        AuthService.pendingUsername
+        AuthService.pendingUsername,
+        useWebVpn
       );
       AuthService.clearPendingChallenge();
       return {
@@ -729,9 +783,13 @@ export class AuthService {
       .replace(new RegExp('=', 'g'), '');
   }
 
-  static async startWeComQrSession(campusSystem: ShuYoCampusSystem): Promise<ShuYoWeComQrSession> {
+  static async startWeComQrSession(
+    campusSystem: ShuYoCampusSystem,
+    useWebVpn: boolean = false
+  ): Promise<ShuYoWeComQrSession> {
     ShuYoCookieJar.clearAll();
     AuthService.clearPendingChallenge();
+    AuthService.pendingUseWebVpn = useWebVpn;
     let state = '';
     let graduateAuthorizeUri = '';
     if (campusSystem === ShuYoCampusSystem.GRADUATE) {
@@ -778,11 +836,14 @@ export class AuthService {
       'Referer': ShuYoConstants.weComQrConnectBase
     };
     const resp = await HttpClientService.request(http.RequestMethod.GET, url, headers, undefined, 15000);
-    const jsonpMatch = new RegExp('jsonpCallback\\((\\{.*?\\})\\)').exec(resp.body);
-    if (jsonpMatch === null || jsonpMatch.length < 2) {
+    const marker = 'jsonpCallback(';
+    const startIdx = resp.body.indexOf(marker);
+    const endIdx = resp.body.lastIndexOf(')');
+    if (startIdx < 0 || endIdx <= startIdx + marker.length) {
       return { status: 'waiting', authCode: '', message: '等待扫码' };
     }
-    const obj = JsonHelpers.parseObject(jsonpMatch[1]);
+    const jsonText = resp.body.substring(startIdx + marker.length, endIdx).trim();
+    const obj = JsonHelpers.parseObject(jsonText);
     if (obj === undefined) {
       return { status: 'waiting', authCode: '', message: '等待扫码' };
     }
@@ -803,7 +864,8 @@ export class AuthService {
   static async redeemWeComAuthCode(
     session: ShuYoWeComQrSession,
     authCode: string,
-    campusSystem: ShuYoCampusSystem
+    campusSystem: ShuYoCampusSystem,
+    useWebVpn: boolean = false
   ): Promise<ShuYoWeComRedeemResult> {
     try {
       const redeemUrl =
@@ -829,7 +891,7 @@ export class AuthService {
         const startTarget = redirectTarget.includes(AuthService.graduateCallbackPrefix)
           ? redirectTarget
           : (session.graduateAuthorizeUri.length > 0 ? session.graduateAuthorizeUri : redirectTarget);
-        const verifiedId = await AuthService.completeGraduateLogin(startTarget, redeemUrl, '');
+        const verifiedId = await AuthService.completeGraduateLogin(startTarget, redeemUrl, '', useWebVpn);
         return {
           success: true,
           studentId: verifiedId,
@@ -857,7 +919,7 @@ export class AuthService {
         };
       }
       const callbackUri = AuthService.canonicalSsoUrl(HttpClientService.resolveUrl(authUrl, authResp.location));
-      const verifiedId = await AuthService.completeAcademicLogin(callbackUri, authUrl, '');
+      const verifiedId = await AuthService.completeAcademicLogin(callbackUri, authUrl, '', useWebVpn);
       return {
         success: true,
         studentId: verifiedId,

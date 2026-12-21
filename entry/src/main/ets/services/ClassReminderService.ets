@@ -1,6 +1,7 @@
 import { reminderAgentManager } from '@kit.BackgroundTasksKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { common } from '@kit.AbilityKit';
+import { ShanghaiClock } from '../core/ShanghaiClock';
 import { ShuYoConstants } from '../core/ShuYoConstants';
 import { ShuYoCourseSession, ShuYoScheduleData } from '../models/ShuYoModels';
 import { JsonHelpers } from './JsonHelpers';
@@ -142,17 +143,8 @@ export class ClassReminderService {
         if (Number.isNaN(hour) || Number.isNaN(minute)) {
           continue;
         }
-        const classStart = new Date(
-          dateObj.getFullYear(),
-          dateObj.getMonth(),
-          dateObj.getDate(),
-          hour,
-          minute,
-          0,
-          0
-        );
-        const triggerMs = classStart.getTime() - leadMinutes * 60000;
-        if (triggerMs <= nowMs + 5000) {
+        const triggerMs = ShanghaiClock.epochMsForShanghaiTime(dateStr, hour, minute) - leadMinutes * 60000;
+        if (!Number.isFinite(triggerMs) || triggerMs <= nowMs + 5000) {
           continue;
         }
         out.push({
@@ -170,7 +162,32 @@ export class ClassReminderService {
     return out;
   }
 
+  private static syncChain: Promise<string> = Promise.resolve('');
+
   static async syncReminders(
+    context: common.UIAbilityContext | undefined,
+    schedule: ShuYoScheduleData,
+    termStartDate: string,
+    maxWeek: number,
+    requestPermissionIfNeeded: boolean
+  ): Promise<string> {
+    // 串行化互斥队列：前序任务异常时吞掉错误再执行后续任务，避免同一轮任务被重复触发两次
+    const nextTask = ClassReminderService.syncChain
+      .catch((): string => '')
+      .then((): Promise<string> =>
+        ClassReminderService.syncRemindersInternal(
+          context,
+          schedule,
+          termStartDate,
+          maxWeek,
+          requestPermissionIfNeeded
+        )
+      );
+    ClassReminderService.syncChain = nextTask;
+    return nextTask;
+  }
+
+  private static async syncRemindersInternal(
     context: common.UIAbilityContext | undefined,
     schedule: ShuYoScheduleData,
     termStartDate: string,

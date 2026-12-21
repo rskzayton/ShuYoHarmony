@@ -39,18 +39,25 @@ export class ClassroomService {
       'Accept': 'application/json',
       'Referer': `${base}/`
     };
-    const formResp = await HttpClientService.request(
-      http.RequestMethod.POST,
-      `${base}/build/findSearchRoomSearchForm`,
-      headers
-    );
-    const secResp = await HttpClientService.request(
-      http.RequestMethod.POST,
-      `${base}/course/findSection`,
-      headers
-    );
+    const pair = await Promise.all([
+      HttpClientService.request(
+        http.RequestMethod.POST,
+        `${base}/build/findSearchRoomSearchForm`,
+        headers
+      ),
+      HttpClientService.request(
+        http.RequestMethod.POST,
+        `${base}/course/findSection`,
+        headers
+      )
+    ]);
+    const formResp = pair[0];
+    const secResp = pair[1];
     if (formResp.statusCode < 200 || formResp.statusCode >= 300) {
       throw new Error(`空教室请求失败 (${formResp.statusCode})`);
+    }
+    if (secResp.statusCode < 200 || secResp.statusCode >= 300) {
+      throw new Error(`空教室节次信息请求失败 (${secResp.statusCode})`);
     }
     const formObj = JsonHelpers.parseObject(formResp.body);
     const secObj = JsonHelpers.parseObject(secResp.body);
@@ -78,6 +85,9 @@ export class ClassroomService {
       headers,
       body
     );
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw new Error(`空教室查询失败 (${resp.statusCode})`);
+    }
     const obj = JsonHelpers.parseObject(resp.body);
     if (obj === undefined) {
       throw new Error('空教室查询返回数据无效');

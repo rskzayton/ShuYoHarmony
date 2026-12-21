@@ -1,4 +1,4 @@
-import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { NativeSystemService } from '../services/NativeSystemService';
@@ -17,11 +17,16 @@ export default class EntryAbility extends UIAbility {
       NativeSystemService.setPendingLaunchTab('schedule');
     }
     try {
-      this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
+      // 启动阶段仅记录系统深浅色，避免在读取持久化主题配置前强制切换 colorMode
+      ShuYoAppStore.instance().recordSystemColorMode(this.context.config.colorMode);
     } catch (err) {
       hilog.error(DOMAIN, 'ShuYo', 'Failed to set colorMode. Cause: %{public}s', JSON.stringify(err));
     }
     hilog.info(DOMAIN, 'ShuYo', '%{public}s', 'Ability onCreate');
+  }
+
+  onConfigurationUpdate(newConfig: Configuration): void {
+    ShuYoAppStore.instance().syncSystemColorMode(newConfig.colorMode, this.context.getApplicationContext());
   }
 
   onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {

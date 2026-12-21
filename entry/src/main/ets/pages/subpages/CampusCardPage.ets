@@ -69,12 +69,17 @@ export struct CampusCardPage {
     return this.store.campusCardRangeDays === days ? this.store.colors.onSelectedFill : this.store.colors.textSecondary;
   }
 
-  private getDailySpending(): ShuYoDailySpending[] {
+  @Local visibleBillLimit: number = 60;
+
+  @Computed
+  get dailySpending(): ShuYoDailySpending[] {
+    const _rev = this.store.dataRevision;
     return CampusCardService.summarizeDailySpending(this.store.cardBills);
   }
 
-  private getMaxDailySpend(): number {
-    const list = this.getDailySpending();
+  @Computed
+  get maxDailySpend(): number {
+    const list = this.dailySpending;
     let maxVal = 1;
     for (let i = 0; i < list.length; i++) {
       if (list[i].totalAmount > maxVal) {
@@ -85,11 +90,13 @@ export struct CampusCardPage {
   }
 
   private getBarHeight(val: number): number {
-    const ratio = val / this.getMaxDailySpend();
+    const ratio = val / this.maxDailySpend;
     return Math.max(8, Math.round(ratio * 84));
   }
 
-  private getFilteredBills(): ShuYoCampusCardBill[] {
+  @Computed
+  get filteredBills(): ShuYoCampusCardBill[] {
+    const _rev = this.store.dataRevision;
     const out: ShuYoCampusCardBill[] = [];
     for (let i = 0; i < this.store.cardBills.length; i++) {
       const b = this.store.cardBills[i];
@@ -102,6 +109,12 @@ export struct CampusCardPage {
       out.push(b);
     }
     return out;
+  }
+
+  @Computed
+  get displayedBills(): ShuYoCampusCardBill[] {
+    const all = this.filteredBills;
+    return all.length > this.visibleBillLimit ? all.slice(0, this.visibleBillLimit) : all;
   }
 
   private getFilterBg(kind: string): string {
@@ -313,14 +326,14 @@ export struct CampusCardPage {
                 .fontWeight(FontWeight.Bold)
                 .fontColor(this.store.colors.textPrimary)
 
-              if (this.getDailySpending().length === 0) {
+              if (this.dailySpending.length === 0) {
                 Text(this.store.cardInfo.isLoaded ? '所选时间段暂无消费记录' : '同步校园卡后将展示日消费趋势')
                   .fontSize(13)
                   .fontColor(this.store.colors.textTertiary)
                   .padding({ top: 12, bottom: 12 })
               } else {
                 Row({ space: 8 }) {
-                  ForEach(this.getDailySpending(), (item: ShuYoDailySpending, idx: number) => {
+                  ForEach(this.dailySpending, (item: ShuYoDailySpending, idx: number) => {
                     Column({ space: 4 }) {
                       Text(`¥${item.totalAmount.toFixed(0)}`)
                         .fontSize(10)
@@ -362,6 +375,7 @@ export struct CampusCardPage {
                 .padding({ left: 14, right: 14 })
                 .onClick(() => {
                   this.filterType = 'all';
+                  this.visibleBillLimit = 60;
                 })
               Button('消费')
                 .height(32)
@@ -372,6 +386,7 @@ export struct CampusCardPage {
                 .padding({ left: 14, right: 14 })
                 .onClick(() => {
                   this.filterType = 'spend';
+                  this.visibleBillLimit = 60;
                 })
               Button('充值')
                 .height(32)
@@ -382,12 +397,13 @@ export struct CampusCardPage {
                 .padding({ left: 14, right: 14 })
                 .onClick(() => {
                   this.filterType = 'topup';
+                  this.visibleBillLimit = 60;
                 })
             }
             .width('100%')
 
             // Bill List
-            if (this.getFilteredBills().length === 0) {
+            if (this.filteredBills.length === 0) {
               Column() {
                 Text(this.store.cardInfo.isLoaded ? '当前筛选条件下暂无流水记录' : '尚未获取校园卡交易记录')
                   .fontSize(13)
@@ -401,7 +417,7 @@ export struct CampusCardPage {
               .alignItems(HorizontalAlign.Center)
             } else {
               Column({ space: 8 }) {
-                ForEach(this.getFilteredBills(), (bill: ShuYoCampusCardBill, idx: number) => {
+                ForEach(this.displayedBills, (bill: ShuYoCampusCardBill, idx: number) => {
                   Row() {
                     Column({ space: 3 }) {
                       Text(bill.merchantName)
@@ -426,6 +442,19 @@ export struct CampusCardPage {
                   .backgroundColor(this.store.colors.surface)
                   .border({ width: 1, color: this.store.colors.border })
                 }, (bill: ShuYoCampusCardBill, idx: number): string => `${bill.id}-${idx}`)
+
+                if (this.filteredBills.length > this.visibleBillLimit) {
+                  Button(`加载更多账单（剩余 ${this.filteredBills.length - this.visibleBillLimit} 笔）`)
+                    .width('100%')
+                    .height(40)
+                    .fontSize(13)
+                    .fontColor(this.store.colors.accent)
+                    .backgroundColor(this.store.colors.accentSoft)
+                    .borderRadius(12)
+                    .onClick(() => {
+                      this.visibleBillLimit += 60;
+                    })
+                }
               }
               .width('100%')
             }

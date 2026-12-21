@@ -102,6 +102,15 @@ export struct CourseRecordingPlayerPage {
     return v !== undefined ? v.url : '';
   }
 
+  aboutToDisappear(): void {
+    try {
+      this.primaryController.stop();
+      this.secondaryController.stop();
+    } catch (_err) {
+      // 忽略播放器停止异常
+    }
+  }
+
   private getPrimaryViewLabel(): string {
     const v = this.getPrimaryView();
     return v !== undefined ? v.label : '主画面';
@@ -121,7 +130,8 @@ export struct CourseRecordingPlayerPage {
     return this.lessons.length > 0 ? this.lessons[0] : undefined;
   }
 
-  private getSortedLessons(): ShuYoVodLesson[] {
+  @Computed
+  get sortedLessons(): ShuYoVodLesson[] {
     const copy: ShuYoVodLesson[] = [];
     for (let i = 0; i < this.lessons.length; i++) {
       copy.push(this.lessons[i]);
@@ -362,9 +372,20 @@ export struct CourseRecordingPlayerPage {
                 })
                 .onStart(() => {
                   this.isPlaying = true;
+                  if (this.dualViewEnabled) {
+                    this.secondaryController.start();
+                  }
                 })
                 .onPause(() => {
                   this.isPlaying = false;
+                  if (this.dualViewEnabled) {
+                    this.secondaryController.pause();
+                  }
+                })
+                .onSeeked((event: PlaybackInfo) => {
+                  if (this.dualViewEnabled && !this.activeIsLive) {
+                    this.secondaryController.setCurrentTime(event.time, SeekMode.Accurate);
+                  }
                 })
             } else {
               // Demo Mode or fallback preview surface
@@ -431,6 +452,16 @@ export struct CourseRecordingPlayerPage {
                   .objectFit(ImageFit.Contain)
                   .muted(true)
                   .backgroundColor('#000000')
+                  .onPrepared(() => {
+                    if (this.currentSec > 0 && !this.activeIsLive) {
+                      this.secondaryController.setCurrentTime(this.currentSec, SeekMode.Accurate);
+                    }
+                    if (this.isPlaying) {
+                      this.secondaryController.start();
+                    } else {
+                      this.secondaryController.pause();
+                    }
+                  })
               } else {
                 Column({ space: 4 }) {
                   Text(`同屏副画面：${this.getSecondaryViewLabel()}`)
@@ -564,16 +595,18 @@ export struct CourseRecordingPlayerPage {
                     })
                 }
 
-                Button('全屏')
-                  .height(28)
-                  .fontSize(11)
-                  .fontColor(this.store.colors.textPrimary)
-                  .backgroundColor(this.store.colors.surfaceAlt)
-                  .borderRadius(14)
-                  .padding({ left: 10, right: 10 })
-                  .onClick(() => {
-                    this.primaryController.requestFullscreen(true);
-                  })
+                if (this.getPrimaryVideoUrl().length > 0 && !this.store.isDemoMode) {
+                  Button('全屏')
+                    .height(28)
+                    .fontSize(11)
+                    .fontColor(this.store.colors.textPrimary)
+                    .backgroundColor(this.store.colors.surfaceAlt)
+                    .borderRadius(14)
+                    .padding({ left: 10, right: 10 })
+                    .onClick(() => {
+                      this.primaryController.requestFullscreen(true);
+                    })
+                }
               }
             }
             .scrollable(ScrollDirection.Horizontal)
@@ -676,14 +709,14 @@ export struct CourseRecordingPlayerPage {
                   .fontColor(this.store.colors.textSecondary)
               }
               .padding(16)
-            } else if (this.getSortedLessons().length === 0) {
+            } else if (this.sortedLessons.length === 0) {
               Text('暂无可播放的录播课次')
                 .fontSize(13)
                 .fontColor(this.store.colors.textTertiary)
                 .padding(20)
             } else {
               List({ space: 8 }) {
-                ForEach(this.getSortedLessons(), (item: ShuYoVodLesson, idx: number) => {
+                ForEach(this.sortedLessons, (item: ShuYoVodLesson, idx: number) => {
                   ListItem() {
                     Row({ space: 10 }) {
                       Column({ space: 4 }) {
@@ -881,6 +914,16 @@ export struct CourseRecordingPlayerPage {
       .backgroundColor(this.store.colors.background)
     }
     .hideTitleBar(true)
+    .onHidden(() => {
+      if (this.isPlaying) {
+        try {
+          this.primaryController.pause();
+          this.secondaryController.pause();
+        } catch (_err) {
+          // 忽略暂停异常
+        }
+      }
+    })
     .onReady((ctx: NavDestinationContext) => {
       this.navStack = ctx.pathStack;
       const param = ctx.pathInfo.param as ShuYoVodPlayerParam | undefined;

@@ -45,6 +45,16 @@ export class WebVpnAuthService {
     ShuYoCookieJar.clearDomain('webvpn.shu.edu.cn');
   }
 
+  /**
+   * 向 HttpClientService 注册 WebVPN 自动握手引导器（避免服务层循环依赖）。
+   */
+  static installBootstrapper(): void {
+    HttpClientService.registerWebVpnBootstrapper(async (): Promise<boolean> => {
+      const res = await WebVpnAuthService.ensureSession();
+      return res.failure === ShuYoWebVpnFailure.NONE;
+    });
+  }
+
   /** Reuses one handshake when several features start at the same time. */
   static async ensureSession(): Promise<ShuYoWebVpnResult> {
     if (WebVpnAuthService.inFlight !== undefined) {
@@ -163,7 +173,8 @@ export class WebVpnAuthService {
         'Referer': `${ShuYoConstants.webVpnPortal}/site-nav/`
       },
       undefined,
-      12000
+      12000,
+      true
     );
     if (resp.statusCode === 401 || resp.statusCode === 403) {
       return WebVpnAuthService.fail(ShuYoWebVpnFailure.LOGIN_REQUIRED, 'WebVPN 会话已失效');
@@ -208,7 +219,8 @@ export class WebVpnAuthService {
         'Referer': `${ShuYoConstants.webVpnPortal}/auth/login`
       },
       undefined,
-      12000
+      12000,
+      true
     );
     if (resp.statusCode !== 200) {
       return '';
@@ -258,7 +270,8 @@ export class WebVpnAuthService {
           'Referer': ShuYoConstants.webVpnPortal
         },
         undefined,
-        12000
+        12000,
+        true
       );
       const next = resp.location.length > 0 ? HttpClientService.resolveUrl(current, resp.location) : '';
       if (next.length === 0) {
@@ -293,7 +306,8 @@ export class WebVpnAuthService {
         'Referer': referer
       },
       JSON.stringify(body),
-      12000
+      12000,
+      true
     );
     if (resp.statusCode !== 200) {
       return undefined;

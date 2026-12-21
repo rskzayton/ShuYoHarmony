@@ -36,7 +36,7 @@ export class RsaEncryptor {
       };
       const keyGen = cryptoFramework.createAsyKeyGeneratorBySpec(rsaPubSpec);
       const pubKey = keyGen.generatePubKeySync();
-      const cipher = cryptoFramework.createCipher('RSA1024|PKCS1');
+      const cipher = cryptoFramework.createCipher('RSA1024|PKCS1'); // 校方统一认证服务端强制要求 RSA1024/PKCS1
       cipher.initSync(cryptoFramework.CryptoMode.ENCRYPT_MODE, pubKey, null);
       const encrypted = cipher.doFinalSync({ data: messageBytes });
       return new util.Base64Helper().encodeToStringSync(encrypted.data);
@@ -45,19 +45,30 @@ export class RsaEncryptor {
     }
   }
 
-  private static encryptPasswordFallback(messageBytes: Uint8Array, keyLen: number): string {
+  private static nextNonZeroRandomByte(): number {
+    try {
+      const rng = cryptoFramework.createRandom();
+      for (let attempt = 0; attempt < 16; attempt++) {
+        const blob = rng.generateRandomSync(1);
+        if (blob.data.length > 0 && blob.data[0] !== 0) {
+          return blob.data[0];
+        }
+      }
+    } catch (_err) {
+      // 若系统 CSPRNG 不可用，则退化至 Math.random 兜底
+    }
+    const randByte = Math.floor(Math.random() * 255) + 1;
+    return randByte <= 0 ? 0x5a : randByte;
+  }
 
+  private static encryptPasswordFallback(messageBytes: Uint8Array, keyLen: number): string {
     // PKCS#1 v1.5 block: 0x00 || 0x02 || PS (>=8 non-zero bytes) || 0x00 || M
     const padded = new Uint8Array(keyLen);
     padded[0] = 0x00;
     padded[1] = 0x02;
     const psLen = keyLen - messageBytes.length - 3;
     for (let i = 0; i < psLen; i++) {
-      let randByte = Math.floor(Math.random() * 255) + 1;
-      if (randByte <= 0) {
-        randByte = 0x5a;
-      }
-      padded[2 + i] = randByte;
+      padded[2 + i] = RsaEncryptor.nextNonZeroRandomByte();
     }
     padded[2 + psLen] = 0x00;
     for (let i = 0; i < messageBytes.length; i++) {

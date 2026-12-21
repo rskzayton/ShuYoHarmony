@@ -1,5 +1,5 @@
 import { AppStorageV2 } from '@kit.ArkUI';
-import { common } from '@kit.AbilityKit';
+import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { fileIo, fileUri } from '@kit.CoreFileKit';
 import { ShuYoColorPalette, ShuYoThemeSpec, ShuYoThemes } from '../core/ShuYoTheme';
 import {
@@ -21,6 +21,7 @@ import {
 } from '../models/ShuYoModels';
 import { AcademicProgressService } from '../services/AcademicProgressService';
 import { AnnouncementService } from '../services/AnnouncementService';
+import { AuthService } from '../services/AuthService';
 import { CampusCardService } from '../services/CampusCardService';
 import { ChaoxingBookingService } from '../services/ChaoxingBookingService';
 import { ClassReminderService } from '../services/ClassReminderService';
@@ -78,6 +79,7 @@ export class ShuYoAppStore {
   @Trace campusSystem: ShuYoCampusSystem = ShuYoCampusSystem.UNDERGRADUATE;
   @Trace themeId: string = ShuYoThemes.defaultId;
   @Trace followSystemTheme: boolean = false;
+  @Trace systemIsDark: boolean = false;
   @Trace useWebVpn: boolean = false;
   @Trace activeTabIndex: number = 0;
   @Trace currentWeek: number = 1;
@@ -117,12 +119,67 @@ export class ShuYoAppStore {
     return AppStorageV2.connect(ShuYoAppStore, 'ShuYoAppStore', () => new ShuYoAppStore())!;
   }
 
+  private getEffectiveThemeId(): string {
+    if (!this.followSystemTheme) {
+      return this.themeId;
+    }
+    const baseSpec = ShuYoThemes.byId(this.themeId);
+    if (this.systemIsDark) {
+      if (baseSpec.colors.isDark) {
+        return this.themeId;
+      }
+      return this.themeId.includes('material3') ? 'material3_dark' : ShuYoThemes.systemDarkId;
+    }
+    if (!baseSpec.colors.isDark) {
+      return this.themeId;
+    }
+    return this.themeId.includes('material3') ? 'material3_light' : ShuYoThemes.defaultId;
+  }
+
   get colors(): ShuYoColorPalette {
-    return ShuYoThemes.byId(this.themeId).colors;
+    return ShuYoThemes.byId(this.getEffectiveThemeId()).colors;
   }
 
   get themeSpec(): ShuYoThemeSpec {
-    return ShuYoThemes.byId(this.themeId);
+    return ShuYoThemes.byId(this.getEffectiveThemeId());
+  }
+
+  /**
+   * 仅记录系统当前深浅色配置，不在冷启动加载持久化主题前覆盖 App 颜色模式。
+   */
+  recordSystemColorMode(colorMode: ConfigurationConstant.ColorMode | undefined): void {
+    if (colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK) {
+      this.systemIsDark = true;
+    } else if (colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT) {
+      this.systemIsDark = false;
+    }
+  }
+
+  /**
+   * 同步系统深浅色配置，并确保原生控件（DatePicker/弹窗关闭按钮等）色温与 App 主题一致。
+   */
+  syncSystemColorMode(
+    colorMode: ConfigurationConstant.ColorMode | undefined,
+    appCtx?: common.ApplicationContext
+  ): void {
+    this.recordSystemColorMode(colorMode);
+    const ctx = appCtx ?? NativeSystemService.getContext()?.getApplicationContext();
+    if (ctx !== undefined) {
+      try {
+        if (this.followSystemTheme) {
+          ctx.setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
+        } else {
+          ctx.setColorMode(
+            this.colors.isDark
+              ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK
+              : ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT
+          );
+        }
+      } catch (_err) {
+        // 忽略不支持环境的颜色模式切换异常
+      }
+    }
+    this.dataRevision++;
   }
 
   get displayName(): string {
@@ -178,6 +235,8 @@ export class ShuYoAppStore {
   }
 
   initIfNeeded(): void {
+    // 提前向 HttpClientService 注册 WebVPN 自动握手引导器
+    WebVpnAuthService.installBootstrapper();
     if (this.isInitialized) {
       return;
     }
@@ -227,6 +286,8 @@ export class ShuYoAppStore {
       this.studentName = this.scheduleData.term.studentName;
     }
     this.isInitialized = true;
+    // 在读取持久化的 themeId 与 followSystemTheme 后再同步原生控件颜色模式
+    this.syncSystemColorMode(undefined);
     this.refreshNativeIntegrations();
     if (!this.isDemoMode) {
       this.syncAnnouncements();
@@ -324,20 +385,46 @@ export class ShuYoAppStore {
     return syncMsg;
   }
 
+  /**
+   * 仅清理业务缓存（一卡通、学业进度、公告缓存），保留登录态、课表合集与引导完成状态。
+   */
+  clearBusinessCaches(): void {
+    AnnouncementService.clearCache();
+    PreferencesService.remove(ShuYoAppStore.keyCampusCardCache);
+    PreferencesService.remove(ShuYoAppStore.keyProgressCache);
+    this.announcements = [];
+    this.announcementsError = '';
+    this.cardInfo = CampusCardService.emptyCardInfo(this.studentId);
+    this.cardBills = [];
+    this.campusCardUpdatedAt = '';
+    this.campusCardError = '';
+    this.progressSummary = AcademicProgressService.emptyProgress(this.studentId);
+    this.progressUpdatedAt = '';
+    this.progressError = '';
+    this.refreshNativeIntegrations();
+    this.dataRevision++;
+  }
+
   logout(): void {
+    AuthService.clearPendingChallenge();
     ShuYoCookieJar.clearAll();
+    AnnouncementService.clearCache();
     CampusCardService.clearSession();
     CourseRecordingService.clearSession();
     CourseReviewService.clearStudentToken();
+    CourseReviewService.setIdentityConsent(false);
     LibraryBookingService.clearSession();
     ChaoxingBookingService.clearSession();
     WebVpnAuthService.clearSession();
+    this.clearCustomAvatar();
+    this.setCustomNickname('');
     this.isLoggedIn = false;
     this.isDemoMode = false;
     this.studentId = '';
     this.studentName = '未登录';
     this.hasCompletedOnboarding = false;
     this.activeTabIndex = 0;
+    this.customTermStartDate = '';
     this.currentWeek = this.computeActualCurrentWeek();
     this.statusBanner = '';
     this.scheduleCollections = [];
@@ -358,12 +445,18 @@ export class ShuYoAppStore {
     this.campusCardError = '';
     this.campusCardAuthRequired = false;
     this.campusCardUpdatedAt = '';
+    this.libraryBookings = [];
+    this.reminderEnabled = false;
+    this.reminderStatusText = '未开启';
+    ClassReminderService.disableAll().catch(() => {});
     PreferencesService.setBoolean(ShuYoAppStore.keyInitialized, false);
     PreferencesService.setBoolean(ShuYoAppStore.keyDemoMode, false);
     PreferencesService.remove(ShuYoAppStore.keyStudentId);
     PreferencesService.remove(ShuYoAppStore.keyCollections);
+    PreferencesService.remove(ShuYoAppStore.keyBookings);
     PreferencesService.remove(ShuYoAppStore.keyCampusCardCache);
     PreferencesService.remove(ShuYoAppStore.keyProgressCache);
+    PreferencesService.remove(ShuYoAppStore.keyCustomTermStartDate);
     this.refreshNativeIntegrations();
     this.dataRevision++;
   }
@@ -371,19 +464,24 @@ export class ShuYoAppStore {
   setTheme(themeId: string): void {
     this.themeId = themeId;
     PreferencesService.setString(ShuYoAppStore.keyThemeId, themeId);
+    this.syncSystemColorMode(undefined);
     this.refreshNativeIntegrations();
-    this.dataRevision++;
   }
 
   setFollowSystemTheme(enabled: boolean): void {
     this.followSystemTheme = enabled;
     PreferencesService.setBoolean(ShuYoAppStore.keyFollowSystem, enabled);
-    this.dataRevision++;
+    this.syncSystemColorMode(undefined);
+    this.refreshNativeIntegrations();
   }
 
   setUseWebVpn(enabled: boolean): void {
     this.useWebVpn = enabled;
     PreferencesService.setBoolean(ShuYoAppStore.keyUseWebVpn, enabled);
+    if (enabled && this.isLoggedIn && !this.isDemoMode) {
+      // 开启 WebVPN 后后台预热网关会话，降低首个请求的等待时间
+      WebVpnAuthService.ensureSession().catch(() => {});
+    }
     this.dataRevision++;
   }
 
@@ -603,7 +701,7 @@ export class ShuYoAppStore {
     this.isSyncingAnnouncements = true;
     this.announcementsError = '';
     try {
-      const liveAnnouncements = await AnnouncementService.fetchLiveAnnouncements('全部');
+      const liveAnnouncements = await AnnouncementService.fetchLiveAnnouncements('全部', this.useWebVpn);
       this.announcements = liveAnnouncements;
       this.announcementsError = '';
       this.dataRevision++;
@@ -720,7 +818,7 @@ export class ShuYoAppStore {
     this.campusCardError = '';
     this.campusCardAuthRequired = false;
     try {
-      const res = await CampusCardService.fetchLiveCardAndBills(this.studentId, this.campusCardRangeDays);
+      const res = await CampusCardService.fetchLiveCardAndBills(this.studentId, this.campusCardRangeDays, this.useWebVpn);
       this.cardInfo = res.cardInfo;
       this.cardBills = res.bills;
       this.campusCardError = '';
@@ -755,8 +853,8 @@ export class ShuYoAppStore {
     this.statusBanner = '';
     try {
       const live = this.campusSystem === ShuYoCampusSystem.GRADUATE
-        ? await ScheduleService.fetchGraduateLiveSchedule(this.studentId)
-        : await ScheduleService.fetchLiveSchedule();
+        ? await ScheduleService.fetchGraduateLiveSchedule(this.studentId, this.useWebVpn)
+        : await ScheduleService.fetchLiveSchedule(this.useWebVpn);
       this.replacePrimarySchedule(live);
       this.statusBanner = '';
       return `已同步 ${live.sessions.length} 节课程安排`;
@@ -918,10 +1016,27 @@ export class ShuYoAppStore {
     this.dataRevision++;
   }
 
+  /**
+   * 规范化预约去重键：将超星不同馆区前缀统一折叠为 cx:<reserveId>，避免本地与远端重复记录。
+   */
+  static bookingDedupeKey(id: string): string {
+    if (id.startsWith('cx:')) {
+      const parts = id.split(':');
+      if (parts.length >= 3 && parts[2].length > 0) {
+        return `cx:${parts[2]}`;
+      }
+    }
+    return id;
+  }
+
   addLibraryBooking(rec: ShuYoLibraryBookingRecord): void {
+    const targetKey = ShuYoAppStore.bookingDedupeKey(rec.id);
     const next: ShuYoLibraryBookingRecord[] = [rec];
     for (let i = 0; i < this.libraryBookings.length; i++) {
-      next.push(this.libraryBookings[i]);
+      const existing = this.libraryBookings[i];
+      if (ShuYoAppStore.bookingDedupeKey(existing.id) !== targetKey) {
+        next.push(existing);
+      }
     }
     this.libraryBookings = next;
     PreferencesService.setString(ShuYoAppStore.keyBookings, JSON.stringify(next));
@@ -929,10 +1044,11 @@ export class ShuYoAppStore {
   }
 
   cancelLibraryBooking(bookingId: string): void {
+    const targetKey = ShuYoAppStore.bookingDedupeKey(bookingId);
     const next: ShuYoLibraryBookingRecord[] = [];
     for (let i = 0; i < this.libraryBookings.length; i++) {
       const b = this.libraryBookings[i];
-      if (b.id === bookingId) {
+      if (ShuYoAppStore.bookingDedupeKey(b.id) === targetKey) {
         next.push({
           id: b.id,
           venueId: b.venueId,
@@ -952,6 +1068,33 @@ export class ShuYoAppStore {
     }
     this.libraryBookings = next;
     PreferencesService.setString(ShuYoAppStore.keyBookings, JSON.stringify(next));
+    this.dataRevision++;
+  }
+
+  /**
+   * 合并远端拉取的预约记录与本地记录（以远端同 ID 记录的状态为准）。
+   */
+  mergeRemoteLibraryBookings(remoteRecords: ShuYoLibraryBookingRecord[]): void {
+    const merged: ShuYoLibraryBookingRecord[] = [];
+    const seen = new Set<string>();
+    for (let i = 0; i < remoteRecords.length; i++) {
+      const r = remoteRecords[i];
+      const key = ShuYoAppStore.bookingDedupeKey(r.id);
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(r);
+      }
+    }
+    for (let i = 0; i < this.libraryBookings.length; i++) {
+      const local = this.libraryBookings[i];
+      const key = ShuYoAppStore.bookingDedupeKey(local.id);
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(local);
+      }
+    }
+    this.libraryBookings = merged;
+    PreferencesService.setString(ShuYoAppStore.keyBookings, JSON.stringify(merged));
     this.dataRevision++;
   }
 

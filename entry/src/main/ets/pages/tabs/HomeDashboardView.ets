@@ -394,38 +394,36 @@ export struct HomeDashboardView {
         onActionTap: () => {}
       })
 
-      Grid() {
+      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
         ForEach(this.toolEntries, (tool: ShuYoToolEntry, idx: number) => {
-          GridItem() {
-            Column({ space: 6 }) {
-              this.renderToolIcon(tool.symbolKind)
-              Text(tool.label)
-                .fontSize(14)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.store.colors.textPrimary)
-              Text(tool.subtitle)
-                .fontSize(11)
-                .fontColor(this.store.colors.textTertiary)
-            }
-            .width('100%')
-            .padding(14)
-            .borderRadius(14)
-            .backgroundColor(this.store.colors.surfaceAlt)
-            .border({ width: 0.6, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
-            .alignItems(HorizontalAlign.Start)
-            .clickEffect(ShuYoMotion.lightClick)
-            .onClick(() => {
-              this.navStack.pushDestination({ name: tool.routeName });
-            })
+          Column({ space: 6 }) {
+            this.renderToolIcon(tool.symbolKind)
+            Text(tool.label)
+              .fontSize(14)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.store.colors.textPrimary)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(tool.subtitle)
+              .fontSize(11)
+              .fontColor(this.store.colors.textTertiary)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
+          .width('48.5%')
+          .padding(14)
+          .margin({ bottom: 10 })
+          .borderRadius(14)
+          .backgroundColor(this.store.colors.surfaceAlt)
+          .border({ width: 0.6, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
+          .alignItems(HorizontalAlign.Start)
+          .clickEffect(ShuYoMotion.lightClick)
+          .onClick(() => {
+            this.navStack.pushDestination({ name: tool.routeName });
+          })
         }, (tool: ShuYoToolEntry, idx: number): string => `${tool.routeName}-${idx}`)
       }
-      .columnsTemplate('1fr 1fr')
-      .columnsGap(10)
-      .rowsGap(10)
       .width('100%')
-      .height(312)
-      .scrollBar(BarState.Off)
     }
     .width('100%')
     .padding(16)

@@ -14,7 +14,31 @@
 # -keep-property-name: specifies property names that you want to keep
 # -keep-global-name: specifies names that you want to keep in the global scope
 
--enable-property-obfuscation
+# 仅开启顶层与代码压缩/去日志混淆，避免破坏 JSON 字段名、Form Kit 绑定字段与路由动态加载
 -enable-toplevel-obfuscation
--enable-filename-obfuscation
--enable-export-obfuscation
+-compact
+-remove-log
+
+-keep-global-name
+EntryAbility
+EntryBackupAbility
+EntryFormAbility
+NativeLoginPageBuilder
+WeComScanPageBuilder
+EmptyClassroomPageBuilder
+CampusCardPageBuilder
+LibraryBookingPageBuilder
+CampusMapPageBuilder
+AnnouncementsPageBuilder
+OtpTokenPageBuilder
+ScheduleEditorPageBuilder
+ScheduleCollectionPageBuilder
+ScheduleSharePageBuilder
+HomeLayoutPageBuilder
+RateDetailPageBuilder
+RatePublishPageBuilder
+SettingsPageBuilder
+ContributorsPageBuilder
+CourseRecordingsPageBuilder
+CourseRecordingPlayerPageBuilder
+AvatarCropPageBuilder

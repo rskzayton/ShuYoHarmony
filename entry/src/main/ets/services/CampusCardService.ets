@@ -127,9 +127,10 @@ export class CampusCardService {
         continue;
       }
       const trimmed = b.payTime.trim();
-      const dateStr = trimmed.length >= 10 ? trimmed.substring(5, 10) : trimmed;
-      const prev = dayMap.get(dateStr) ?? 0;
-      dayMap.set(dateStr, prev + b.amount);
+      // 使用完整 YYYY-MM-DD 作为排序键，防止跨年 1 月排在 12 月之前
+      const dateKey = trimmed.length >= 10 ? trimmed.substring(0, 10) : trimmed;
+      const prev = dayMap.get(dateKey) ?? 0;
+      dayMap.set(dateKey, prev + b.amount);
     }
     const keys = Array.from(dayMap.keys());
     keys.sort();
@@ -138,7 +139,8 @@ export class CampusCardService {
     for (let i = 0; i < recentKeys.length; i++) {
       const k = recentKeys[i];
       const val = dayMap.get(k) ?? 0;
-      out.push({ dateLabel: k, totalAmount: Number(val.toFixed(2)) });
+      const displayLabel = k.length >= 10 ? k.substring(5, 10) : k;
+      out.push({ dateLabel: displayLabel, totalAmount: Number(val.toFixed(2)) });
     }
     return out;
   }
@@ -237,13 +239,15 @@ export class CampusCardService {
   private static async eportalRequest(
     method: http.RequestMethod,
     path: string,
-    queryPairs: string[]
+    queryPairs: string[],
+    useWebVpn: boolean = false
   ): Promise<Record<string, Object>> {
     if (!CampusCardService.isAllowedPath(path)) {
       throw new Error('校园卡请求地址无效');
     }
     const queryStr = queryPairs.length > 0 ? `?${queryPairs.join('&')}` : '';
-    const url = `${ShuYoConstants.eportalBaseUrl}${path}${queryStr}`;
+    const base = HttpClientService.maybeWebVpnUrl(ShuYoConstants.eportalBaseUrl, useWebVpn);
+    const url = `${base}${path}${queryStr}`;
     const headers: Record<string, string> = {
       'Accept': 'application/json'
     };
@@ -304,19 +308,43 @@ export class CampusCardService {
 
   private static async readCardWithToken(
     token: string,
-    expectedStudentId: string
+    expectedStudentId: string,
+    useWebVpn: boolean = false
   ): Promise<ShuYoCampusCardInfo> {
     const data = await CampusCardService.eportalRequest(
       http.RequestMethod.GET,
       CampusCardService.cardPath,
-      [`access_token=${encodeURIComponent(token)}`]
+      [`access_token=${encodeURIComponent(token)}`],
+      useWebVpn
     );
     return CampusCardService.parseCardFromData(data, expectedStudentId);
   }
 
+  private static authInFlight: Promise<ShuYoCardSession> | undefined = undefined;
+
   private static async ensureSession(
     expectedStudentId: string,
-    forceReauth: boolean
+    forceReauth: boolean,
+    useWebVpn: boolean = false
+  ): Promise<ShuYoCardSession> {
+    if (!forceReauth && CampusCardService.authInFlight !== undefined) {
+      return CampusCardService.authInFlight;
+    }
+    const task = CampusCardService.ensureSessionInternal(expectedStudentId, forceReauth, useWebVpn);
+    CampusCardService.authInFlight = task;
+    try {
+      return await task;
+    } finally {
+      if (CampusCardService.authInFlight === task) {
+        CampusCardService.authInFlight = undefined;
+      }
+    }
+  }
+
+  private static async ensureSessionInternal(
+    expectedStudentId: string,
+    forceReauth: boolean,
+    useWebVpn: boolean = false
   ): Promise<ShuYoCardSession> {
     const targetStudentId = expectedStudentId.trim();
     if (targetStudentId.length === 0) {
@@ -330,7 +358,8 @@ export class CampusCardService {
           const profile = await CampusCardService.eportalRequest(
             http.RequestMethod.POST,
             CampusCardService.profilePath,
-            [`access_token=${encodeURIComponent(saved.token)}`]
+            [`access_token=${encodeURIComponent(saved.token)}`],
+            useWebVpn
           );
           const profileId = JsonHelpers.str(profile, 'userid').trim();
           if (profileId === targetStudentId) {
@@ -355,7 +384,8 @@ export class CampusCardService {
     const loginData = await CampusCardService.eportalRequest(
       http.RequestMethod.POST,
       CampusCardService.loginPath,
-      [`code=${encodeURIComponent(authCode)}`]
+      [`code=${encodeURIComponent(authCode)}`],
+      useWebVpn
     );
     const token = JsonHelpers.str(loginData, 'access_token').trim();
     const userId = JsonHelpers.str(loginData, 'userid').trim();
@@ -365,7 +395,7 @@ export class CampusCardService {
     if (userId !== targetStudentId) {
       throw new Error(`${CampusCardService.authRequiredPrefix}校园卡身份与当前账户不一致，请重新登录`);
     }
-    const card = await CampusCardService.readCardWithToken(token, userId);
+    const card = await CampusCardService.readCardWithToken(token, userId, useWebVpn);
     CampusCardService.saveSession(userId, token);
     return {
       token: token,
@@ -374,7 +404,11 @@ export class CampusCardService {
     };
   }
 
-  private static async fetchBillsWithToken(token: string, rangeDays: number): Promise<ShuYoCampusCardBill[]> {
+  private static async fetchBillsWithToken(
+    token: string,
+    rangeDays: number,
+    useWebVpn: boolean = false
+  ): Promise<ShuYoCampusCardBill[]> {
     const safeDays = rangeDays > 0 ? rangeDays : 90;
     const d = new Date();
     const endUtcMs = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
@@ -398,7 +432,8 @@ export class CampusCardService {
           `access_token=${encodeURIComponent(token)}`,
           `StartDate=${encodeURIComponent(startStr)}`,
           `EndDate=${encodeURIComponent(endStr)}`
-        ]
+        ],
+        useWebVpn
       );
       const rawBills = JsonHelpers.asArray(data['bills']);
       for (let i = 0; i < rawBills.length; i++) {
@@ -438,13 +473,14 @@ export class CampusCardService {
   private static async executeLiveFetch(
     expectedStudentId: string,
     rangeDays: number,
-    forceReauth: boolean
+    forceReauth: boolean,
+    useWebVpn: boolean = false
   ): Promise<ShuYoCampusCardLiveResult> {
-    const session = await CampusCardService.ensureSession(expectedStudentId, forceReauth);
+    const session = await CampusCardService.ensureSession(expectedStudentId, forceReauth, useWebVpn);
     const cardInfo = session.initialCard !== undefined
       ? session.initialCard
-      : await CampusCardService.readCardWithToken(session.token, session.studentId);
-    const bills = await CampusCardService.fetchBillsWithToken(session.token, rangeDays);
+      : await CampusCardService.readCardWithToken(session.token, session.studentId, useWebVpn);
+    const bills = await CampusCardService.fetchBillsWithToken(session.token, rangeDays, useWebVpn);
     return {
       cardInfo: cardInfo,
       bills: bills
@@ -453,10 +489,11 @@ export class CampusCardService {
 
   static async fetchLiveCardAndBills(
     expectedStudentId: string,
-    rangeDays: number = 90
+    rangeDays: number = 90,
+    useWebVpn: boolean = false
   ): Promise<ShuYoCampusCardLiveResult> {
     try {
-      return await CampusCardService.executeLiveFetch(expectedStudentId, rangeDays, false);
+      return await CampusCardService.executeLiveFetch(expectedStudentId, rangeDays, false, useWebVpn);
     } catch (firstErr) {
       const fe = firstErr as Error;
       if (!CampusCardService.isTokenExpiredError(fe.message)) {
@@ -464,7 +501,7 @@ export class CampusCardService {
       }
       try {
         CampusCardService.clearSession();
-        return await CampusCardService.executeLiveFetch(expectedStudentId, rangeDays, true);
+        return await CampusCardService.executeLiveFetch(expectedStudentId, rangeDays, true, useWebVpn);
       } catch (retryErr) {
         const re = retryErr as Error;
         if (CampusCardService.isTokenExpiredError(re.message)) {

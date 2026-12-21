@@ -262,8 +262,6 @@ struct Index {
               .width('100%')
               .height('100%')
               .visibility(this.getActiveTabId() === ShuYoTabId.HOME ? Visibility.Visible : Visibility.None)
-              .opacity(this.getActiveTabId() === ShuYoTabId.HOME ? 1 : 0)
-              .animation({ duration: 200, curve: Curve.FastOutSlowIn })
               .onAppear(() => {
                 this.mountedHome = true;
               })
@@ -276,8 +274,6 @@ struct Index {
               .width('100%')
               .height('100%')
               .visibility(this.getActiveTabId() === ShuYoTabId.RATE ? Visibility.Visible : Visibility.None)
-              .opacity(this.getActiveTabId() === ShuYoTabId.RATE ? 1 : 0)
-              .animation({ duration: 200, curve: Curve.FastOutSlowIn })
               .onAppear(() => {
                 this.mountedRate = true;
               })
@@ -290,8 +286,6 @@ struct Index {
               .width('100%')
               .height('100%')
               .visibility(this.getActiveTabId() === ShuYoTabId.PROGRESS ? Visibility.Visible : Visibility.None)
-              .opacity(this.getActiveTabId() === ShuYoTabId.PROGRESS ? 1 : 0)
-              .animation({ duration: 200, curve: Curve.FastOutSlowIn })
               .onAppear(() => {
                 this.mountedProgress = true;
               })
@@ -304,8 +298,6 @@ struct Index {
               .width('100%')
               .height('100%')
               .visibility(this.getActiveTabId() === ShuYoTabId.SCHEDULE ? Visibility.Visible : Visibility.None)
-              .opacity(this.getActiveTabId() === ShuYoTabId.SCHEDULE ? 1 : 0)
-              .animation({ duration: 200, curve: Curve.FastOutSlowIn })
               .onAppear(() => {
                 this.mountedSchedule = true;
               })

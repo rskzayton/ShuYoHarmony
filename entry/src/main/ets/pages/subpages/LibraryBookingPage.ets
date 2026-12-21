@@ -40,6 +40,8 @@ export struct LibraryBookingPage {
   @Local dataStatusText: string = '正在加载座位分布...';
   @Local isLoadingSeats: boolean = false;
   @Local isSubmittingBooking: boolean = false;
+  @Local isSyncingMyBookings: boolean = false;
+  @Local cancellingBookingId: string = '';
   @Local selectedSeatId: string = '';
   @Local selectedPoint: ShuYoFloorPlanPoint | undefined = undefined;
   @Local showFullScreenMapSheet: boolean = false;
@@ -385,7 +387,8 @@ export struct LibraryBookingPage {
         this.selectedStartTime,
         this.selectedEndTime,
         this.isLiveMode,
-        this.store.useWebVpn
+        this.store.useWebVpn,
+        this.store.isDemoMode
       );
       this.getUIContext().getPromptAction().showToast({ message: res.message });
       if (res.ok && res.record !== undefined) {
@@ -395,6 +398,61 @@ export struct LibraryBookingPage {
       }
     } finally {
       this.isSubmittingBooking = false;
+    }
+  }
+
+  private async syncRemoteBookings(): Promise<void> {
+    if (this.store.isDemoMode || this.isSyncingMyBookings) {
+      return;
+    }
+    this.isSyncingMyBookings = true;
+    try {
+      const remoteList = await LibraryBookingService.fetchMyBookings(this.store.useWebVpn);
+      if (remoteList.length > 0) {
+        this.store.mergeRemoteLibraryBookings(remoteList);
+      }
+    } finally {
+      this.isSyncingMyBookings = false;
+    }
+  }
+
+  private confirmCancelBooking(rec: ShuYoLibraryBookingRecord): void {
+    if (this.cancellingBookingId.length > 0) {
+      return;
+    }
+    this.getUIContext().showAlertDialog({
+      title: '确认取消预约',
+      message: `确定取消 ${rec.venueName} · ${rec.areaName} (${rec.seatLabel}号) ${rec.beginTime} 至 ${rec.endTime.substring(11)} 的预约吗？`,
+      autoCancel: true,
+      primaryButton: {
+        value: '再想想',
+        action: () => {}
+      },
+      secondaryButton: {
+        value: '确认取消',
+        fontColor: this.store.colors.danger,
+        action: () => {
+          this.executeCancelBooking(rec);
+        }
+      }
+    });
+  }
+
+  private async executeCancelBooking(rec: ShuYoLibraryBookingRecord): Promise<void> {
+    this.cancellingBookingId = rec.id;
+    try {
+      const res = await LibraryBookingService.cancelBooking(
+        rec,
+        this.store.isDemoMode,
+        this.store.useWebVpn
+      );
+      this.getUIContext().getPromptAction().showToast({ message: res.message });
+      if (res.ok) {
+        this.store.cancelLibraryBooking(rec.id);
+        await this.reloadSeatAvailability();
+      }
+    } finally {
+      this.cancellingBookingId = '';
     }
   }
 
@@ -537,6 +595,7 @@ export struct LibraryBookingPage {
             .borderRadius(12)
             .onClick(() => {
               this.activeTabMode = 1;
+              this.syncRemoteBookings();
             })
           Button('说明与规则')
             .layoutWeight(1)
@@ -1096,16 +1155,16 @@ export struct LibraryBookingPage {
                     .layoutWeight(1)
 
                     if (rec.status === 'BOOKING') {
-                      Button('取消')
+                      Button(this.cancellingBookingId === rec.id ? '取消中' : '取消')
                         .height(32)
                         .fontSize(12)
                         .fontColor(this.store.colors.onDanger)
                         .backgroundColor(this.store.colors.danger)
+                        .enabled(this.cancellingBookingId.length === 0)
                         .borderRadius(10)
                         .padding({ left: 12, right: 12 })
                         .onClick(() => {
-                          this.store.cancelLibraryBooking(rec.id);
-                          this.reloadSeatAvailability();
+                          this.confirmCancelBooking(rec);
                         })
                     }
                   }

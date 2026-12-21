@@ -121,15 +121,17 @@ export class AnnouncementService {
     return AnnouncementService.sourceConfigs[0];
   }
 
-  static async fetchLiveAnnouncements(sourceName: string): Promise<ShuYoAnnouncementItem[]> {
+  static clearCache(): void {
+    AnnouncementService.detailCache.clear();
+  }
+
+  static async fetchLiveAnnouncements(sourceName: string, useWebVpn: boolean = false): Promise<ShuYoAnnouncementItem[]> {
     if (sourceName === '全部') {
-      const targets: AnnouncementSourceConfig[] = [
-        AnnouncementService.sourceConfigs[0],
-        AnnouncementService.sourceConfigs[1]
-      ];
+      // 并行拉取全部公告来源，单个来源失败不影响其余来源合并展示
+      const targets: AnnouncementSourceConfig[] = AnnouncementService.sourceConfigs;
       const outcomes: SourceFetchOutcome[] = await Promise.all(
         targets.map((cfg: AnnouncementSourceConfig): Promise<SourceFetchOutcome> =>
-          AnnouncementService.fetchSingleSourceSafe(cfg)
+          AnnouncementService.fetchSingleSourceSafe(cfg, useWebVpn)
         )
       );
       const merged: ShuYoAnnouncementItem[] = [];
@@ -161,12 +163,15 @@ export class AnnouncementService {
     }
 
     const cfg = AnnouncementService.findSourceConfig(sourceName);
-    return await AnnouncementService.fetchSingleSource(cfg);
+    return await AnnouncementService.fetchSingleSource(cfg, useWebVpn);
   }
 
-  private static async fetchSingleSourceSafe(cfg: AnnouncementSourceConfig): Promise<SourceFetchOutcome> {
+  private static async fetchSingleSourceSafe(
+    cfg: AnnouncementSourceConfig,
+    useWebVpn: boolean = false
+  ): Promise<SourceFetchOutcome> {
     try {
-      const items = await AnnouncementService.fetchSingleSource(cfg);
+      const items = await AnnouncementService.fetchSingleSource(cfg, useWebVpn);
       return { items: items, errorMsg: '' };
     } catch (err) {
       const e = err as Error;
@@ -177,8 +182,12 @@ export class AnnouncementService {
     }
   }
 
-  private static async fetchSingleSource(cfg: AnnouncementSourceConfig): Promise<ShuYoAnnouncementItem[]> {
-    const resp = await HttpClientService.getWithRedirects(cfg.listUrl, 6, {
+  private static async fetchSingleSource(
+    cfg: AnnouncementSourceConfig,
+    useWebVpn: boolean = false
+  ): Promise<ShuYoAnnouncementItem[]> {
+    const targetUrl = HttpClientService.maybeWebVpnUrl(cfg.listUrl, useWebVpn);
+    const resp = await HttpClientService.getWithRedirects(targetUrl, 6, {
       'accept': 'text/html,application/xhtml+xml'
     });
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
@@ -191,7 +200,7 @@ export class AnnouncementService {
     return items.slice(0, 30);
   }
 
-  static async fetchLiveDetail(item: ShuYoAnnouncementItem): Promise<ShuYoAnnouncementItem> {
+  static async fetchLiveDetail(item: ShuYoAnnouncementItem, useWebVpn: boolean = false): Promise<ShuYoAnnouncementItem> {
     if (item.url.length === 0) {
       return item;
     }
@@ -199,7 +208,8 @@ export class AnnouncementService {
     if (cached !== undefined && cached.blocks.length > 0) {
       return cached;
     }
-    const resp = await HttpClientService.getWithRedirects(item.url, 6, {
+    const targetUrl = HttpClientService.maybeWebVpnUrl(item.url, useWebVpn);
+    const resp = await HttpClientService.getWithRedirects(targetUrl, 6, {
       'accept': 'text/html,application/xhtml+xml'
     });
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
@@ -244,6 +254,13 @@ export class AnnouncementService {
       department: meta.department.length > 0 ? meta.department : item.department,
       blocks: blocks
     };
+    // 控制详情内存缓存上限（最多 50 篇），避免长时间使用内存持续增长
+    if (AnnouncementService.detailCache.size >= 50) {
+      const firstKeyIter = AnnouncementService.detailCache.keys().next();
+      if (!firstKeyIter.done) {
+        AnnouncementService.detailCache.delete(firstKeyIter.value);
+      }
+    }
     AnnouncementService.detailCache.set(item.url, detailed);
     return detailed;
   }
@@ -1211,26 +1228,45 @@ export class AnnouncementService {
   }
 
   static decodeEntities(text: string): string {
-    let res = text
-      .replace(new RegExp('&nbsp;', 'gi'), ' ')
-      .replace(new RegExp('&amp;', 'gi'), '&')
-      .replace(new RegExp('&lt;', 'gi'), '<')
-      .replace(new RegExp('&gt;', 'gi'), '>')
-      .replace(new RegExp('&quot;', 'gi'), '"')
-      .replace(new RegExp('&apos;|&#39;', 'gi'), "'")
-      .replace(new RegExp('&ldquo;', 'gi'), '“')
-      .replace(new RegExp('&rdquo;', 'gi'), '”')
-      .replace(new RegExp('&mdash;', 'gi'), '—')
-      .replace(new RegExp('&hellip;', 'gi'), '…');
-    res = res.replace(new RegExp('&#x([0-9a-fA-F]+);', 'g'), (_all: string, hex: string): string => {
-      const code = parseInt(hex, 16);
-      return Number.isFinite(code) && code > 0 ? String.fromCharCode(code) : '';
+    // 单次正则回调统一解码 HTML 实体，避免 &amp;lt; 被二次解码，并使用 fromCodePoint 支持增补平面字符
+    const namedMap: Record<string, string> = {
+      'nbsp': ' ',
+      'amp': '&',
+      'lt': '<',
+      'gt': '>',
+      'quot': '"',
+      'apos': "'",
+      'ldquo': '“',
+      'rdquo': '”',
+      'mdash': '—',
+      'hellip': '…'
+    };
+    return text.replace(new RegExp('&(#x[0-9a-fA-F]+|#\\d+|[a-zA-Z]+);', 'g'), (whole: string, entity: string): string => {
+      if (entity.startsWith('#x') || entity.startsWith('#X')) {
+        const code = parseInt(entity.substring(2), 16);
+        if (Number.isFinite(code) && code > 0 && code <= 0x10FFFF) {
+          try {
+            return String.fromCodePoint(code);
+          } catch (_err) {
+            return whole;
+          }
+        }
+        return whole;
+      }
+      if (entity.startsWith('#')) {
+        const code = parseInt(entity.substring(1), 10);
+        if (Number.isFinite(code) && code > 0 && code <= 0x10FFFF) {
+          try {
+            return String.fromCodePoint(code);
+          } catch (_err) {
+            return whole;
+          }
+        }
+        return whole;
+      }
+      const mapped = namedMap[entity.toLowerCase()];
+      return mapped !== undefined ? mapped : whole;
     });
-    res = res.replace(new RegExp('&#(\\d+);', 'g'), (_all: string, dec: string): string => {
-      const code = parseInt(dec, 10);
-      return Number.isFinite(code) && code > 0 ? String.fromCharCode(code) : '';
-    });
-    return res;
   }
 
   private static normalizeDateString(raw: string): string {
