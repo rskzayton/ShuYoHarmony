@@ -187,82 +187,6 @@ export struct AcademicProgressView {
     return Number.isInteger(val) ? String(val) : val.toFixed(1);
   }
 
-  @Builder
-  private renderHeaderRow(row: ShuYoProgressFlatRow) {
-    Column({ space: 10 }) {
-      Row({ space: 6 }) {
-        Text(row.node.name)
-          .fontSize(15)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.store.colors.textPrimary)
-          .layoutWeight(1)
-        Text(`${this.formatCredits(row.node.earnedCredits)} / ${this.formatCredits(row.node.requiredCredits)} 学分`)
-          .fontSize(12)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(row.node.passed ? this.store.colors.success : this.store.colors.accent)
-        SymbolGlyph($r(row.collapsed ? 'sys.symbol.chevron_down' : 'sys.symbol.chevron_up'))
-          .fontSize(14)
-          .fontColor([this.store.colors.textMuted])
-      }
-      .width('100%')
-      .onClick(() => {
-        this.toggleNodeCollapsed(row.node.id);
-      })
-
-      Progress({
-        value: Math.min(row.node.earnedCredits, row.node.requiredCredits > 0 ? row.node.requiredCredits : 100),
-        total: row.node.requiredCredits > 0 ? row.node.requiredCredits : 100,
-        type: ProgressType.Linear
-      })
-        .width('100%')
-        .color(row.node.passed ? this.store.colors.success : this.store.colors.accent)
-        .backgroundColor(this.store.colors.surfaceMuted)
-        .style({ strokeWidth: 6 })
-    }
-    .width('100%')
-    .padding(14)
-    .borderRadius(16)
-    .backgroundColor(ShuYoGlass.cardSurfaceBg(this.store.colors))
-    .border({ width: 0.8, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
-    .shadow(ShadowStyle.OUTER_DEFAULT_XS)
-  }
-
-  @Builder
-  private renderCourseRow(course: ShuYoProgressCourse) {
-    Row({ space: 10 }) {
-      Column({ space: 2 }) {
-        Text(course.name)
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.store.colors.textPrimary)
-        Text(`${course.code} · ${course.credits}学分${course.nature.length > 0 ? ' · ' + course.nature : ''}`)
-          .fontSize(11)
-          .fontColor(this.store.colors.textTertiary)
-      }
-      .alignItems(HorizontalAlign.Start)
-      .layoutWeight(1)
-
-      Column({ space: 2 }) {
-        Text(course.grade.length > 0
-          ? (course.gradePoint.length > 0 ? `${course.grade} (绩点 ${course.gradePoint})` : course.grade)
-          : course.statusLabel)
-          .fontSize(12)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.getStatusColor(course.status))
-        if (course.academicYear.length > 0) {
-          Text(`${course.academicYear} ${course.term}`)
-            .fontSize(10)
-            .fontColor(this.store.colors.textMuted)
-        }
-      }
-      .alignItems(HorizontalAlign.End)
-    }
-    .width('100%')
-    .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-    .borderRadius(12)
-    .backgroundColor(this.store.colors.surfaceAlt)
-  }
-
   build() {
     List({ space: 10 }) {
       // Title Bar
@@ -585,19 +509,123 @@ export struct AcademicProgressView {
             .templateId((row: ShuYoProgressFlatRow): string => row.kind)
             .template('header', (ri: RepeatItem<ShuYoProgressFlatRow>) => {
               ListItem() {
-                this.renderHeaderRow(ri.item)
+                // 直接在模板内读取 ri.item.*，避免 @Builder 按值传递导致虚拟列表滚动复用时残留旧节点数据
+                Column({ space: 10 }) {
+                  Row({ space: 6 }) {
+                    Text(ri.item.node.name)
+                      .fontSize(15)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor(this.store.colors.textPrimary)
+                      .layoutWeight(1)
+                    Text(`${this.formatCredits(ri.item.node.earnedCredits)} / ${this.formatCredits(ri.item.node.requiredCredits)} 学分`)
+                      .fontSize(12)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(ri.item.node.passed ? this.store.colors.success : this.store.colors.accent)
+                    SymbolGlyph($r(ri.item.collapsed ? 'sys.symbol.chevron_down' : 'sys.symbol.chevron_up'))
+                      .fontSize(14)
+                      .fontColor([this.store.colors.textMuted])
+                  }
+                  .width('100%')
+                  .onClick(() => {
+                    this.toggleNodeCollapsed(ri.item.node.id);
+                  })
+
+                  Progress({
+                    value: Math.min(ri.item.node.earnedCredits, ri.item.node.requiredCredits > 0 ? ri.item.node.requiredCredits : 100),
+                    total: ri.item.node.requiredCredits > 0 ? ri.item.node.requiredCredits : 100,
+                    type: ProgressType.Linear
+                  })
+                    .width('100%')
+                    .color(ri.item.node.passed ? this.store.colors.success : this.store.colors.accent)
+                    .backgroundColor(this.store.colors.surfaceMuted)
+                    .style({ strokeWidth: 6 })
+                }
+                .width('100%')
+                .padding(14)
+                .borderRadius(16)
+                .backgroundColor(ShuYoGlass.cardSurfaceBg(this.store.colors))
+                .border({ width: 0.8, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
+                .shadow(ShadowStyle.OUTER_DEFAULT_XS)
               }
             })
             .template('course', (ri: RepeatItem<ShuYoProgressFlatRow>) => {
               ListItem() {
                 if (ri.item.course !== undefined) {
-                  this.renderCourseRow(ri.item.course)
+                  Row({ space: 10 }) {
+                    Column({ space: 2 }) {
+                      Text(ri.item.course.name)
+                        .fontSize(14)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.store.colors.textPrimary)
+                      Text(`${ri.item.course.code} · ${ri.item.course.credits}学分${ri.item.course.nature.length > 0 ? ' · ' + ri.item.course.nature : ''}`)
+                        .fontSize(11)
+                        .fontColor(this.store.colors.textTertiary)
+                    }
+                    .alignItems(HorizontalAlign.Start)
+                    .layoutWeight(1)
+
+                    Column({ space: 2 }) {
+                      Text(ri.item.course.grade.length > 0
+                        ? (ri.item.course.gradePoint.length > 0
+                          ? `${ri.item.course.grade} (绩点 ${ri.item.course.gradePoint})`
+                          : ri.item.course.grade)
+                        : ri.item.course.statusLabel)
+                        .fontSize(12)
+                        .fontWeight(FontWeight.Bold)
+                        .fontColor(this.getStatusColor(ri.item.course.status))
+                      if (ri.item.course.academicYear.length > 0) {
+                        Text(`${ri.item.course.academicYear} ${ri.item.course.term}`)
+                          .fontSize(10)
+                          .fontColor(this.store.colors.textMuted)
+                      }
+                    }
+                    .alignItems(HorizontalAlign.End)
+                  }
+                  .width('100%')
+                  .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+                  .borderRadius(12)
+                  .backgroundColor(this.store.colors.surfaceAlt)
                 }
               }
             })
             .each((ri: RepeatItem<ShuYoProgressFlatRow>) => {
               ListItem() {
-                this.renderHeaderRow(ri.item)
+                Column({ space: 10 }) {
+                  Row({ space: 6 }) {
+                    Text(ri.item.node.name)
+                      .fontSize(15)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor(this.store.colors.textPrimary)
+                      .layoutWeight(1)
+                    Text(`${this.formatCredits(ri.item.node.earnedCredits)} / ${this.formatCredits(ri.item.node.requiredCredits)} 学分`)
+                      .fontSize(12)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(ri.item.node.passed ? this.store.colors.success : this.store.colors.accent)
+                    SymbolGlyph($r(ri.item.collapsed ? 'sys.symbol.chevron_down' : 'sys.symbol.chevron_up'))
+                      .fontSize(14)
+                      .fontColor([this.store.colors.textMuted])
+                  }
+                  .width('100%')
+                  .onClick(() => {
+                    this.toggleNodeCollapsed(ri.item.node.id);
+                  })
+
+                  Progress({
+                    value: Math.min(ri.item.node.earnedCredits, ri.item.node.requiredCredits > 0 ? ri.item.node.requiredCredits : 100),
+                    total: ri.item.node.requiredCredits > 0 ? ri.item.node.requiredCredits : 100,
+                    type: ProgressType.Linear
+                  })
+                    .width('100%')
+                    .color(ri.item.node.passed ? this.store.colors.success : this.store.colors.accent)
+                    .backgroundColor(this.store.colors.surfaceMuted)
+                    .style({ strokeWidth: 6 })
+                }
+                .width('100%')
+                .padding(14)
+                .borderRadius(16)
+                .backgroundColor(ShuYoGlass.cardSurfaceBg(this.store.colors))
+                .border({ width: 0.8, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
+                .shadow(ShadowStyle.OUTER_DEFAULT_XS)
               }
             })
             .key((row: ShuYoProgressFlatRow): string => row.rowKey)

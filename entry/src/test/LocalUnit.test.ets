@@ -7,6 +7,7 @@ import { AnnouncementService } from '../main/ets/services/AnnouncementService';
 import { AppUpdateService } from '../main/ets/services/AppUpdateService';
 import { AuthService } from '../main/ets/services/AuthService';
 import { BetaCampusRechargeService } from '../main/ets/services/BetaCampusRechargeService';
+import { CampusAiService } from '../main/ets/services/CampusAiService';
 import { CampusCardService } from '../main/ets/services/CampusCardService';
 import { ChaoxingBookingService } from '../main/ets/services/ChaoxingBookingService';
 import { ExamQueryService } from '../main/ets/services/ExamQueryService';
@@ -796,6 +797,40 @@ export default function localUnitTest() {
       expect(LibraryBookingService.extractThereCsrfToken('abc%2B123%3D')).assertEqual('abc+123=');
       expect(LibraryBookingService.extractThereCsrfToken('bad%0D%0Aheader')).assertEqual('');
       expect(LibraryBookingService.extractThereCsrfToken('   ')).assertEqual('');
+    });
+
+    it('campusAiServiceBuildsUrlsAndValidatesHosts', 0, () => {
+      const r1Vpn = CampusAiService.buildModelEntryUrl('R1', 'code+123', true);
+      expect(r1Vpn)
+        .assertEqual('https://https-aiagent-shu-edu-cn-443.webvpn.shu.edu.cn/prod-api/oauth_redirect/rjla9q8p3w7rrmqj9b24cth6?code=code%2B123');
+      const v3Dir = CampusAiService.buildModelEntryUrl('V3', 'abc', false);
+      expect(v3Dir)
+        .assertEqual('https://aiagent.shu.edu.cn/prod-api/oauth_redirect/49imnzpquhvt2gnj8xqxmcch?code=abc');
+      expect(CampusAiService.buildAiAgentRedirectUri('R1'))
+        .assertEqual('https://aiagent.shu.edu.cn/prod-api/oauth_redirect/rjla9q8p3w7rrmqj9b24cth6');
+      expect(CampusAiService.normalizeAiAgentUrl('https://aiagent.shu.edu.cn/chat/share?shareId=x&accessToken=t', true))
+        .assertEqual('https://https-aiagent-shu-edu-cn-443.webvpn.shu.edu.cn/chat/share?shareId=x&accessToken=t');
+      expect(CampusAiService.normalizeAiAgentUrl('https://https-aiagent-shu-edu-cn-443.webvpn.shu.edu.cn/chat/share?shareId=x', false))
+        .assertEqual('https://aiagent.shu.edu.cn/chat/share?shareId=x');
+
+      expect(CampusAiService.isAllowedWebViewUrl('https://https-aiagent-shu-edu-cn-443.webvpn.shu.edu.cn/chat/share'))
+        .assertEqual(true);
+      expect(CampusAiService.isAllowedWebViewUrl('https://https-newsso-shu-edu-cn-443.webvpn.shu.edu.cn/oauth/authorize'))
+        .assertEqual(true);
+      expect(CampusAiService.isAllowedWebViewUrl('https://ds.shu.edu.cn/login')).assertEqual(true);
+      expect(CampusAiService.isAllowedWebViewUrl('https://evil.example/login')).assertEqual(false);
+      expect(CampusAiService.isAllowedWebViewUrl('http://aiagent.shu.edu.cn/')).assertEqual(false);
+      expect(CampusAiService.isAllowedWebViewUrl('about:blank')).assertEqual(true);
+
+      expect(CampusAiService.isWebVpnLoginRedirect('https://webvpn.shu.edu.cn?returnUrl=https%3A%2F%2Fhttps-aiagent-shu-edu-cn-443.webvpn.shu.edu.cn%2F'))
+        .assertEqual(true);
+      expect(CampusAiService.isWebVpnLoginRedirect('https://aiagent.shu.edu.cn/')).assertEqual(false);
+      expect(CampusAiService.isSsoAuthorizeRedirect('https://newsso.shu.edu.cn/oauth/authorize?client_id=test'))
+        .assertEqual(true);
+      expect(CampusAiService.isSsoAuthorizeRedirect('https://https-newsso-shu-edu-cn-443.webvpn.shu.edu.cn/oauth/authorize?client_id=test'))
+        .assertEqual(true);
+      expect(CampusAiService.isAiAgentPageUrl('https://https-aiagent-shu-edu-cn-443.webvpn.shu.edu.cn/chat/share'))
+        .assertEqual(true);
     });
   });
 }

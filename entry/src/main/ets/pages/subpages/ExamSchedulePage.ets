@@ -362,146 +362,6 @@ export struct ExamSchedulePage {
     .backgroundColor(Color.Transparent)
   }
 
-  @Builder
-  private renderExamCard(item: ShuYoExamItem) {
-    Column({ space: 10 }) {
-      Row({ space: 8 }) {
-        Column({ space: 2 }) {
-          Row({ space: 6 }) {
-            Text(item.courseName)
-              .fontSize(16)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.store.colors.textPrimary)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .layoutWeight(1)
-
-            if (item.retakeMark.length > 0) {
-              Text(item.retakeMark)
-                .fontSize(10)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.store.colors.warning)
-                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                .borderRadius(6)
-                .backgroundColor(this.store.colors.surfaceAlt)
-            }
-          }
-          .width('100%')
-
-          if (item.examName.length > 0) {
-            Text(item.examName)
-              .fontSize(11)
-              .fontColor(this.store.colors.textTertiary)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
-
-        Text(this.statusOf(item).badgeText)
-          .fontSize(11)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.getBadgeColor(this.statusOf(item).status))
-          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-          .borderRadius(10)
-          .backgroundColor(this.getBadgeBg(this.statusOf(item).status))
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Top)
-
-      Row({ space: 10 }) {
-        Column({ space: 6 }) {
-          Row({ space: 6 }) {
-            SymbolGlyph($r('sys.symbol.calendar'))
-              .fontSize(13)
-              .fontColor([this.store.colors.accent])
-            Text(item.examTime.length > 0 ? item.examTime : '考试时间待定')
-              .fontSize(13)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.store.colors.textPrimary)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .layoutWeight(1)
-          }
-          .width('100%')
-
-          Row({ space: 6 }) {
-            SymbolGlyph($r('sys.symbol.building'))
-              .fontSize(13)
-              .fontColor([this.store.colors.textTertiary])
-            Text(`${item.campus} ${item.location}`.trim().length > 0
-              ? `${item.campus} ${item.location}`.trim()
-              : '考场地点待定')
-              .fontSize(13)
-              .fontColor(this.store.colors.textSecondary)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .layoutWeight(1)
-          }
-          .width('100%')
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
-
-        // 座号高亮铭牌
-        Column({ space: 1 }) {
-          Text('座号')
-            .fontSize(10)
-            .fontColor(this.store.colors.textTertiary)
-          Text(item.seatNumber.length > 0 ? item.seatNumber : '待定')
-            .fontSize(item.seatNumber.length > 0 ? 18 : 12)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(item.seatNumber.length > 0 ? this.store.colors.accent : this.store.colors.textMuted)
-        }
-        .width(62)
-        .padding({ top: 6, bottom: 6 })
-        .borderRadius(10)
-        .backgroundColor(item.seatNumber.length > 0 ? this.store.colors.accentSoft : this.store.colors.surfaceAlt)
-        .alignItems(HorizontalAlign.Center)
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Center)
-
-      Row({ space: 8 }) {
-        if (item.examMethod.length > 0) {
-          Text(item.examMethod)
-            .fontSize(11)
-            .fontColor(this.store.colors.textSecondary)
-            .padding({ left: 8, right: 8, top: 2, bottom: 2 })
-            .borderRadius(8)
-            .backgroundColor(this.store.colors.surfaceAlt)
-        }
-        if (item.teacherName.length > 0) {
-          Text(item.teacherName)
-            .fontSize(11)
-            .fontColor(this.store.colors.textTertiary)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
-        } else {
-          Blank().layoutWeight(1)
-        }
-        SymbolGlyph($r('sys.symbol.chevron_right'))
-          .fontSize(13)
-          .fontColor([this.store.colors.textMuted])
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Center)
-    }
-    .width('100%')
-    .padding(14)
-    .borderRadius(16)
-    .backgroundColor(ShuYoGlass.cardSurfaceBg(this.store.colors))
-    .border({ width: 0.8, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
-    .shadow(ShadowStyle.OUTER_DEFAULT_XS)
-    .clickEffect(ShuYoMotion.lightClick)
-    .onClick(() => {
-      this.selectedExam = item;
-      this.showDetailSheet = true;
-    })
-  }
-
   build() {
     NavDestination() {
       Column({ space: 10 }) {
@@ -840,7 +700,143 @@ export struct ExamSchedulePage {
               Repeat<ShuYoExamItem>(this.filteredExams)
                 .each((ri: RepeatItem<ShuYoExamItem>) => {
                   ListItem() {
-                    this.renderExamCard(ri.item)
+                    // 直接在 Repeat.each 内读取 ri.item.*，避免按值 @Builder 导致虚拟列表滚动复用冻结
+                    Column({ space: 10 }) {
+                      Row({ space: 8 }) {
+                        Column({ space: 2 }) {
+                          Row({ space: 6 }) {
+                            Text(ri.item.courseName)
+                              .fontSize(16)
+                              .fontWeight(FontWeight.Bold)
+                              .fontColor(this.store.colors.textPrimary)
+                              .maxLines(1)
+                              .textOverflow({ overflow: TextOverflow.Ellipsis })
+                              .layoutWeight(1)
+
+                            if (ri.item.retakeMark.length > 0) {
+                              Text(ri.item.retakeMark)
+                                .fontSize(10)
+                                .fontWeight(FontWeight.Medium)
+                                .fontColor(this.store.colors.warning)
+                                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                                .borderRadius(6)
+                                .backgroundColor(this.store.colors.surfaceAlt)
+                            }
+                          }
+                          .width('100%')
+
+                          if (ri.item.examName.length > 0) {
+                            Text(ri.item.examName)
+                              .fontSize(11)
+                              .fontColor(this.store.colors.textTertiary)
+                              .maxLines(1)
+                              .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          }
+                        }
+                        .layoutWeight(1)
+                        .alignItems(HorizontalAlign.Start)
+
+                        Text(this.statusOf(ri.item).badgeText)
+                          .fontSize(11)
+                          .fontWeight(FontWeight.Bold)
+                          .fontColor(this.getBadgeColor(this.statusOf(ri.item).status))
+                          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                          .borderRadius(10)
+                          .backgroundColor(this.getBadgeBg(this.statusOf(ri.item).status))
+                      }
+                      .width('100%')
+                      .alignItems(VerticalAlign.Top)
+
+                      Row({ space: 10 }) {
+                        Column({ space: 6 }) {
+                          Row({ space: 6 }) {
+                            SymbolGlyph($r('sys.symbol.calendar'))
+                              .fontSize(13)
+                              .fontColor([this.store.colors.accent])
+                            Text(ri.item.examTime.length > 0 ? ri.item.examTime : '考试时间待定')
+                              .fontSize(13)
+                              .fontWeight(FontWeight.Medium)
+                              .fontColor(this.store.colors.textPrimary)
+                              .maxLines(1)
+                              .textOverflow({ overflow: TextOverflow.Ellipsis })
+                              .layoutWeight(1)
+                          }
+                          .width('100%')
+
+                          Row({ space: 6 }) {
+                            SymbolGlyph($r('sys.symbol.building'))
+                              .fontSize(13)
+                              .fontColor([this.store.colors.textTertiary])
+                            Text(`${ri.item.campus} ${ri.item.location}`.trim().length > 0
+                              ? `${ri.item.campus} ${ri.item.location}`.trim()
+                              : '考场地点待定')
+                              .fontSize(13)
+                              .fontColor(this.store.colors.textSecondary)
+                              .maxLines(1)
+                              .textOverflow({ overflow: TextOverflow.Ellipsis })
+                              .layoutWeight(1)
+                          }
+                          .width('100%')
+                        }
+                        .layoutWeight(1)
+                        .alignItems(HorizontalAlign.Start)
+
+                        // 座号高亮铭牌
+                        Column({ space: 1 }) {
+                          Text('座号')
+                            .fontSize(10)
+                            .fontColor(this.store.colors.textTertiary)
+                          Text(ri.item.seatNumber.length > 0 ? ri.item.seatNumber : '待定')
+                            .fontSize(ri.item.seatNumber.length > 0 ? 18 : 12)
+                            .fontWeight(FontWeight.Bold)
+                            .fontColor(ri.item.seatNumber.length > 0 ? this.store.colors.accent : this.store.colors.textMuted)
+                        }
+                        .width(62)
+                        .padding({ top: 6, bottom: 6 })
+                        .borderRadius(10)
+                        .backgroundColor(ri.item.seatNumber.length > 0 ? this.store.colors.accentSoft : this.store.colors.surfaceAlt)
+                        .alignItems(HorizontalAlign.Center)
+                      }
+                      .width('100%')
+                      .alignItems(VerticalAlign.Center)
+
+                      Row({ space: 8 }) {
+                        if (ri.item.examMethod.length > 0) {
+                          Text(ri.item.examMethod)
+                            .fontSize(11)
+                            .fontColor(this.store.colors.textSecondary)
+                            .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+                            .borderRadius(8)
+                            .backgroundColor(this.store.colors.surfaceAlt)
+                        }
+                        if (ri.item.teacherName.length > 0) {
+                          Text(ri.item.teacherName)
+                            .fontSize(11)
+                            .fontColor(this.store.colors.textTertiary)
+                            .maxLines(1)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis })
+                            .layoutWeight(1)
+                        } else {
+                          Blank().layoutWeight(1)
+                        }
+                        SymbolGlyph($r('sys.symbol.chevron_right'))
+                          .fontSize(13)
+                          .fontColor([this.store.colors.textMuted])
+                      }
+                      .width('100%')
+                      .alignItems(VerticalAlign.Center)
+                    }
+                    .width('100%')
+                    .padding(14)
+                    .borderRadius(16)
+                    .backgroundColor(ShuYoGlass.cardSurfaceBg(this.store.colors))
+                    .border({ width: 0.8, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
+                    .shadow(ShadowStyle.OUTER_DEFAULT_XS)
+                    .clickEffect(ShuYoMotion.lightClick)
+                    .onClick(() => {
+                      this.selectedExam = ri.item;
+                      this.showDetailSheet = true;
+                    })
                   }
                 })
                 .key((item: ShuYoExamItem): string => item.id)
