@@ -513,8 +513,22 @@ export struct AvatarCropPage {
     this.navStack.pop();
   }
 
+  // 根据选区状态实时计算四角控制点位置，避免 @Builder 基本类型参数按值传递导致不跟随刷新
+  // 选区框边框宽 2vp，中心线向内偏移 1vp；控制点容器 28×28，中心偏移 14vp
+  private getCornerHandleX(cornerKey: string): number {
+    const isRight = cornerKey === 'tr' || cornerKey === 'br';
+    const anchorX = isRight ? (this.cropX + this.cropSize - 1) : (this.cropX + 1);
+    return anchorX - 14;
+  }
+
+  private getCornerHandleY(cornerKey: string): number {
+    const isBottom = cornerKey === 'bl' || cornerKey === 'br';
+    const anchorY = isBottom ? (this.cropY + this.cropSize - 1) : (this.cropY + 1);
+    return anchorY - 14;
+  }
+
   @Builder
-  private cornerHandle(cornerKey: string, xPos: number, yPos: number) {
+  private cornerHandle(cornerKey: string) {
     Column() {
       Column()
         .width(12)
@@ -527,7 +541,10 @@ export struct AvatarCropPage {
     .height(28)
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
-    .position({ x: xPos, y: yPos })
+    .position({
+      x: this.getCornerHandleX(cornerKey),
+      y: this.getCornerHandleY(cornerKey)
+    })
     .gesture(
       PanGesture({ fingers: 1, direction: PanDirection.All })
         .onActionStart(() => {
@@ -718,10 +735,10 @@ export struct AvatarCropPage {
                 )
 
                 // 4 independent corner resize handles (siblings so they don't bubble to box pan)
-                this.cornerHandle('tl', this.cropX - 14, this.cropY - 14)
-                this.cornerHandle('tr', this.cropX + this.cropSize - 14, this.cropY - 14)
-                this.cornerHandle('bl', this.cropX - 14, this.cropY + this.cropSize - 14)
-                this.cornerHandle('br', this.cropX + this.cropSize - 14, this.cropY + this.cropSize - 14)
+                this.cornerHandle('tl')
+                this.cornerHandle('tr')
+                this.cornerHandle('bl')
+                this.cornerHandle('br')
               }
               .width('100%')
               .aspectRatio(1)

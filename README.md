@@ -18,13 +18,10 @@
 - **校园工具箱**：课程录播与回放、空教室查询、一卡通账单（近 90 天）、三校区矢量地图与动态口令（OTP）。
 - **外观与应用更新**：多套主题配色与深浅色切换；设置页内置 GitHub Releases 检查更新与 Beta 通道开关。
 
-## `v0.8.0` 更新要点
+## `v0.8.1` 更新要点
 
-1. **恢复应用更新检查**：设置页新增「应用更新」卡片，支持检查 GitHub Releases、查看更新说明弹窗、复制 HAP 链接及开关 Beta 预发布更新。
-2. **性能与启动流畅度优化**：冷启动分层异步与 `import lazy`、偏好批合并落盘、状态刷新域隔离、`Repeat.virtualScroll` 长列表虚拟化及 Canvas/资源缓存优化。
-3. **跨版本升级白屏与崩溃修复**：大体积缓存改用 AES-256-GCM 信封加密（消除首帧前大量同步 TEE IPC，支持老版本无感迁移），修复深浅色回调同步重入导致的栈溢出崩溃。
-4. **安全加固**：Asset Store fail-closed、TLS 校验与 URL/SSRF/CookieJar 防护、RSA 改用 OS CSPRNG、`BigInt` 模幂、课表导入导出脱敏与剪贴板本机隔离。
-5. **移除跳转企业微信登录**：因鸿蒙端直接拉起企业微信授权需校方配合，现已移除直接跳转按钮，保留跨设备扫码与复制授权链接。
+1. **修复头像裁剪页四角控制点对齐问题**：将 ArkUI V2 `@Builder` 的坐标参数改为响应式读取选区状态，并按 `2vp` 边框中心线对齐，拖动、缩放、双指捏合或滑块调节选区时 4 个控制点会实时跟随。
+2. **继承 `v0.8.0` 核心能力**：包含 GitHub Releases 应用更新检查与 Beta 通道开关、启动与列表性能优化、跨版本升级白屏与崩溃修复及安全加固（完整历史更新见 Releases）。
 
 > 历史版本更新记录请见 [Releases 页面](https://github.com/rskzayton/ShuYoHarmony/releases)。
 
@@ -39,7 +36,7 @@
 前往本仓库的 [Releases 页面](https://github.com/rskzayton/ShuYoHarmony/releases) 下载最新版本的 `.hap` 安装包。
 
 > [!NOTE]
-> 本项目暂未上架华为应用市场，Release 附件中的 `ShuYoHarmony-v0.8.0-unsigned.hap` 为**未签名**安装包（本仓库不包含签名密钥）：
+> 本项目暂未上架华为应用市场，Release 附件中的 `*-unsigned.hap` 为**未签名**安装包（本仓库不包含签名密钥）：
 > - **普通用户**：需使用第三方鸿蒙侧载工具进行安装。本仓库仅提供安装包，不提供侧载工具推荐与安装教程，请自行搜索了解相关方法。
 > - **开发者**：可在 DevEco Studio 中配置自动签名（或执行 `devecocli signature generate` 后运行 `devecocli run`），或使用您自己的 HarmonyOS 签名证书与 Profile 对 HAP 签名后再安装至真机。
 
@@ -49,7 +46,7 @@
 |---|---|
 | 应用名称 | `SHU友` |
 | Bundle Name | `com.rsk2ayton.shuyo.harmony` |
-| 当前版本 | `v0.8.0`（`versionCode: 1000015`） |
+| 当前版本 | `v0.8.1`（`versionCode: 1000016`） |
 | 目标 / 兼容 SDK | `HarmonyOS 26.0.0`（Stage 模型 / ArkUI V2） |
 | 支持设备 | `phone` |
 | 开源协议 | `GNU GPL v3.0`（见根目录 [LICENSE](LICENSE)） |
