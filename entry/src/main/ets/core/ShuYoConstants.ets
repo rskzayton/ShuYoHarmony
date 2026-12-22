@@ -1,3 +1,5 @@
+import { ShanghaiClock } from './ShanghaiClock';
+
 export interface ShuYoClassPeriod {
   period: number;
   startTime: string;
@@ -14,8 +16,8 @@ export interface ShuYoWeComOAuthTarget {
 }
 
 export class ShuYoConstants {
-  static readonly appVersion: string = '0.7.0';
-  static readonly buildNumber: number = 30;
+  static readonly appVersion: string = '0.8.0';
+  static readonly buildNumber: number = 36;
   static readonly bundleName: string = 'com.rsk2ayton.shuyo.harmony';
   static readonly userAgent: string =
     'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
@@ -163,9 +165,7 @@ export class ShuYoConstants {
   }
 
   static isClassroomExternalAccessOpen(): boolean {
-    const now = new Date();
-    const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
-    const shanghaiHour = new Date(utcMs + 8 * 3600000).getHours();
+    const shanghaiHour = ShanghaiClock.nowParts().hour;
     return shanghaiHour >= 7 && shanghaiHour < 23;
   }
 }

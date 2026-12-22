@@ -11,6 +11,13 @@
     "installationFree": false,
     "pages": "$profile:main_pages",
     "routerMap": "$profile:router_map",
+    "querySchemes": [
+      "wxwork",
+      "weixin",
+      "alipays",
+      "alipay",
+      "upwrp"
+    ],
     "metadata": [
       {
         "name": "ohos.arkui.UIMaterial.state",

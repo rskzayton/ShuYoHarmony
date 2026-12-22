@@ -65,6 +65,7 @@ export class ScheduleWidgetService {
   private static readonly dimsKey: string = 'shuyo_widget_dimensions_v1';
   // 卡片尺寸元数据仅由扩展进程独占读写，避免与主进程共享 shuyo_prefs 导致覆盖丢失
   private static readonly widgetDimsStoreName: string = 'shuyo_widget_dims_prefs';
+  private static lastPersistedPayloadJson: string = '';
 
   private static getDimsStore(context: common.Context): preferences.Preferences | undefined {
     try {
@@ -303,7 +304,16 @@ export class ScheduleWidgetService {
       subTextColor: colors.textTertiary,
       sessions: rawSessions
     };
-    PreferencesService.setString(ScheduleWidgetService.payloadKey, JSON.stringify(payload));
+    const payloadJson = JSON.stringify(payload);
+    if (ScheduleWidgetService.lastPersistedPayloadJson.length === 0) {
+      ScheduleWidgetService.lastPersistedPayloadJson = PreferencesService.getString(ScheduleWidgetService.payloadKey, '');
+    }
+    const existingSnap = PreferencesService.getString(ScheduleWidgetService.snapshotKey, '');
+    if (payloadJson === ScheduleWidgetService.lastPersistedPayloadJson && existingSnap.length > 0) {
+      return;
+    }
+    ScheduleWidgetService.lastPersistedPayloadJson = payloadJson;
+    PreferencesService.setString(ScheduleWidgetService.payloadKey, payloadJson);
     const snap = ScheduleWidgetService.buildSnapshotFromPayload(payload, 3);
     PreferencesService.setString(ScheduleWidgetService.snapshotKey, JSON.stringify(snap));
   }
@@ -442,6 +452,7 @@ export class ScheduleWidgetService {
       return 0;
     }
     try {
+      await PreferencesService.flushAsync();
       return await formProvider.reloadForms(context, 'entry', 'EntryFormAbility', 'schedule_widget');
     } catch (_err) {
       return 0;

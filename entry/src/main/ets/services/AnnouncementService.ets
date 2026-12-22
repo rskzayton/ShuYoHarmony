@@ -204,11 +204,15 @@ export class AnnouncementService {
     if (item.url.length === 0) {
       return item;
     }
-    const cached = AnnouncementService.detailCache.get(item.url);
+    const upgradedUrl = HttpClientService.upgradeShuHttpUrl(item.url);
+    if (!HttpClientService.isHttpsShuUrl(upgradedUrl)) {
+      throw new Error('公告链接不受信任，已拦截请求');
+    }
+    const cached = AnnouncementService.detailCache.get(upgradedUrl);
     if (cached !== undefined && cached.blocks.length > 0) {
       return cached;
     }
-    const targetUrl = HttpClientService.maybeWebVpnUrl(item.url, useWebVpn);
+    const targetUrl = HttpClientService.maybeWebVpnUrl(upgradedUrl, useWebVpn);
     const resp = await HttpClientService.getWithRedirects(targetUrl, 6, {
       'accept': 'text/html,application/xhtml+xml'
     });
@@ -314,7 +318,7 @@ export class AnnouncementService {
         continue;
       }
       const title = AnnouncementService.cleanHtmlText(btMatch[1]);
-      const fullUrl = HttpClientService.resolveUrl(baseUrl, href);
+      const fullUrl = AnnouncementService.resolveHttpUrl(baseUrl, href);
       if (title.length === 0 || fullUrl.length === 0 || seen.has(fullUrl)) {
         m = aRe.exec(section);
         continue;
@@ -387,8 +391,8 @@ export class AnnouncementService {
       const attrTitle = AnnouncementService.extractAttr(aMatch[1], 'title');
       const innerTitle = AnnouncementService.cleanHtmlText(aMatch[2]);
       const title = innerTitle.length > 0 ? innerTitle : AnnouncementService.decodeEntities(attrTitle).trim();
-      const fullUrl = HttpClientService.resolveUrl(baseUrl, href);
-      if (title.length === 0 || fullUrl.length === 0 || href.toLowerCase().startsWith('javascript:') || seen.has(fullUrl)) {
+      const fullUrl = AnnouncementService.resolveHttpUrl(baseUrl, href);
+      if (title.length === 0 || fullUrl.length === 0 || seen.has(fullUrl)) {
         m = liRe.exec(section);
         continue;
       }
@@ -442,7 +446,7 @@ export class AnnouncementService {
         }
         aMatch = aRe.exec(tableBody);
       }
-      const fullUrl = HttpClientService.resolveUrl(baseUrl, href);
+      const fullUrl = AnnouncementService.resolveHttpUrl(baseUrl, href);
       if (title.length > 0 && fullUrl.length > 0 && !seen.has(fullUrl)) {
         seen.add(fullUrl);
         const spanMatch = new RegExp('<span\\b[^>]*class=["\'][^"\']*linkfont1[^"\']*["\'][^>]*>([\\s\\S]*?)<\\/span>', 'i').exec(tableBody);
@@ -485,7 +489,7 @@ export class AnnouncementService {
       }
       const href = AnnouncementService.extractAttr(aMatch[1], 'href');
       const title = AnnouncementService.cleanHtmlText(aMatch[2]);
-      const fullUrl = HttpClientService.resolveUrl(baseUrl, href);
+      const fullUrl = AnnouncementService.resolveHttpUrl(baseUrl, href);
       if (title.length === 0 || fullUrl.length === 0 || seen.has(fullUrl)) {
         m = trRe.exec(html);
         continue;
@@ -540,7 +544,7 @@ export class AnnouncementService {
       const innerTitle = AnnouncementService.cleanHtmlText(aMatch[2]);
       const attrTitle = AnnouncementService.decodeEntities(AnnouncementService.extractAttr(aMatch[1], 'title')).trim();
       const title = innerTitle.length > 0 ? innerTitle : attrTitle;
-      const fullUrl = HttpClientService.resolveUrl(baseUrl, href);
+      const fullUrl = AnnouncementService.resolveHttpUrl(baseUrl, href);
       if (title.length === 0 || fullUrl.length === 0 || seen.has(fullUrl)) {
         m = liRe.exec(section);
         continue;
@@ -845,12 +849,11 @@ export class AnnouncementService {
 
   private static resolveHttpUrl(baseUrl: string, rawUrl: string): string {
     const trimmed = rawUrl.trim();
-    if (trimmed.length === 0 || trimmed.toLowerCase().startsWith('javascript:')) {
+    if (trimmed.length === 0 || trimmed.startsWith('#')) {
       return '';
     }
     const resolved = HttpClientService.resolveUrl(baseUrl, trimmed);
-    const lower = resolved.toLowerCase();
-    return (lower.startsWith('https://') || lower.startsWith('http://')) ? resolved : '';
+    return HttpClientService.isHttpOrHttpsUrl(resolved) ? resolved : '';
   }
 
   private static parseContentBlocks(
@@ -1241,28 +1244,40 @@ export class AnnouncementService {
       'mdash': '—',
       'hellip': '…'
     };
+    const isSafeCodePoint = (code: number): boolean => {
+      if (!Number.isFinite(code) || code <= 0 || code > 0x10FFFF) {
+        return false;
+      }
+      if (code >= 0xD800 && code <= 0xDFFF) {
+        return false;
+      }
+      if (code < 0x20 && code !== 0x09 && code !== 0x0A && code !== 0x0D) {
+        return false;
+      }
+      return true;
+    };
     return text.replace(new RegExp('&(#x[0-9a-fA-F]+|#\\d+|[a-zA-Z]+);', 'g'), (whole: string, entity: string): string => {
       if (entity.startsWith('#x') || entity.startsWith('#X')) {
         const code = parseInt(entity.substring(2), 16);
-        if (Number.isFinite(code) && code > 0 && code <= 0x10FFFF) {
+        if (isSafeCodePoint(code)) {
           try {
             return String.fromCodePoint(code);
           } catch (_err) {
             return whole;
           }
         }
-        return whole;
+        return '';
       }
       if (entity.startsWith('#')) {
         const code = parseInt(entity.substring(1), 10);
-        if (Number.isFinite(code) && code > 0 && code <= 0x10FFFF) {
+        if (isSafeCodePoint(code)) {
           try {
             return String.fromCodePoint(code);
           } catch (_err) {
             return whole;
           }
         }
-        return whole;
+        return '';
       }
       const mapped = namedMap[entity.toLowerCase()];
       return mapped !== undefined ? mapped : whole;

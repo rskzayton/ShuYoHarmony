@@ -3,7 +3,9 @@ import { common } from '@kit.AbilityKit';
 
 export class PreferencesService {
   private static readonly storeName: string = 'shuyo_prefs';
+  private static readonly flushDelayMs: number = 50;
   private static prefs: preferences.Preferences | undefined = undefined;
+  private static flushTimerId: number = -1;
 
   static init(context: common.Context): void {
     try {
@@ -15,10 +17,62 @@ export class PreferencesService {
     }
   }
 
+  private static cancelScheduledFlush(): void {
+    if (PreferencesService.flushTimerId !== -1) {
+      clearTimeout(PreferencesService.flushTimerId);
+      PreferencesService.flushTimerId = -1;
+    }
+  }
+
+  private static scheduleFlush(): void {
+    if (PreferencesService.prefs === undefined) {
+      return;
+    }
+    PreferencesService.cancelScheduledFlush();
+    PreferencesService.flushTimerId = setTimeout(() => {
+      PreferencesService.flushTimerId = -1;
+      const store = PreferencesService.prefs;
+      if (store === undefined) {
+        return;
+      }
+      try {
+        store.flush().catch(() => {});
+      } catch (_err) {
+        // Ignore async flush failure
+      }
+    }, PreferencesService.flushDelayMs);
+  }
+
+  static flushSyncNow(): void {
+    PreferencesService.cancelScheduledFlush();
+    if (PreferencesService.prefs === undefined) {
+      return;
+    }
+    try {
+      PreferencesService.prefs.flushSync();
+    } catch (_err) {
+      // Ignore sync flush failure
+    }
+  }
+
+  static async flushAsync(): Promise<void> {
+    PreferencesService.cancelScheduledFlush();
+    const store = PreferencesService.prefs;
+    if (store === undefined) {
+      return;
+    }
+    try {
+      await store.flush();
+    } catch (_err) {
+      // Ignore async flush failure
+    }
+  }
+
   /**
    * 跨进程强制刷新 Preferences 缓存（用于桌面卡片扩展进程读取主应用最新落盘数据）。
    */
   static reload(context: common.Context): void {
+    PreferencesService.cancelScheduledFlush();
     try {
       preferences.removePreferencesFromCacheSync(context, {
         name: PreferencesService.storeName
@@ -47,7 +101,7 @@ export class PreferencesService {
     }
     try {
       PreferencesService.prefs.putSync(key, val);
-      PreferencesService.prefs.flushSync();
+      PreferencesService.scheduleFlush();
     } catch (_err) {
       // Ignore storage write error
     }
@@ -71,7 +125,7 @@ export class PreferencesService {
     }
     try {
       PreferencesService.prefs.putSync(key, val);
-      PreferencesService.prefs.flushSync();
+      PreferencesService.scheduleFlush();
     } catch (_err) {
       // Ignore storage write error
     }
@@ -95,7 +149,7 @@ export class PreferencesService {
     }
     try {
       PreferencesService.prefs.putSync(key, val);
-      PreferencesService.prefs.flushSync();
+      PreferencesService.scheduleFlush();
     } catch (_err) {
       // Ignore storage write error
     }
@@ -107,7 +161,7 @@ export class PreferencesService {
     }
     try {
       PreferencesService.prefs.deleteSync(key);
-      PreferencesService.prefs.flushSync();
+      PreferencesService.scheduleFlush();
     } catch (_err) {
       // Ignore
     }
@@ -119,7 +173,7 @@ export class PreferencesService {
     }
     try {
       PreferencesService.prefs.clearSync();
-      PreferencesService.prefs.flushSync();
+      PreferencesService.scheduleFlush();
     } catch (_err) {
       // Ignore
     }

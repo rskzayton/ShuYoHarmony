@@ -7,6 +7,14 @@ import { ShuYoGlass, ShuYoMotion } from '../../core/ShuYoMotionGlass';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { ShuYoEmptyState } from '../../components/ShuYoCommonViews';
 
+interface ShuYoProgressFlatRow {
+  rowKey: string;
+  kind: 'header' | 'course';
+  node: ShuYoProgressNode;
+  course?: ShuYoProgressCourse;
+  collapsed: boolean;
+}
+
 @ComponentV2
 export struct AcademicProgressView {
   @Param navStack: NavPathStack = new NavPathStack();
@@ -35,6 +43,11 @@ export struct AcademicProgressView {
   }
 
   aboutToAppear(): void {
+    this.loadCachedThenSyncIfNeeded();
+  }
+
+  private async loadCachedThenSyncIfNeeded(): Promise<void> {
+    await this.store.ensureProgressCacheLoadedAsync();
     if (!this.store.isDemoMode &&
       this.store.isLoggedIn &&
       !this.store.progressSummary.isLoaded &&
@@ -75,19 +88,50 @@ export struct AcademicProgressView {
   }
 
   @Computed
-  get visibleNodes(): ShuYoProgressNode[] {
-    const _rev = this.store.dataRevision;
+  get flatProgressRows(): ShuYoProgressFlatRow[] {
+    const _rev = this.store.progressRevision;
     const all = this.store.progressSummary.nodes;
-    if (this.statusFilter === 'all') {
-      return all;
-    }
-    const out: ShuYoProgressNode[] = [];
+    const filter = this.statusFilter;
+    const collapsedList = this.collapsedNodeIds;
+    const rows: ShuYoProgressFlatRow[] = [];
     for (let i = 0; i < all.length; i++) {
-      if (this.getFilteredCourses(all[i]).length > 0) {
-        out.push(all[i]);
+      const node = all[i];
+      const filtered: ShuYoProgressCourse[] = [];
+      if (filter === 'all') {
+        for (let j = 0; j < node.courses.length; j++) {
+          filtered.push(node.courses[j]);
+        }
+      } else {
+        for (let j = 0; j < node.courses.length; j++) {
+          if (node.courses[j].status === filter) {
+            filtered.push(node.courses[j]);
+          }
+        }
+        if (filtered.length === 0) {
+          continue;
+        }
+      }
+      const collapsed = collapsedList.includes(node.id);
+      rows.push({
+        rowKey: `hdr-${node.id}`,
+        kind: 'header',
+        node: node,
+        collapsed: collapsed
+      });
+      if (!collapsed) {
+        for (let j = 0; j < filtered.length; j++) {
+          const course = filtered[j];
+          rows.push({
+            rowKey: `crs-${node.id}-${course.id}-${j}`,
+            kind: 'course',
+            node: node,
+            course: course,
+            collapsed: false
+          });
+        }
       }
     }
-    return out;
+    return rows;
   }
 
   private getStatusColor(status: string): string {
@@ -143,10 +187,86 @@ export struct AcademicProgressView {
     return Number.isInteger(val) ? String(val) : val.toFixed(1);
   }
 
+  @Builder
+  private renderHeaderRow(row: ShuYoProgressFlatRow) {
+    Column({ space: 10 }) {
+      Row({ space: 6 }) {
+        Text(row.node.name)
+          .fontSize(15)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.store.colors.textPrimary)
+          .layoutWeight(1)
+        Text(`${this.formatCredits(row.node.earnedCredits)} / ${this.formatCredits(row.node.requiredCredits)} 学分`)
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(row.node.passed ? this.store.colors.success : this.store.colors.accent)
+        SymbolGlyph($r(row.collapsed ? 'sys.symbol.chevron_down' : 'sys.symbol.chevron_up'))
+          .fontSize(14)
+          .fontColor([this.store.colors.textMuted])
+      }
+      .width('100%')
+      .onClick(() => {
+        this.toggleNodeCollapsed(row.node.id);
+      })
+
+      Progress({
+        value: Math.min(row.node.earnedCredits, row.node.requiredCredits > 0 ? row.node.requiredCredits : 100),
+        total: row.node.requiredCredits > 0 ? row.node.requiredCredits : 100,
+        type: ProgressType.Linear
+      })
+        .width('100%')
+        .color(row.node.passed ? this.store.colors.success : this.store.colors.accent)
+        .backgroundColor(this.store.colors.surfaceMuted)
+        .style({ strokeWidth: 6 })
+    }
+    .width('100%')
+    .padding(14)
+    .borderRadius(16)
+    .backgroundColor(ShuYoGlass.cardSurfaceBg(this.store.colors))
+    .border({ width: 0.8, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
+    .shadow(ShadowStyle.OUTER_DEFAULT_XS)
+  }
+
+  @Builder
+  private renderCourseRow(course: ShuYoProgressCourse) {
+    Row({ space: 10 }) {
+      Column({ space: 2 }) {
+        Text(course.name)
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.store.colors.textPrimary)
+        Text(`${course.code} · ${course.credits}学分${course.nature.length > 0 ? ' · ' + course.nature : ''}`)
+          .fontSize(11)
+          .fontColor(this.store.colors.textTertiary)
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+
+      Column({ space: 2 }) {
+        Text(course.grade.length > 0
+          ? (course.gradePoint.length > 0 ? `${course.grade} (绩点 ${course.gradePoint})` : course.grade)
+          : course.statusLabel)
+          .fontSize(12)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.getStatusColor(course.status))
+        if (course.academicYear.length > 0) {
+          Text(`${course.academicYear} ${course.term}`)
+            .fontSize(10)
+            .fontColor(this.store.colors.textMuted)
+        }
+      }
+      .alignItems(HorizontalAlign.End)
+    }
+    .width('100%')
+    .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+    .borderRadius(12)
+    .backgroundColor(this.store.colors.surfaceAlt)
+  }
+
   build() {
-    Scroll() {
-      Column({ space: 14 }) {
-        // Title Bar
+    List({ space: 10 }) {
+      // Title Bar
+      ListItem() {
         Row({ space: 10 }) {
           Column({ space: 2 }) {
             Text('学业修读')
@@ -179,8 +299,10 @@ export struct AcademicProgressView {
           }
         }
         .width('100%')
+      }
 
-        if (!this.store.isDemoMode && !this.store.progressSummary.isLoaded) {
+      if (!this.store.isDemoMode && !this.store.progressSummary.isLoaded) {
+        ListItem() {
           if (this.store.isSyncingProgress) {
             Column({ space: 12 }) {
               LoadingProgress().width(36).height(36).color(this.store.colors.accent)
@@ -242,8 +364,10 @@ export struct AcademicProgressView {
             .border({ width: 1, color: this.store.colors.border })
             .alignItems(HorizontalAlign.Center)
           }
-        } else {
-          if (this.store.isSyncingProgress) {
+        }
+      } else {
+        if (this.store.isSyncingProgress) {
+          ListItem() {
             Row({ space: 8 }) {
               LoadingProgress().width(16).height(16).color(this.store.colors.accent)
               Text('正在更新最新学业修读数据...')
@@ -254,7 +378,9 @@ export struct AcademicProgressView {
             .padding({ left: 12, right: 12, top: 8, bottom: 8 })
             .borderRadius(10)
             .backgroundColor(this.store.colors.accentSoft)
-          } else if (this.store.progressError.length > 0) {
+          }
+        } else if (this.store.progressError.length > 0) {
+          ListItem() {
             Row({ space: 8 }) {
               Text(this.store.progressError)
                 .fontSize(12)
@@ -277,8 +403,10 @@ export struct AcademicProgressView {
             .borderRadius(10)
             .backgroundColor(this.store.colors.surfaceAlt)
           }
+        }
 
-          // GPA & Ranking Hero Card
+        // GPA & Ranking Hero Card
+        ListItem() {
           Column({ space: 14 }) {
             Row() {
               Column({ space: 4 }) {
@@ -368,8 +496,10 @@ export struct AcademicProgressView {
           .border({ width: 1, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
           .shadow(ShadowStyle.OUTER_DEFAULT_SM)
           .transition(ShuYoMotion.cardEnterTransition(0))
+        }
 
-          // Filter row
+        // Filter row
+        ListItem() {
           Scroll() {
             Row({ space: 8 }) {
               Button('全部')
@@ -437,8 +567,10 @@ export struct AcademicProgressView {
           .scrollable(ScrollDirection.Horizontal)
           .scrollBar(BarState.Off)
           .width('100%')
+        }
 
-          if (this.visibleNodes.length === 0) {
+        if (this.flatProgressRows.length === 0) {
+          ListItem() {
             ShuYoEmptyState({
               emptyTitle: '当前筛选下暂无课程记录',
               emptyHint: '可切换上方修读状态标签查看其他课程',
@@ -447,93 +579,36 @@ export struct AcademicProgressView {
                 this.statusFilter = 'all';
               }
             })
-          } else {
-            ForEach(this.visibleNodes, (node: ShuYoProgressNode, nIdx: number) => {
-              Column({ space: 10 }) {
-                Row({ space: 6 }) {
-                  Text(node.name)
-                    .fontSize(15)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor(this.store.colors.textPrimary)
-                    .layoutWeight(1)
-                  Text(`${this.formatCredits(node.earnedCredits)} / ${this.formatCredits(node.requiredCredits)} 学分`)
-                    .fontSize(12)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(node.passed ? this.store.colors.success : this.store.colors.accent)
-                  SymbolGlyph($r(this.isNodeCollapsed(node.id) ? 'sys.symbol.chevron_down' : 'sys.symbol.chevron_up'))
-                    .fontSize(14)
-                    .fontColor([this.store.colors.textMuted])
-                }
-                .width('100%')
-                .onClick(() => {
-                  this.toggleNodeCollapsed(node.id);
-                })
-
-                Progress({
-                  value: Math.min(node.earnedCredits, node.requiredCredits > 0 ? node.requiredCredits : 100),
-                  total: node.requiredCredits > 0 ? node.requiredCredits : 100,
-                  type: ProgressType.Linear
-                })
-                  .width('100%')
-                  .color(node.passed ? this.store.colors.success : this.store.colors.accent)
-                  .backgroundColor(this.store.colors.surfaceMuted)
-                  .style({ strokeWidth: 6 })
-
-                if (!this.isNodeCollapsed(node.id)) {
-                  Column({ space: 8 }) {
-                    ForEach(this.getFilteredCourses(node), (course: ShuYoProgressCourse, cIdx: number) => {
-                      Row({ space: 10 }) {
-                        Column({ space: 2 }) {
-                          Text(course.name)
-                            .fontSize(14)
-                            .fontWeight(FontWeight.Medium)
-                            .fontColor(this.store.colors.textPrimary)
-                          Text(`${course.code} · ${course.credits}学分${course.nature.length > 0 ? ' · ' + course.nature : ''}`)
-                            .fontSize(11)
-                            .fontColor(this.store.colors.textTertiary)
-                        }
-                        .alignItems(HorizontalAlign.Start)
-                        .layoutWeight(1)
-
-                        Column({ space: 2 }) {
-                          Text(course.grade.length > 0
-                            ? (course.gradePoint.length > 0 ? `${course.grade} (绩点 ${course.gradePoint})` : course.grade)
-                            : course.statusLabel)
-                            .fontSize(12)
-                            .fontWeight(FontWeight.Bold)
-                            .fontColor(this.getStatusColor(course.status))
-                          if (course.academicYear.length > 0) {
-                            Text(`${course.academicYear} ${course.term}`)
-                              .fontSize(10)
-                              .fontColor(this.store.colors.textMuted)
-                          }
-                        }
-                        .alignItems(HorizontalAlign.End)
-                      }
-                      .width('100%')
-                      .padding(10)
-                      .borderRadius(10)
-                      .backgroundColor(this.store.colors.surfaceAlt)
-                    }, (course: ShuYoProgressCourse): string => `${node.id}-${course.id}`)
-                  }
-                  .width('100%')
+          }
+        } else {
+          Repeat<ShuYoProgressFlatRow>(this.flatProgressRows)
+            .templateId((row: ShuYoProgressFlatRow): string => row.kind)
+            .template('header', (ri: RepeatItem<ShuYoProgressFlatRow>) => {
+              ListItem() {
+                this.renderHeaderRow(ri.item)
+              }
+            })
+            .template('course', (ri: RepeatItem<ShuYoProgressFlatRow>) => {
+              ListItem() {
+                if (ri.item.course !== undefined) {
+                  this.renderCourseRow(ri.item.course)
                 }
               }
-              .width('100%')
-              .padding(14)
-              .borderRadius(18)
-              .backgroundColor(ShuYoGlass.cardSurfaceBg(this.store.colors))
-              .border({ width: 0.8, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
-              .shadow(ShadowStyle.OUTER_DEFAULT_XS)
-            }, (node: ShuYoProgressNode): string => node.id)
-          }
+            })
+            .each((ri: RepeatItem<ShuYoProgressFlatRow>) => {
+              ListItem() {
+                this.renderHeaderRow(ri.item)
+              }
+            })
+            .key((row: ShuYoProgressFlatRow): string => row.rowKey)
+            .virtualScroll({ totalCount: this.flatProgressRows.length })
         }
       }
-      .width('100%')
-      .padding({ left: 16, right: 16, top: 14, bottom: 94 })
     }
+    .cachedCount(6)
     .width('100%')
     .height('100%')
+    .padding({ left: 16, right: 16, top: 14, bottom: 94 })
     .backgroundColor(Color.Transparent)
     .scrollBar(BarState.Off)
   }

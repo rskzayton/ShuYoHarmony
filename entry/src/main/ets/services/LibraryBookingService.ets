@@ -1,5 +1,6 @@
 import { http } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { ShanghaiClock } from '../core/ShanghaiClock';
 import { ShuYoConstants } from '../core/ShuYoConstants';
 import {
   ShuYoLibraryArea,
@@ -116,13 +117,7 @@ export class LibraryBookingService {
   }
 
   private static formatDateWithOffset(offsetDays: number): string {
-    const d = new Date();
-    const utcMs = d.getTime() + d.getTimezoneOffset() * 60000;
-    const shanghai = new Date(utcMs + 8 * 3600000 + offsetDays * 86400000);
-    const y = shanghai.getFullYear();
-    const m = shanghai.getMonth() + 1;
-    const day = shanghai.getDate();
-    return `${y}-${m < 10 ? '0' + m : m}-${day < 10 ? '0' + day : day}`;
+    return ShanghaiClock.dateStrWithOffset(offsetDays);
   }
 
   static isValidTimeSlot(startTime: string, endTime: string): boolean {
@@ -316,16 +311,23 @@ export class LibraryBookingService {
       return '';
     }
     const resolved = HttpClientService.resolveUrl(baseUrl, location);
+    if (resolved.length === 0) {
+      return '';
+    }
     const host = HttpClientService.extractHost(resolved).toLowerCase();
     const path = HttpClientService.extractPath(resolved);
     const qIdx = resolved.indexOf('?');
-    const querySuffix = qIdx >= 0 ? resolved.substring(qIdx) : '';
+    const hashIdx = resolved.indexOf('#');
+    let querySuffix = '';
+    if (qIdx >= 0 && (hashIdx < 0 || qIdx < hashIdx)) {
+      querySuffix = hashIdx > qIdx ? resolved.substring(qIdx, hashIdx) : resolved.substring(qIdx);
+    }
     if (host === ShuYoConstants.thereHost ||
       host === 'http-there-shu-edu-cn-80.webvpn.shu.edu.cn' ||
       host === 'https-there-shu-edu-cn-443.webvpn.shu.edu.cn') {
       return `${baseUrl}${path}${querySuffix}`;
     }
-    return resolved;
+    return '';
   }
 
   private static extractSessionIdFromHtml(html: string): string | undefined {
@@ -443,6 +445,13 @@ export class LibraryBookingService {
         };
       }
       const callbackUrl = LibraryBookingService.normalizeThereRedirect(baseUrl, ssoLoc);
+      if (callbackUrl.length === 0) {
+        return {
+          sessionId: '',
+          failure: ShuYoThereFailure.UNCERTAIN,
+          message: '图书馆预约授权回调地址不受信任 · 请重试'
+        };
+      }
       const returnedState = AuthService.extractQueryParam(callbackUrl, 'state');
       if (HttpClientService.extractPath(callbackUrl) !== '/login-oauth2' ||
         AuthService.extractQueryParam(callbackUrl, 'code').length === 0 ||
@@ -478,7 +487,7 @@ export class LibraryBookingService {
       }
 
       let nextUrl = LibraryBookingService.normalizeThereRedirect(baseUrl, cbLoc);
-      if (HttpClientService.extractPath(nextUrl) !== '/web') {
+      if (nextUrl.length === 0 || HttpClientService.extractPath(nextUrl) !== '/web') {
         return {
           sessionId: '',
           failure: ShuYoThereFailure.UNCERTAIN,
@@ -507,6 +516,13 @@ export class LibraryBookingService {
         }
         if (pageResp.statusCode >= 300 && pageResp.statusCode < 400 && hopLoc.length > 0) {
           const normalizedHop = LibraryBookingService.normalizeThereRedirect(baseUrl, hopLoc);
+          if (normalizedHop.length === 0) {
+            return {
+              sessionId: '',
+              failure: ShuYoThereFailure.UNCERTAIN,
+              message: '图书馆预约授权跳转目标不受信任 · 请重试'
+            };
+          }
           const hopPath = HttpClientService.extractPath(normalizedHop);
           if (hopPath.startsWith('/login')) {
             return {

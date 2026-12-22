@@ -73,8 +73,12 @@ export struct ContributorsPage {
               .backgroundColor(this.store.colors.surface)
               .border({ width: 1, color: this.store.colors.border })
               .onClick(() => {
-                if (c.login.length > 0) {
-                  NativeSystemService.openExternalUrl(`https://github.com/${c.login}`, this.getUIContext());
+                const login = c.login.trim();
+                if (new RegExp('^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$').test(login)) {
+                  NativeSystemService.openExternalUrl(
+                    `https://github.com/${encodeURIComponent(login)}`,
+                    this.getUIContext()
+                  );
                 }
               })
             }

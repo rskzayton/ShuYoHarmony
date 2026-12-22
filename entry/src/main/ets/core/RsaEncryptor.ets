@@ -2,8 +2,9 @@ import { util } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 
 /**
- * Uses @kit.CryptoArchitectureKit for 1024-bit RSA PKCS#1 v1.5 encryption
- * (with pure ArkTS BigInt fallback for unsupported runtimes).
+ * RSA PKCS#1 v1.5 encryption using fail-closed OS CSPRNG
+ * (@kit.CryptoArchitectureKit createRandom) and pure ArkTS BigInt modPow.
+ * Required for compatibility with SHU newsso.shu.edu.cn 1024-bit RSA public key.
  */
 export class RsaEncryptor {
   private static readonly rsaModulusHex: string =
@@ -15,61 +16,47 @@ export class RsaEncryptor {
   private static readonly rsaExponent: bigint = BigInt(65537);
 
   static encryptPassword(password: string): string {
+    const keyLen = 128; // 1024 bits = 128 bytes
+    if (password.length > keyLen - 11) {
+      throw new Error('密码过长，无法加密');
+    }
     const encoder = new util.TextEncoder();
     const messageBytes = encoder.encodeInto(password);
-    const keyLen = 128; // 1024 bits = 128 bytes
     if (messageBytes.length > keyLen - 11) {
       throw new Error('密码过长，无法加密');
     }
-
-    try {
-      const rsaCommon: cryptoFramework.RSACommonParamsSpec = {
-        algName: 'RSA',
-        specType: cryptoFramework.AsyKeySpecType.COMMON_PARAMS_SPEC,
-        n: BigInt('0x' + RsaEncryptor.rsaModulusHex)
-      };
-      const rsaPubSpec: cryptoFramework.RSAPubKeySpec = {
-        algName: 'RSA',
-        specType: cryptoFramework.AsyKeySpecType.PUBLIC_KEY_SPEC,
-        params: rsaCommon,
-        pk: RsaEncryptor.rsaExponent
-      };
-      const keyGen = cryptoFramework.createAsyKeyGeneratorBySpec(rsaPubSpec);
-      const pubKey = keyGen.generatePubKeySync();
-      const cipher = cryptoFramework.createCipher('RSA1024|PKCS1'); // 校方统一认证服务端强制要求 RSA1024/PKCS1
-      cipher.initSync(cryptoFramework.CryptoMode.ENCRYPT_MODE, pubKey, null);
-      const encrypted = cipher.doFinalSync({ data: messageBytes });
-      return new util.Base64Helper().encodeToStringSync(encrypted.data);
-    } catch (_err) {
-      return RsaEncryptor.encryptPasswordFallback(messageBytes, keyLen);
-    }
+    return RsaEncryptor.encryptPkcs1V15WithCsprng(messageBytes, keyLen);
   }
 
-  private static nextNonZeroRandomByte(): number {
-    try {
-      const rng = cryptoFramework.createRandom();
-      for (let attempt = 0; attempt < 16; attempt++) {
-        const blob = rng.generateRandomSync(1);
-        if (blob.data.length > 0 && blob.data[0] !== 0) {
-          return blob.data[0];
+  private static fillNonZeroCsprngBytes(target: Uint8Array, offset: number, count: number): void {
+    const rng = cryptoFramework.createRandom();
+    let filled = 0;
+    let attempts = 0;
+    while (filled < count && attempts < 16) {
+      attempts++;
+      const need = count - filled;
+      const batchSize = need + 16;
+      const blob = rng.generateRandomSync(batchSize);
+      for (let i = 0; i < blob.data.length && filled < count; i++) {
+        const b = blob.data[i];
+        if (b !== 0) {
+          target[offset + filled] = b;
+          filled++;
         }
       }
-    } catch (_err) {
-      // 若系统 CSPRNG 不可用，则退化至 Math.random 兜底
     }
-    const randByte = Math.floor(Math.random() * 255) + 1;
-    return randByte <= 0 ? 0x5a : randByte;
+    if (filled < count) {
+      throw new Error('安全随机数生成器不可用');
+    }
   }
 
-  private static encryptPasswordFallback(messageBytes: Uint8Array, keyLen: number): string {
-    // PKCS#1 v1.5 block: 0x00 || 0x02 || PS (>=8 non-zero bytes) || 0x00 || M
+  private static encryptPkcs1V15WithCsprng(messageBytes: Uint8Array, keyLen: number): string {
+    // RFC 8017 EME-PKCS1-v1_5: 0x00 || 0x02 || PS (>=8 non-zero CSPRNG bytes) || 0x00 || M
     const padded = new Uint8Array(keyLen);
     padded[0] = 0x00;
     padded[1] = 0x02;
     const psLen = keyLen - messageBytes.length - 3;
-    for (let i = 0; i < psLen; i++) {
-      padded[2 + i] = RsaEncryptor.nextNonZeroRandomByte();
-    }
+    RsaEncryptor.fillNonZeroCsprngBytes(padded, 2, psLen);
     padded[2 + psLen] = 0x00;
     for (let i = 0; i < messageBytes.length; i++) {
       padded[3 + psLen + i] = messageBytes[i];

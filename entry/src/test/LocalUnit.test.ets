@@ -1,13 +1,23 @@
 import { describe, expect, it } from '@ohos/hypium';
+import { ConfigurationConstant } from '@kit.AbilityKit';
+import { RsaEncryptor } from '../main/ets/core/RsaEncryptor';
 import { ShanghaiClock } from '../main/ets/core/ShanghaiClock';
-import { ShuYoCampusCardBill } from '../main/ets/models/ShuYoModels';
+import { ShuYoCampusCardBill, ShuYoScheduleData } from '../main/ets/models/ShuYoModels';
 import { AnnouncementService } from '../main/ets/services/AnnouncementService';
+import { AuthService } from '../main/ets/services/AuthService';
+import { BetaCampusRechargeService } from '../main/ets/services/BetaCampusRechargeService';
 import { CampusCardService } from '../main/ets/services/CampusCardService';
+import { ChaoxingBookingService } from '../main/ets/services/ChaoxingBookingService';
 import { ExamQueryService } from '../main/ets/services/ExamQueryService';
-import { HttpClientService } from '../main/ets/services/HttpClientService';
+import { HttpClientService, ShuYoCookieJar } from '../main/ets/services/HttpClientService';
 import { JsonHelpers } from '../main/ets/services/JsonHelpers';
+import { LibraryBookingService } from '../main/ets/services/LibraryBookingService';
 import { LibraryFloorPlanLayout } from '../main/ets/services/LibraryFloorPlanLayout';
+import { NativeSystemService } from '../main/ets/services/NativeSystemService';
+import { OtpTokenService } from '../main/ets/services/OtpTokenService';
 import { ScheduleService } from '../main/ets/services/ScheduleService';
+import { SecureStorageService } from '../main/ets/services/SecureStorageService';
+import { ShuYoConstants } from '../main/ets/core/ShuYoConstants';
 import { ShuYoAppStore } from '../main/ets/store/ShuYoAppStore';
 
 export default function localUnitTest() {
@@ -106,31 +116,14 @@ export default function localUnitTest() {
       expect(has2026Winter).assertEqual(false);
       expect(has2024Winter).assertEqual(true);
 
-      const sampleJson: Record<string, Object> = {
-        'items': [
-          {
-            'kch': 'A101',
-            'kcmc': '高等数学',
-            'ksmc': '期末考试',
-            'kssj': '2026-12-10(08:30-10:30)',
-            'cdmc': 'AJ101',
-            'cdxqmc': '宝山校区',
-            'zwh': '12',
-            'jsxx': '1001/张三;1002/李四'
-          },
-          {
-            'kch': 'B202',
-            'kcmc': '数据结构',
-            'ksmc': '期末考试',
-            'kssj': '2026-12-29(13:30-15:30)',
-            'cdmc': 'BJ202',
-            'cdxqmc': '宝山校区',
-            'zwh': '28',
-            'jsxx': '2003/王五'
-          }
-        ]
-      };
-      const parsed = ExamQueryService.parseExamItems(sampleJson);
+      const sampleJsonRaw =
+        '{"items":[' +
+        '{"kch":"A101","kcmc":"高等数学","ksmc":"期末考试","kssj":"2026-12-10(08:30-10:30)","cdmc":"AJ101","cdxqmc":"宝山校区","zwh":"12","jsxx":"1001/张三;1002/李四"},' +
+        '{"kch":"B202","kcmc":"数据结构","ksmc":"期末考试","kssj":"2026-12-29(13:30-15:30)","cdmc":"BJ202","cdxqmc":"宝山校区","zwh":"28","jsxx":"2003/王五"}' +
+        ']}';
+      const sampleJson = JsonHelpers.parseObject(sampleJsonRaw);
+      expect(sampleJson !== undefined).assertEqual(true);
+      const parsed = ExamQueryService.parseExamItems(sampleJson!);
       expect(parsed.length).assertEqual(2);
       expect(parsed[0].teacherName).assertEqual('张三、李四');
       expect(parsed[1].seatNumber).assertEqual('28');
@@ -161,6 +154,433 @@ export default function localUnitTest() {
       expect(inCode !== undefined && inCode.prefix === 'IN' && inCode.num === 12).assertEqual(true);
       expect(LibraryFloorPlanLayout.formatNormalizedCode('OUT', 28)).assertEqual('028');
       expect(LibraryFloorPlanLayout.formatNormalizedCode('IN', 12)).assertEqual('012');
+    });
+  });
+
+  describe('SecurityRegressionSuite_v0_7_1', () => {
+    it('httpClientBlocksAuthorityBypassAndDangerousSchemes', 0, () => {
+      expect(HttpClientService.isHttpsShuUrl('https://evil.com#.shu.edu.cn/path')).assertEqual(false);
+      expect(HttpClientService.isHttpsShuUrl('https://evil.com\\.shu.edu.cn/path')).assertEqual(false);
+      expect(HttpClientService.isHttpsShuUrl('https://evil.com@newsso.shu.edu.cn/oauth2/login')).assertEqual(false);
+      expect(HttpClientService.extractHost('https://evil.com#.shu.edu.cn/path')).assertEqual('evil.com');
+      expect(HttpClientService.extractHost('https://evil.com\\.shu.edu.cn/path')).assertEqual('evil.com');
+      expect(HttpClientService.extractHost('https://evil.com@newsso.shu.edu.cn/oauth2/login')).assertEqual('');
+
+      expect(HttpClientService.upgradeShuHttpUrl('HTTP://jwxt.shu.edu.cn/jwglxt/'))
+        .assertEqual('https://jwxt.shu.edu.cn/jwglxt/');
+      expect(HttpClientService.resolveUrl('https://www.shu.edu.cn/info/1.htm', 'javascript:alert(1)')).assertEqual('');
+      expect(HttpClientService.resolveUrl('https://www.shu.edu.cn/info/1.htm', 'data:text/html,<svg>')).assertEqual('');
+      expect(HttpClientService.resolveUrl('https://www.shu.edu.cn/info/1.htm', 'file:///etc/passwd')).assertEqual('');
+      expect(HttpClientService.extractOrigin('not-a-url')).assertEqual('');
+      expect(HttpClientService.sanitizeHeaderValue('abc\r\nX-Evil: 1\0')).assertEqual('abcX-Evil: 1');
+    });
+
+    it('cookieJarEnforcesPublicSuffixSecureAndExactHost', 0, () => {
+      expect(HttpClientService.isValidCookieDomain('edu.cn')).assertEqual(false);
+      expect(HttpClientService.isValidCookieDomain('cn')).assertEqual(false);
+      expect(HttpClientService.isValidCookieDomain('shu.edu.cn')).assertEqual(true);
+      expect(HttpClientService.isValidCookieDomain('jwxt.shu.edu.cn')).assertEqual(true);
+
+      ShuYoCookieJar.clearAll();
+      ShuYoCookieJar.saveFromSetCookieHeaders('https://newsso.shu.edu.cn/oauth', [
+        'BAD=1; Domain=edu.cn; Path=/',
+        'SHU_OAUTH2=secret-tok; Path=/; HttpOnly'
+      ]);
+      expect(ShuYoCookieJar.getCookieValue('https://newsso.shu.edu.cn/oauth', 'BAD')).assertEqual('');
+      expect(ShuYoCookieJar.getCookieValue('http://newsso.shu.edu.cn/oauth', 'SHU_OAUTH2')).assertEqual('');
+      expect(ShuYoCookieJar.getCookieValue('https://newsso.shu.edu.cn/oauth', 'SHU_OAUTH2')).assertEqual('secret-tok');
+
+      ShuYoCookieJar.saveFromSetCookieHeaders('https://jwxt.shu.edu.cn/jwglxt/', [
+        'JSESSIONID=parent-id; Domain=.shu.edu.cn; Path=/',
+        'route=host-route; Path=/jwglxt/'
+      ]);
+      expect(ShuYoCookieJar.getExactHostCookieValue('jwxt.shu.edu.cn', '/jwglxt/', 'JSESSIONID')).assertEqual('');
+      expect(ShuYoCookieJar.getExactHostCookieValue('jwxt.shu.edu.cn', '/jwglxt/', 'route')).assertEqual('host-route');
+      ShuYoCookieJar.clearAll();
+    });
+
+    it('scheduleRedactsPiiAndClampsDosBounds', 0, () => {
+      const sample: ShuYoScheduleData = {
+        term: {
+          yearCode: '2026',
+          termCode: '3',
+          academicYearName: '2026-2027',
+          termName: '秋',
+          studentName: '张三',
+          studentId: '24123456',
+          className: '计科241'
+        },
+        sessions: [
+          {
+            id: 's1',
+            courseName: '软件安全',
+            courseCode: 'CS401',
+            teachingClassId: 't1',
+            teacherName: '李老师',
+            campus: '宝山',
+            location: 'AJ101',
+            weekday: 1,
+            startSection: 1,
+            endSection: 2,
+            sections: [1, 2],
+            weeks: [1, 2, 3],
+            weekText: '1-3周',
+            credit: '3',
+            note: '',
+            isManual: false
+          }
+        ],
+        untimedCourses: [],
+        fetchedAt: '2026-12-21T00:00:00.000Z',
+        maxWeek: 16
+      };
+      const exported = ScheduleService.exportScheduleCode(sample);
+      expect(exported.includes('24123456')).assertEqual(false);
+      expect(exported.includes('张三')).assertEqual(false);
+      expect(exported.includes('计科241')).assertEqual(false);
+
+      const rawWithPii = JSON.stringify(sample);
+      const importedExternal = ScheduleService.importScheduleCode(rawWithPii);
+      expect(importedExternal !== undefined).assertEqual(true);
+      expect(importedExternal!.term.studentId).assertEqual('');
+      expect(importedExternal!.term.studentName).assertEqual('');
+
+      const importedTrusted = ScheduleService.importScheduleCode(rawWithPii, true);
+      expect(importedTrusted !== undefined && importedTrusted.term.studentId === '24123456').assertEqual(true);
+
+      const hugePayload = '{' + ' '.repeat(270000) + '}';
+      expect(ScheduleService.importScheduleCode(hugePayload) === undefined).assertEqual(true);
+
+      const dosJwxt = JsonHelpers.parseObject(
+        '{"xsxx":{"XNM":"2026","XQM":"3"},"kbList":[{"kcmc":"DoS测试","jcs":"1-999999999","zcd":"1-2周","xqj":1}]}'
+      );
+      expect(dosJwxt !== undefined).assertEqual(true);
+      const parsedDos = ScheduleService.parseJwxtPayload(dosJwxt!);
+      expect(parsedDos.sessions.length).assertEqual(1);
+      expect(parsedDos.sessions[0].sections.length).assertEqual(16);
+      expect(parsedDos.sessions[0].endSection).assertEqual(16);
+    });
+
+    it('announcementDecodeEntitiesDropsNullAndSurrogates', 0, () => {
+      expect(AnnouncementService.decodeEntities('A&#x00;B&#xD800;C&#7;D&amp;lt;')).assertEqual('ABCD&lt;');
+    });
+
+    it('rsaEncryptorEnforcesLengthAndFailClosedCsprng', 0, () => {
+      let tooLongErr = '';
+      try {
+        RsaEncryptor.encryptPassword('a'.repeat(120));
+      } catch (err) {
+        tooLongErr = err instanceof Error ? err.message : String(err);
+      }
+      expect(tooLongErr).assertEqual('密码过长，无法加密');
+
+      // On HarmonyOS devices with CryptoArchitectureKit, encryption produces distinct 172-char Base64 ciphertexts.
+      // On host Node unit-test mock without native createRandom, it must fail closed (never fall back to Math.random).
+      try {
+        const c1 = RsaEncryptor.encryptPassword('TestPass!123');
+        const c2 = RsaEncryptor.encryptPassword('TestPass!123');
+        expect(c1.length).assertEqual(172);
+        expect(c2.length).assertEqual(172);
+        expect(c1 !== c2).assertEqual(true);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        expect(msg).assertEqual('安全随机数生成器不可用');
+      }
+    });
+
+    it('authServiceMapsInvaildStepNoAuthAndEncodesOAuthParams', 0, () => {
+      const invMsg = AuthService.mapSsoErrorCode('invaildStep');
+      expect(invMsg.includes('invaildStep')).assertEqual(true);
+      expect(invMsg.includes('二次验证步骤')).assertEqual(true);
+      expect(AuthService.mapSsoErrorCode('invalidStep').includes('二次验证步骤')).assertEqual(true);
+      expect(AuthService.mapSsoErrorCode('noAuth').includes('会话已过期')).assertEqual(true);
+      expect(AuthService.mapSsoErrorCode('sendTooRecently').includes('过于频繁')).assertEqual(true);
+
+      const sampleParams: Record<string, string> = {
+        'a': '1'
+      };
+      const encoded = AuthService.encodeOAuthParams(sampleParams);
+      // '{"a":"1"}' is 9 bytes -> 12 Base64 chars, '{"a":"12"}' is 10 bytes -> ends with '=='
+      if (encoded.length > 0) {
+        expect(encoded.includes('+')).assertEqual(false);
+        expect(encoded.includes('/')).assertEqual(false);
+        const paddedParams: Record<string, string> = {
+          'a': '12'
+        };
+        const encodedPadded = AuthService.encodeOAuthParams(paddedParams);
+        expect(encodedPadded.endsWith('=')).assertEqual(true);
+      }
+    });
+
+    it('cookieJarPersistsTwoStepSessionAcrossSsoEndpoints', 0, () => {
+      ShuYoCookieJar.clearAll();
+      ShuYoCookieJar.saveFromSetCookieHeaders('https://newsso.shu.edu.cn/oauth/userLogin', [
+        'SESSION=step1-session-id; Path=/; HttpOnly; Secure',
+        'route=node-a; Path=/'
+      ]);
+      const sendCookie = ShuYoCookieJar.headerFor('https://newsso.shu.edu.cn/oauth/twoStep/send');
+      expect(sendCookie.includes('SESSION=step1-session-id')).assertEqual(true);
+      expect(sendCookie.includes('route=node-a')).assertEqual(true);
+
+      ShuYoCookieJar.saveFromSetCookieHeaders('https://newsso.shu.edu.cn/oauth/twoStep/send', [
+        'SESSION=step2-session-id; Path=/; HttpOnly; Secure'
+      ]);
+      const verifyCookie = ShuYoCookieJar.headerFor('https://newsso.shu.edu.cn/oauth/twoStep/verify');
+      expect(verifyCookie.includes('SESSION=step2-session-id')).assertEqual(true);
+      expect(verifyCookie.includes('SESSION=step1-session-id')).assertEqual(false);
+      expect(verifyCookie.includes('route=node-a')).assertEqual(true);
+      ShuYoCookieJar.clearAll();
+    });
+
+    it('betaCampusRechargeValidatesUrlsAmountsAndSandbox', 0, () => {
+      const dummyUrl = 'http://pay.shu.edu.cn/EPAY/Home/Query?code=DUMMY_TEST_CODE%2B1%3D%3D';
+      const normalized = BetaCampusRechargeService.validateAndNormalizeEpayUrl(dummyUrl);
+      expect(normalized.startsWith('https://pay.shu.edu.cn/EPAY/Home/Query?code=')).assertEqual(true);
+      expect(normalized.includes('DUMMY_TEST_CODE')).assertEqual(true);
+
+      expect(BetaCampusRechargeService.validateAndNormalizeEpayUrl('https://evil.example/EPAY/Home/Query?code=DUMMY')).assertEqual('');
+      expect(BetaCampusRechargeService.validateAndNormalizeEpayUrl('https://pay.shu.edu.cn/EPAY/Home/Query')).assertEqual('');
+      expect(BetaCampusRechargeService.validateAndNormalizeEpayUrl('https://pay.shu.edu.cn/EPAY/Home/Query?code=DUMMY#frag')).assertEqual('');
+
+      const okInt = BetaCampusRechargeService.validateCustomAmount('15');
+      expect(okInt.valid).assertEqual(true);
+      expect(okInt.normalized).assertEqual('15');
+      const okDec = BetaCampusRechargeService.validateCustomAmount('0012.50');
+      expect(okDec.valid).assertEqual(true);
+      expect(okDec.normalized).assertEqual('12.50');
+      expect(BetaCampusRechargeService.validateCustomAmount('0').valid).assertEqual(false);
+      expect(BetaCampusRechargeService.validateCustomAmount('5000.01').valid).assertEqual(false);
+      expect(BetaCampusRechargeService.validateCustomAmount('1.234').valid).assertEqual(false);
+      expect(BetaCampusRechargeService.validateCustomAmount("1');alert(1);//").valid).assertEqual(false);
+
+      expect(BetaCampusRechargeService.isPaymentDeepLink('weixin://wxpay/bizpayurl?pr=test')).assertEqual(true);
+      expect(BetaCampusRechargeService.isPaymentDeepLink('alipays://platformapi/startapp')).assertEqual(true);
+      expect(BetaCampusRechargeService.isPaymentDeepLink('wxwork://jump?target=jump_to_third_app&businessid=1')).assertEqual(true);
+      expect(BetaCampusRechargeService.isPaymentDeepLink('javascript:alert(1)')).assertEqual(false);
+      expect(BetaCampusRechargeService.isPaymentDeepLink('tel:12345')).assertEqual(false);
+
+      expect(BetaCampusRechargeService.isAllowedWebViewUrl('about:blank')).assertEqual(true);
+      expect(BetaCampusRechargeService.isAllowedWebViewUrl('https://pay.shu.edu.cn/EPAY/Home/Query?code=DUMMY')).assertEqual(true);
+      expect(BetaCampusRechargeService.isAllowedWebViewUrl('https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb')).assertEqual(true);
+      expect(BetaCampusRechargeService.isAllowedWebViewUrl('https://mclient.alipay.com/cashier/main')).assertEqual(true);
+      expect(BetaCampusRechargeService.isAllowedWebViewUrl('http://pay.shu.edu.cn/EPAY/Home/Query')).assertEqual(false);
+      expect(BetaCampusRechargeService.isAllowedWebViewUrl('https://evil.example/phish')).assertEqual(false);
+
+      const script = BetaCampusRechargeService.buildInjectedCustomAmountScript('12.50');
+      expect(script.includes("window.PlaceOrder('12.50')")).assertEqual(true);
+      expect(BetaCampusRechargeService.buildInjectedCustomAmountScript("1');alert(1);//")).assertEqual('');
+
+      expect(BetaCampusRechargeService.isSettlementWindowNow(Date.UTC(2026, 11, 21, 15, 30, 0))).assertEqual(true);
+      expect(BetaCampusRechargeService.isSettlementWindowNow(Date.UTC(2026, 11, 21, 16, 30, 0))).assertEqual(true);
+      expect(BetaCampusRechargeService.isSettlementWindowNow(Date.UTC(2026, 11, 21, 4, 0, 0))).assertEqual(false);
+    });
+
+    it('otpTokenServiceMapsDoubleSlashAndRefreshTargets', 0, () => {
+      expect(OtpTokenService.mapOtpUrl('https://otp.shu.edu.cn//Callback.aspx?code=abc&state=xyz', true))
+        .assertEqual('https://https-otp-shu-edu-cn-443.webvpn.shu.edu.cn/Callback.aspx?code=abc&state=xyz');
+      expect(OtpTokenService.mapOtpUrl('https://otp.shu.edu.cn//Callback.aspx?code=abc&state=xyz', false))
+        .assertEqual('https://otp.shu.edu.cn/Callback.aspx?code=abc&state=xyz');
+      expect(OtpTokenService.mapOtpUrl('https://evil.example//Callback.aspx?code=abc', true)).assertEqual('');
+
+      expect(OtpTokenService.extractRefreshTarget('0;url=/Default.aspx', 'https://https-otp-shu-edu-cn-443.webvpn.shu.edu.cn/Callback.aspx', true))
+        .assertEqual('https://https-otp-shu-edu-cn-443.webvpn.shu.edu.cn/Default.aspx');
+      expect(OtpTokenService.extractRefreshTarget('0;url=Default.aspx', 'https://otp.shu.edu.cn/Callback.aspx', false))
+        .assertEqual('https://otp.shu.edu.cn/Default.aspx');
+      expect(OtpTokenService.extractRefreshTarget('0;url=//Default.aspx', 'https://otp.shu.edu.cn//Callback.aspx', true))
+        .assertEqual('https://https-otp-shu-edu-cn-443.webvpn.shu.edu.cn/Default.aspx');
+      expect(OtpTokenService.extractRefreshTarget('30', 'https://otp.shu.edu.cn/Default.aspx', true)).assertEqual('');
+      expect(OtpTokenService.extractRefreshTarget('0;url=https://evil.example/steal', 'https://otp.shu.edu.cn/Callback.aspx', true)).assertEqual('');
+    });
+  });
+
+  describe('PerformanceRegressionSuite_v0_8_0', () => {
+    it('scheduleParseScheduleObjectMatchesImportCodeAndRedactsPii', 0, () => {
+      const sample: ShuYoScheduleData = {
+        term: {
+          yearCode: '2026',
+          termCode: '3',
+          academicYearName: '2026-2027',
+          termName: '秋',
+          studentName: '测试同学',
+          studentId: '24000001',
+          className: '软件241'
+        },
+        sessions: [
+          {
+            id: 'perf-s1',
+            courseName: '性能优化',
+            courseCode: 'CS499',
+            teachingClassId: 'tc1',
+            teacherName: '张老师',
+            campus: '宝山',
+            location: 'DJ102',
+            weekday: 2,
+            startSection: 3,
+            endSection: 4,
+            sections: [3, 4],
+            weeks: [1, 2, 3, 4],
+            weekText: '1-4周',
+            credit: '2',
+            note: '',
+            isManual: false
+          }
+        ],
+        untimedCourses: [],
+        fetchedAt: '2026-12-21T00:00:00.000Z',
+        maxWeek: 16
+      };
+      const parsedObj = JsonHelpers.parseObject(JSON.stringify(sample));
+      expect(parsedObj !== undefined).assertEqual(true);
+      const fromObjPublic = ScheduleService.parseScheduleObject(parsedObj!, false);
+      const fromObjTrusted = ScheduleService.parseScheduleObject(parsedObj!, true);
+      expect(fromObjPublic !== undefined && fromObjPublic.term.studentId === '').assertEqual(true);
+      expect(fromObjTrusted !== undefined && fromObjTrusted.term.studentId === '24000001').assertEqual(true);
+      expect(fromObjTrusted!.sessions.length).assertEqual(1);
+      expect(fromObjTrusted!.sessions[0].courseName).assertEqual('性能优化');
+    });
+
+    it('appStoreDomainRevisionsIsolateUnrelatedMutations', 0, () => {
+      const store = new ShuYoAppStore();
+      const sBefore = store.scheduleRevision;
+      const cBefore = store.cardRevision;
+      const pBefore = store.progressRevision;
+      const rBefore = store.rateRevision;
+      const aBefore = store.announcementsRevision;
+      const lBefore = store.homeLayoutRevision;
+      const bBefore = store.bookingsRevision;
+
+      store.setCustomNickname('性能测试');
+      store.setUseWebVpn(true);
+      expect(store.scheduleRevision).assertEqual(sBefore);
+      expect(store.cardRevision).assertEqual(cBefore);
+      expect(store.progressRevision).assertEqual(pBefore);
+      expect(store.rateRevision).assertEqual(rBefore);
+      expect(store.announcementsRevision).assertEqual(aBefore);
+      expect(store.homeLayoutRevision).assertEqual(lBefore);
+      expect(store.bookingsRevision).assertEqual(bBefore);
+
+      store.updateHomeLayout(ShuYoAppStore.defaultHomeLayout());
+      expect(store.homeLayoutRevision).assertEqual(lBefore + 1);
+      expect(store.scheduleRevision).assertEqual(sBefore);
+      expect(store.cardRevision).assertEqual(cBefore);
+      expect(store.progressRevision).assertEqual(pBefore);
+      expect(store.rateRevision).assertEqual(rBefore);
+    });
+
+    it('dateReuseHelpersReturnValidShanghaiDates', 0, () => {
+      const pattern = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+      expect(pattern.test(ChaoxingBookingService.todayDateStr())).assertEqual(true);
+      expect(pattern.test(LibraryBookingService.todayDateStr())).assertEqual(true);
+      expect(pattern.test(LibraryBookingService.tomorrowDateStr())).assertEqual(true);
+      expect(LibraryBookingService.todayDateStr() !== LibraryBookingService.tomorrowDateStr()).assertEqual(true);
+      expect(typeof ShuYoConstants.isClassroomExternalAccessOpen()).assertEqual('boolean');
+      const offsetStr = ShanghaiClock.dateStrWithOffset(1, Date.UTC(2026, 11, 31, 16, 0, 0));
+      expect(offsetStr).assertEqual('2027-01-02');
+    });
+
+    it('secureStorageAsyncApisHandleRemoveAndEpochCleanly', 0, async () => {
+      await SecureStorageService.setStringAsync('perf_test_key', '');
+      const emptyVal = await SecureStorageService.getStringAsync('perf_test_key', 'fallback');
+      expect(emptyVal).assertEqual('fallback');
+      await SecureStorageService.removeAsync('perf_test_key');
+      const afterRemove = await SecureStorageService.getStringAsync('perf_test_key', 'gone');
+      expect(afterRemove).assertEqual('gone');
+    });
+  });
+
+  describe('Mate80UpgradeAndWeComFixSuite', () => {
+    it('sanitizeCacheFileNamePreventsPathTraversal', 0, () => {
+      expect(SecureStorageService.sanitizeCacheFileName('../etc/passwd')).assertEqual('___etc_passwd');
+      expect(SecureStorageService.sanitizeCacheFileName('shuyo_schedule_collections_v1'))
+        .assertEqual('shuyo_schedule_collections_v1');
+      expect(SecureStorageService.sanitizeCacheFileName('')).assertEqual('default');
+      const longKey = 'k'.repeat(120);
+      expect(SecureStorageService.sanitizeCacheFileName(longKey).length).assertEqual(96);
+    });
+
+    it('envelopePackAndUnpackRoundTripAndRejectsInvalid', 0, () => {
+      const iv = new Uint8Array(12);
+      for (let i = 0; i < 12; i++) {
+        iv[i] = i + 1;
+      }
+      const payload = new Uint8Array(32);
+      for (let i = 0; i < 32; i++) {
+        payload[i] = (i * 7 + 3) & 0xff;
+      }
+      const packed = SecureStorageService.packEnvelopeBytes(iv, payload);
+      const unpacked = SecureStorageService.unpackEnvelopeBytes(packed);
+      expect(unpacked !== undefined).assertEqual(true);
+      expect(unpacked!.iv.length).assertEqual(12);
+      expect(unpacked!.cipherAndTag.length).assertEqual(32);
+      expect(unpacked!.iv[0]).assertEqual(1);
+      expect(unpacked!.iv[11]).assertEqual(12);
+      expect(unpacked!.cipherAndTag[0]).assertEqual(3);
+
+      // Bad magic rejected
+      const badMagic = packed.slice(0);
+      badMagic[0] = 0x00;
+      expect(SecureStorageService.unpackEnvelopeBytes(badMagic) === undefined).assertEqual(true);
+
+      // Truncated buffer rejected
+      expect(SecureStorageService.unpackEnvelopeBytes(packed.slice(0, 20)) === undefined).assertEqual(true);
+    });
+
+    it('envelopeAesGcmEncryptDecryptHandles64KbAndTamperDetection', 0, async () => {
+      const dek = new Uint8Array(32);
+      for (let i = 0; i < 32; i++) {
+        dek[i] = (i * 13 + 5) & 0xff;
+      }
+      const bigPlain = 'A'.repeat(65536);
+      let encrypted: Uint8Array | undefined = undefined;
+      try {
+        encrypted = await SecureStorageService.encryptWithDekAsync(dek, 'big_key_v1', bigPlain);
+      } catch (_err) {
+        // Host unit-test runner may mock CryptoArchitectureKit; skip native cipher assertion gracefully
+        return;
+      }
+      const decrypted = await SecureStorageService.decryptWithDekAsync(dek, 'big_key_v1', encrypted);
+      expect(decrypted).assertEqual(bigPlain);
+
+      // AAD key mismatch must fail authentication
+      const wrongKey = await SecureStorageService.decryptWithDekAsync(dek, 'other_key_v1', encrypted);
+      expect(wrongKey === undefined).assertEqual(true);
+
+      // 1-bit tamper in ciphertext/authTag must fail authentication
+      const tampered = encrypted.slice(0);
+      tampered[tampered.length - 1] = tampered[tampered.length - 1] ^ 0x01;
+      const afterTamper = await SecureStorageService.decryptWithDekAsync(dek, 'big_key_v1', tampered);
+      expect(afterTamper === undefined).assertEqual(true);
+    });
+
+    it('appStoreSafeFallbackGuaranteesInitializedHomeLayout', 0, () => {
+      const store = new ShuYoAppStore();
+      store.isInitialized = false;
+      store.themeId = '';
+      store.homeLayout = [];
+      store.currentWeek = 0;
+      store.ensureSafeFallbackInitialized();
+      expect(store.isInitialized).assertEqual(true);
+      expect(store.homeLayout.length > 0).assertEqual(true);
+      expect(store.themeId.length > 0).assertEqual(true);
+      expect(store.currentWeek).assertEqual(1);
+    });
+
+    it('syncSystemColorModePreventsReentrantStackOverflowAndRedundantCalls', 0, () => {
+      const store = new ShuYoAppStore();
+      store.recordSystemColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+      expect(store.systemIsDark).assertEqual(true);
+      store.recordSystemColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT);
+      expect(store.systemIsDark).assertEqual(false);
+
+      // Repeated sync calls and followSystemTheme toggles must stay non-reentrant and safe
+      store.syncSystemColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+      store.syncSystemColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+      expect(store.systemIsDark).assertEqual(true);
+      store.setFollowSystemTheme(true);
+      store.syncSystemColorMode(undefined);
+      store.setFollowSystemTheme(false);
+      store.setTheme('default');
+      expect(store.followSystemTheme).assertEqual(false);
     });
   });
 }

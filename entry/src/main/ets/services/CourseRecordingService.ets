@@ -180,6 +180,9 @@ export class CourseRecordingService {
     let landedPlatform = false;
     for (let i = 0; i < 16; i++) {
       current = CourseRecordingService.normalizeAuthRedirectUrl(current, useWebVpn);
+      if (!HttpClientService.isHttpsShuUrl(current)) {
+        throw new Error('课程录播授权跳转地址不受信任');
+      }
       const host = HttpClientService.extractHost(current).toLowerCase();
       const path = HttpClientService.extractPath(current);
       if ((host === 'newsso.shu.edu.cn' || host === 'oauth.shu.edu.cn') &&
@@ -395,6 +398,8 @@ export class CourseRecordingService {
     return 0;
   }
 
+  private static readonly formatDateScratch: Date = new Date();
+
   private static formatTimeRangeAndWeekday(
     beginMs: number,
     endMs: number
@@ -402,7 +407,7 @@ export class CourseRecordingService {
     if (beginMs <= 0) {
       return ['', '', '1'];
     }
-    const d = new Date();
+    const d = CourseRecordingService.formatDateScratch;
     d.setTime(beginMs);
     const m = CourseRecordingService.pad2(d.getMonth() + 1);
     const day = CourseRecordingService.pad2(d.getDate());

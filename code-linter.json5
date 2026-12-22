@@ -23,10 +23,10 @@
     "@security/no-unsafe-dh": "error",
     "@security/no-unsafe-dsa": "error",
     "@security/no-unsafe-ecdsa": "error",
-    // 校方统一认证服务端强制要求 RSA1024/PKCS1 加密，仅作兼容降级为 warn
-    "@security/no-unsafe-rsa-encrypt": "warn",
+    // 校方统一认证服务端强制要求 RSA1024/PKCS1 加密；RsaEncryptor 已改用 OS CSPRNG + BigInt modPow，恢复严格检查
+    "@security/no-unsafe-rsa-encrypt": "error",
     "@security/no-unsafe-rsa-sign": "error",
-    "@security/no-unsafe-rsa-key": "warn",
+    "@security/no-unsafe-rsa-key": "error",
     "@security/no-unsafe-dsa-key": "error",
     "@security/no-unsafe-dh-key": "error",
     "@security/no-unsafe-3des": "error"

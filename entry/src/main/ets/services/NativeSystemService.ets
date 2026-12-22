@@ -22,6 +22,8 @@ export interface ShuYoBundleMeta {
 export class NativeSystemService {
   private static abilityContext: common.UIAbilityContext | undefined = undefined;
   private static pendingLaunchTab: string = '';
+  private static appInForeground: boolean = true;
+  private static foregroundListeners: ((inForeground: boolean) => void)[] = [];
 
   private static readonly lunarMonthNames: string[] = [
     '正月', '二月', '三月', '四月', '五月', '六月',
@@ -52,6 +54,37 @@ export class NativeSystemService {
     return val;
   }
 
+  static isAppForeground(): boolean {
+    return NativeSystemService.appInForeground;
+  }
+
+  static setAppForeground(inForeground: boolean): void {
+    if (NativeSystemService.appInForeground === inForeground) {
+      return;
+    }
+    NativeSystemService.appInForeground = inForeground;
+    for (let i = 0; i < NativeSystemService.foregroundListeners.length; i++) {
+      try {
+        NativeSystemService.foregroundListeners[i](inForeground);
+      } catch (_err) {
+        // Ignore listener callback error
+      }
+    }
+  }
+
+  static addForegroundListener(listener: (inForeground: boolean) => void): void {
+    if (!NativeSystemService.foregroundListeners.includes(listener)) {
+      NativeSystemService.foregroundListeners.push(listener);
+    }
+  }
+
+  static removeForegroundListener(listener: (inForeground: boolean) => void): void {
+    const idx = NativeSystemService.foregroundListeners.indexOf(listener);
+    if (idx >= 0) {
+      NativeSystemService.foregroundListeners.splice(idx, 1);
+    }
+  }
+
   static getBundleMeta(): ShuYoBundleMeta {
     try {
       const info = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
@@ -75,6 +108,25 @@ export class NativeSystemService {
     }
     try {
       const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+      pasteboard.getSystemPasteboard().setDataSync(data);
+      return true;
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  /**
+   * 仅限本机粘贴板（禁止跨设备分布式同步），用于动态口令等敏感凭据。
+   */
+  static copySensitiveToClipboard(text: string): boolean {
+    if (text.length === 0) {
+      return false;
+    }
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+      const prop = data.getProperty();
+      prop.shareOption = pasteboard.ShareOption.LOCALDEVICE;
+      data.setProperty(prop);
       pasteboard.getSystemPasteboard().setDataSync(data);
       return true;
     } catch (_err) {
@@ -119,6 +171,44 @@ export class NativeSystemService {
     NativeSystemService.copyToClipboard(trimmed);
     if (uiContext !== undefined) {
       uiContext.getPromptAction().showToast({ message: '已复制链接到剪贴板，请在浏览器中打开' });
+    }
+    return false;
+  }
+
+  private static isAllowedAppScheme(url: string): boolean {
+    if (new RegExp('[\\r\\n\\x00\\s]').test(url)) {
+      return false;
+    }
+    const lower = url.toLowerCase();
+    return lower.startsWith('wxwork://') ||
+      lower.startsWith('weixin://') ||
+      lower.startsWith('alipays://') ||
+      lower.startsWith('alipay://') ||
+      lower.startsWith('upwrp://');
+  }
+
+  static async openAppSchemeLink(url: string, uiContext?: UIContext): Promise<boolean> {
+    const trimmed = url.trim();
+    if (!NativeSystemService.isAllowedAppScheme(trimmed)) {
+      if (uiContext !== undefined) {
+        uiContext.getPromptAction().showToast({ message: '已拦截不支持的应用跳转协议' });
+      }
+      return false;
+    }
+    const ctx = NativeSystemService.resolveAbilityContext(uiContext);
+    if (ctx !== undefined) {
+      try {
+        const opts: OpenLinkOptions = { appLinkingOnly: false };
+        await ctx.openLink(trimmed, opts);
+        return true;
+      } catch (_err) {
+        // 目标应用未安装或系统拒绝拉起
+      }
+    }
+    if (uiContext !== undefined) {
+      uiContext.getPromptAction().showToast({
+        message: '未能拉起目标应用，请确认已安装微信 / 支付宝 / 企业微信'
+      });
     }
     return false;
   }

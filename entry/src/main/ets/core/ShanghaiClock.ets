@@ -55,6 +55,10 @@ export class ShanghaiClock {
     return ShanghaiClock.nowParts(nowMs).dateStr;
   }
 
+  static dateStrWithOffset(offsetDays: number, nowMs: number = Date.now()): string {
+    return ShanghaiClock.nowParts(nowMs + offsetDays * ShanghaiClock.dayMs).dateStr;
+  }
+
   /**
    * 将 YYYY-MM-DD 解析为上海东八区当天零点对应的 UTC 毫秒时间戳。
    */

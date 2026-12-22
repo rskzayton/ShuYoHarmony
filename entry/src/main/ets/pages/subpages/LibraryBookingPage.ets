@@ -76,6 +76,7 @@ export struct LibraryBookingPage {
 
   aboutToAppear(): void {
     this.selectedAreaIdx = this.getCurrentVenue().id === 'studySpace' ? -1 : 0;
+    this.store.ensureBookingsLoadedAsync().catch(() => {});
     this.reloadSeatAvailability();
   }
 
@@ -349,7 +350,8 @@ export struct LibraryBookingPage {
     return mode === 0 ? this.store.colors.onSelectedFill : '#FFFFFF';
   }
 
-  private getDisplayedListPoints(): ShuYoFloorPlanPoint[] {
+  @Computed
+  get displayedListPoints(): ShuYoFloorPlanPoint[] {
     if (this.filterMode === 0) {
       return this.areaPoints;
     }
@@ -1407,32 +1409,36 @@ export struct LibraryBookingPage {
                       .width('100%')
 
                       Grid() {
-                        ForEach(this.getDisplayedListPoints(), (pt: ShuYoFloorPlanPoint) => {
-                          GridItem() {
-                            Column({ space: 2 }) {
-                              Text(pt.normalizedCode)
-                                .fontSize(11.5)
-                                .fontWeight(FontWeight.Bold)
-                                .fontColor(this.getSeatCardText(pt.seat))
-                              Text(pt.seat.isDisabled ? '停用' : (pt.seat.isBooked ? '已约' : (pt.seat.isBusy ? '占用' : (pt.isQuiet ? '清静' : '空闲'))))
-                                .fontSize(9.5)
-                                .fontColor(this.getSeatCardText(pt.seat))
+                        Repeat<ShuYoFloorPlanPoint>(this.displayedListPoints)
+                          .each((ri: RepeatItem<ShuYoFloorPlanPoint>) => {
+                            GridItem() {
+                              Column({ space: 2 }) {
+                                Text(ri.item.normalizedCode)
+                                  .fontSize(11.5)
+                                  .fontWeight(FontWeight.Bold)
+                                  .fontColor(this.getSeatCardText(ri.item.seat))
+                                Text(ri.item.seat.isDisabled ? '停用' : (ri.item.seat.isBooked ? '已约' : (ri.item.seat.isBusy ? '占用' : (ri.item.isQuiet ? '清静' : '空闲'))))
+                                  .fontSize(9.5)
+                                  .fontColor(this.getSeatCardText(ri.item.seat))
+                              }
+                              .width('100%')
+                              .height(50)
+                              .borderRadius(10)
+                              .backgroundColor(this.getSeatCardBg(ri.item))
+                              .border({
+                                width: ri.item.seat.id === this.selectedSeatId ? 2 : 1,
+                                color: this.getSeatCardBorder(ri.item.seat)
+                              })
+                              .justifyContent(FlexAlign.Center)
+                              .onClick(() => {
+                                this.handleSeatSelectedFromList(ri.item.seat);
+                              })
                             }
-                            .width('100%')
-                            .height(50)
-                            .borderRadius(10)
-                            .backgroundColor(this.getSeatCardBg(pt))
-                            .border({
-                              width: pt.seat.id === this.selectedSeatId ? 2 : 1,
-                              color: this.getSeatCardBorder(pt.seat)
-                            })
-                            .justifyContent(FlexAlign.Center)
-                            .onClick(() => {
-                              this.handleSeatSelectedFromList(pt.seat);
-                            })
-                          }
-                        }, (pt: ShuYoFloorPlanPoint): string => `${pt.seat.id}-${pt.seat.isBusy}-${pt.seat.isBooked}-${pt.isQuiet}-${this.filterMode}-${this.floorRevision}`)
+                          })
+                          .key((pt: ShuYoFloorPlanPoint): string => pt.seat.id)
+                          .virtualScroll({ totalCount: this.displayedListPoints.length })
                       }
+                      .cachedCount(2)
                       .columnsTemplate('1fr 1fr 1fr 1fr 1fr')
                       .columnsGap(8)
                       .rowsGap(8)
@@ -1440,7 +1446,7 @@ export struct LibraryBookingPage {
                       .height(
                         Math.min(
                           320,
-                          Math.max(110, Math.ceil(this.getDisplayedListPoints().length / 5) * 58)
+                          Math.max(110, Math.ceil(this.displayedListPoints.length / 5) * 58)
                         )
                       )
                       .nestedScroll({

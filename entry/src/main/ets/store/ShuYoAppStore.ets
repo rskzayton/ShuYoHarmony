@@ -21,17 +21,19 @@ import {
 } from '../models/ShuYoModels';
 import { AcademicProgressService } from '../services/AcademicProgressService';
 import { AnnouncementService } from '../services/AnnouncementService';
-import { AuthService } from '../services/AuthService';
+import lazy { AuthService } from '../services/AuthService';
+import lazy { BetaCampusRechargeService } from '../services/BetaCampusRechargeService';
 import { CampusCardService } from '../services/CampusCardService';
-import { ChaoxingBookingService } from '../services/ChaoxingBookingService';
+import lazy { ChaoxingBookingService } from '../services/ChaoxingBookingService';
 import { ClassReminderService } from '../services/ClassReminderService';
-import { CourseRecordingService } from '../services/CourseRecordingService';
+import lazy { CourseRecordingService } from '../services/CourseRecordingService';
 import { CourseReviewService } from '../services/CourseReviewService';
-import { ExamQueryService } from '../services/ExamQueryService';
+import lazy { ExamQueryService } from '../services/ExamQueryService';
 import { ShuYoCookieJar } from '../services/HttpClientService';
-import { LibraryBookingService } from '../services/LibraryBookingService';
+import lazy { LibraryBookingService } from '../services/LibraryBookingService';
 import { NativeSystemService } from '../services/NativeSystemService';
 import { PreferencesService } from '../services/PreferencesService';
+import { SecureStorageService } from '../services/SecureStorageService';
 import { ScheduleService, ShuYoCalendarPreset } from '../services/ScheduleService';
 import { ScheduleWidgetService } from '../services/ScheduleWidgetService';
 import { WebVpnAuthService } from '../services/WebVpnAuthService';
@@ -69,6 +71,7 @@ export class ShuYoAppStore {
   private static readonly keySelectedTermOverride: string = 'shuyo_selected_term_override_v1';
   private static readonly keyCustomNickname: string = 'shuyo_custom_nickname_v1';
   private static readonly keyCustomAvatarUri: string = 'shuyo_custom_avatar_uri_v1';
+  private static readonly keyBetaLabEnabled: string = 'shuyo_beta_lab_enabled_v1';
 
   @Trace isInitialized: boolean = false;
   @Trace hasCompletedOnboarding: boolean = false;
@@ -90,6 +93,30 @@ export class ShuYoAppStore {
   @Trace selectedTermCode: string = '';
   @Trace selectedGraduateTermCode: string = '';
   @Trace dataRevision: number = 0;
+  @Trace scheduleRevision: number = 0;
+  @Trace cardRevision: number = 0;
+  @Trace progressRevision: number = 0;
+  @Trace rateRevision: number = 0;
+  @Trace announcementsRevision: number = 0;
+  @Trace homeLayoutRevision: number = 0;
+  @Trace bookingsRevision: number = 0;
+
+  private storeSessionEpoch: number = 0;
+  private bookingsCacheLoaded: boolean = false;
+  private progressCacheLoaded: boolean = false;
+  private bookingsLoadPromise: Promise<void> | undefined = undefined;
+  private progressLoadPromise: Promise<void> | undefined = undefined;
+
+  private bumpAllDomainRevisions(): void {
+    this.scheduleRevision++;
+    this.cardRevision++;
+    this.progressRevision++;
+    this.rateRevision++;
+    this.announcementsRevision++;
+    this.homeLayoutRevision++;
+    this.bookingsRevision++;
+    this.dataRevision++;
+  }
 
   @Trace scheduleCollections: ShuYoScheduleCollection[] = [];
   @Trace activeCollectionId: string = 'col-primary';
@@ -119,6 +146,9 @@ export class ShuYoAppStore {
   @Trace reminderEnabled: boolean = false;
   @Trace reminderLeadMinutes: number = 15;
   @Trace reminderStatusText: string = '';
+  @Trace betaLabEnabled: boolean = false;
+  private isApplyingColorMode: boolean = false;
+  private lastAppliedColorMode: ConfigurationConstant.ColorMode | undefined = undefined;
 
   static instance(): ShuYoAppStore {
     return AppStorageV2.connect(ShuYoAppStore, 'ShuYoAppStore', () => new ShuYoAppStore())!;
@@ -162,29 +192,39 @@ export class ShuYoAppStore {
 
   /**
    * 同步系统深浅色配置，并确保原生控件（DatePicker/弹窗关闭按钮等）色温与 App 主题一致。
+   * 内置重入锁与幂等去重，防止 setColorMode 同步触发 onConfigurationUpdate 导致栈溢出。
    */
   syncSystemColorMode(
     colorMode: ConfigurationConstant.ColorMode | undefined,
     appCtx?: common.ApplicationContext
   ): void {
     this.recordSystemColorMode(colorMode);
-    const ctx = appCtx ?? NativeSystemService.getContext()?.getApplicationContext();
-    if (ctx !== undefined) {
-      try {
-        if (this.followSystemTheme) {
-          ctx.setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
-        } else {
-          ctx.setColorMode(
-            this.colors.isDark
-              ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK
-              : ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT
-          );
-        }
-      } catch (_err) {
-        // 忽略不支持环境的颜色模式切换异常
-      }
+    if (this.isApplyingColorMode) {
+      return;
     }
-    this.dataRevision++;
+    const ctx = appCtx ?? NativeSystemService.getContext()?.getApplicationContext();
+    if (ctx === undefined) {
+      return;
+    }
+    const targetMode: ConfigurationConstant.ColorMode = this.followSystemTheme
+      ? ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET
+      : (this.colors.isDark
+        ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK
+        : ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT);
+    if (this.lastAppliedColorMode === targetMode) {
+      return;
+    }
+    const prevMode = this.lastAppliedColorMode;
+    this.isApplyingColorMode = true;
+    this.lastAppliedColorMode = targetMode;
+    try {
+      ctx.setColorMode(targetMode);
+    } catch (_err) {
+      this.lastAppliedColorMode = prevMode;
+      // 忽略不支持环境的颜色模式切换异常
+    } finally {
+      this.isApplyingColorMode = false;
+    }
   }
 
   get displayName(): string {
@@ -201,7 +241,6 @@ export class ShuYoAppStore {
     } else {
       PreferencesService.remove(ShuYoAppStore.keyCustomNickname);
     }
-    this.dataRevision++;
   }
 
   setCustomAvatarUri(uri: string): void {
@@ -212,7 +251,6 @@ export class ShuYoAppStore {
     } else {
       PreferencesService.remove(ShuYoAppStore.keyCustomAvatarUri);
     }
-    this.dataRevision++;
   }
 
   clearCustomAvatar(): void {
@@ -229,7 +267,6 @@ export class ShuYoAppStore {
     }
     this.customAvatarUri = '';
     PreferencesService.remove(ShuYoAppStore.keyCustomAvatarUri);
-    this.dataRevision++;
   }
 
   get supportedTabs(): ShuYoTabId[] {
@@ -239,83 +276,250 @@ export class ShuYoAppStore {
     return [ShuYoTabId.HOME, ShuYoTabId.RATE, ShuYoTabId.PROGRESS, ShuYoTabId.SCHEDULE];
   }
 
+  ensureSafeFallbackInitialized(): void {
+    try {
+      if (this.themeId.length === 0) {
+        this.themeId = ShuYoThemes.defaultId;
+      }
+      if (this.homeLayout.length === 0) {
+        this.homeLayout = ShuYoAppStore.defaultHomeLayout();
+      }
+      if (this.scheduleData.term.academicYearName.length === 0) {
+        this.scheduleData = ScheduleService.emptySchedule(this.studentId);
+      }
+      if (this.currentWeek < 1) {
+        this.currentWeek = 1;
+      }
+    } catch (_err) {
+      // Keep existing field defaults
+    }
+    this.isInitialized = true;
+    this.bumpAllDomainRevisions();
+  }
+
   initIfNeeded(): void {
     // 提前向 HttpClientService 注册 WebVPN 自动握手引导器
-    WebVpnAuthService.installBootstrapper();
+    try {
+      WebVpnAuthService.installBootstrapper();
+    } catch (_err) {
+      // Ignore bootstrapper registration failure
+    }
     if (this.isInitialized) {
       return;
     }
-    this.themeId = PreferencesService.getString(ShuYoAppStore.keyThemeId, ShuYoThemes.defaultId);
-    this.followSystemTheme = PreferencesService.getBoolean(ShuYoAppStore.keyFollowSystem, false);
-    this.useWebVpn = PreferencesService.getBoolean(ShuYoAppStore.keyUseWebVpn, false);
-    const sysRaw = PreferencesService.getString(ShuYoAppStore.keyCampusSystem, ShuYoCampusSystem.UNDERGRADUATE);
-    this.campusSystem = sysRaw === ShuYoCampusSystem.GRADUATE
-      ? ShuYoCampusSystem.GRADUATE
-      : ShuYoCampusSystem.UNDERGRADUATE;
+    try {
+      this.themeId = PreferencesService.getString(ShuYoAppStore.keyThemeId, ShuYoThemes.defaultId);
+      this.followSystemTheme = PreferencesService.getBoolean(ShuYoAppStore.keyFollowSystem, false);
+      this.useWebVpn = PreferencesService.getBoolean(ShuYoAppStore.keyUseWebVpn, false);
+      this.betaLabEnabled = PreferencesService.getBoolean(ShuYoAppStore.keyBetaLabEnabled, false);
+      const sysRaw = PreferencesService.getString(ShuYoAppStore.keyCampusSystem, ShuYoCampusSystem.UNDERGRADUATE);
+      this.campusSystem = sysRaw === ShuYoCampusSystem.GRADUATE
+        ? ShuYoCampusSystem.GRADUATE
+        : ShuYoCampusSystem.UNDERGRADUATE;
 
-    this.hasCompletedOnboarding = PreferencesService.getBoolean(ShuYoAppStore.keyInitialized, false);
-    this.isDemoMode = PreferencesService.getBoolean(ShuYoAppStore.keyDemoMode, false);
-    this.studentId = PreferencesService.getString(ShuYoAppStore.keyStudentId, '');
-    this.customTermStartDate = PreferencesService.getString(ShuYoAppStore.keyCustomTermStartDate, '');
-    const savedTermRaw = PreferencesService.getString(ShuYoAppStore.keySelectedTermOverride, '');
-    if (savedTermRaw.length > 0) {
-      const savedTermObj = JsonHelpers.parseObject(savedTermRaw);
-      if (savedTermObj !== undefined) {
-        this.selectedTermYearCode = JsonHelpers.str(savedTermObj, 'yearCode', '').trim();
-        this.selectedTermCode = JsonHelpers.str(savedTermObj, 'termCode', '').trim();
-        this.selectedGraduateTermCode = JsonHelpers.str(savedTermObj, 'graduateTermCode', '').trim();
-      }
+      this.hasCompletedOnboarding = PreferencesService.getBoolean(ShuYoAppStore.keyInitialized, false);
+      this.isDemoMode = PreferencesService.getBoolean(ShuYoAppStore.keyDemoMode, false);
+      this.studentId = PreferencesService.getString(ShuYoAppStore.keyStudentId, '');
+      this.customTermStartDate = PreferencesService.getString(ShuYoAppStore.keyCustomTermStartDate, '');
+    } catch (_err) {
+      this.themeId = ShuYoThemes.defaultId;
+      this.campusSystem = ShuYoCampusSystem.UNDERGRADUATE;
+      this.hasCompletedOnboarding = false;
+      this.isDemoMode = false;
+      this.studentId = '';
     }
-    this.customNickname = PreferencesService.getString(ShuYoAppStore.keyCustomNickname, '').trim();
-    const savedAvatar = PreferencesService.getString(ShuYoAppStore.keyCustomAvatarUri, '').trim();
-    if (savedAvatar.startsWith('file://')) {
-      try {
-        const localPath = new fileUri.FileUri(savedAvatar).path;
-        fileIo.accessSync(localPath);
-        this.customAvatarUri = savedAvatar;
-      } catch (_err) {
-        this.customAvatarUri = '';
-        PreferencesService.remove(ShuYoAppStore.keyCustomAvatarUri);
+    try {
+      const savedTermRaw = PreferencesService.getString(ShuYoAppStore.keySelectedTermOverride, '');
+      if (savedTermRaw.length > 0) {
+        const savedTermObj = JsonHelpers.parseObject(savedTermRaw);
+        if (savedTermObj !== undefined) {
+          this.selectedTermYearCode = JsonHelpers.str(savedTermObj, 'yearCode', '').trim();
+          this.selectedTermCode = JsonHelpers.str(savedTermObj, 'termCode', '').trim();
+          this.selectedGraduateTermCode = JsonHelpers.str(savedTermObj, 'graduateTermCode', '').trim();
+        }
       }
-    } else {
+    } catch (_err) {
+      this.selectedTermYearCode = '';
+      this.selectedTermCode = '';
+      this.selectedGraduateTermCode = '';
+    }
+    try {
+      this.customNickname = PreferencesService.getString(ShuYoAppStore.keyCustomNickname, '').trim();
+      const savedAvatar = PreferencesService.getString(ShuYoAppStore.keyCustomAvatarUri, '').trim();
       this.customAvatarUri = savedAvatar;
+      if (savedAvatar.startsWith('file://')) {
+        const avatarEpoch = this.storeSessionEpoch;
+        try {
+          const localPath = new fileUri.FileUri(savedAvatar).path;
+          fileIo.access(localPath).then((exists: boolean) => {
+            if (!exists && this.storeSessionEpoch === avatarEpoch && this.customAvatarUri === savedAvatar) {
+              this.customAvatarUri = '';
+              PreferencesService.remove(ShuYoAppStore.keyCustomAvatarUri);
+            }
+          }).catch(() => {
+            if (this.storeSessionEpoch === avatarEpoch && this.customAvatarUri === savedAvatar) {
+              this.customAvatarUri = '';
+              PreferencesService.remove(ShuYoAppStore.keyCustomAvatarUri);
+            }
+          });
+        } catch (_err) {
+          this.customAvatarUri = '';
+          PreferencesService.remove(ShuYoAppStore.keyCustomAvatarUri);
+        }
+      }
+    } catch (_err) {
+      this.customNickname = '';
+      this.customAvatarUri = '';
     }
     this.isLoggedIn = this.studentId.length > 0 && !this.isDemoMode;
     this.studentName = this.isDemoMode
       ? '演示同学'
       : (this.isLoggedIn ? this.studentId : '未登录');
 
-    this.reminderEnabled = ClassReminderService.isEnabled();
-    this.reminderLeadMinutes = ClassReminderService.getLeadMinutes();
-    this.reminderStatusText = this.reminderEnabled ? `已开启（提前 ${this.reminderLeadMinutes} 分钟）` : '未开启';
+    try {
+      this.reminderEnabled = ClassReminderService.isEnabled();
+      this.reminderLeadMinutes = ClassReminderService.getLeadMinutes();
+      this.reminderStatusText = this.reminderEnabled ? `已开启（提前 ${this.reminderLeadMinutes} 分钟）` : '未开启';
+    } catch (_err) {
+      this.reminderEnabled = false;
+      this.reminderLeadMinutes = 15;
+      this.reminderStatusText = '未开启';
+    }
 
-    this.loadHomeLayout();
-    this.loadCollections();
-    this.loadBookings();
-    this.loadDataForCurrentMode();
+    try {
+      this.loadHomeLayout();
+    } catch (_err) {
+      this.homeLayout = ShuYoAppStore.defaultHomeLayout();
+    }
+    this.homeLayoutRevision++;
+    if (this.isDemoMode) {
+      this.loadCollections();
+      this.loadDataForCurrentMode();
+      this.bookingsCacheLoaded = true;
+      this.progressCacheLoaded = true;
+      this.currentWeek = this.computeActualCurrentWeek();
+      this.isInitialized = true;
+      try {
+        this.syncSystemColorMode(undefined);
+      } catch (_err) {
+        // Ignore color mode sync failure
+      }
+      this.refreshNativeIntegrations();
+      this.bumpAllDomainRevisions();
+      return;
+    }
+
+    // 真实模式：首帧前仅完成轻量 Preferences 读取，避免阻塞主线程执行硬件 ASSET / 大文件 IO
+    this.announcements = [];
+    this.rateHome = CourseReviewService.emptyHome();
+    this.scheduleCollections = [];
+    this.activeCollectionId = 'col-primary';
+    this.scheduleData = ScheduleService.emptySchedule(this.studentId);
+    this.cardInfo = CampusCardService.emptyCardInfo(this.studentId);
+    this.cardBills = [];
+    this.progressSummary = AcademicProgressService.emptyProgress(this.studentId);
+    this.bookingsCacheLoaded = false;
+    this.progressCacheLoaded = false;
     this.currentWeek = this.computeActualCurrentWeek();
-    if (!this.isDemoMode &&
-      this.scheduleData.term.studentName.length > 0 &&
+    this.isInitialized = true;
+    try {
+      this.syncSystemColorMode(undefined);
+    } catch (_err) {
+      // Ignore color mode sync failure
+    }
+    const launchEpoch = this.storeSessionEpoch;
+    this.hydrateColdStartRealDataAsync(launchEpoch).catch(() => {});
+  }
+
+  private async hydrateColdStartRealDataAsync(epoch: number): Promise<void> {
+    await Promise.all([
+      this.loadCollectionsAsync(epoch),
+      this.loadCampusCardCacheAsync(epoch)
+    ]);
+    if (this.storeSessionEpoch !== epoch || this.isDemoMode) {
+      return;
+    }
+    this.currentWeek = this.computeActualCurrentWeek();
+    if (this.scheduleData.term.studentName.length > 0 &&
       this.scheduleData.term.studentId !== 'DEMO0001') {
       this.studentName = this.scheduleData.term.studentName;
     }
-    this.isInitialized = true;
-    // 在读取持久化的 themeId 与 followSystemTheme 后再同步原生控件颜色模式
-    this.syncSystemColorMode(undefined);
-    this.refreshNativeIntegrations();
-    if (!this.isDemoMode) {
+    this.scheduleRevision++;
+    this.cardRevision++;
+    // 让出首帧渲染窗口后再触发桌面卡片刷新与首页可见模块实时同步
+    setTimeout(() => {
+      if (this.storeSessionEpoch !== epoch || this.isDemoMode) {
+        return;
+      }
+      this.refreshNativeIntegrations();
       this.syncAnnouncements();
-      this.syncRateHome();
       if (this.isLoggedIn) {
         this.syncCampusCard();
-        if (this.campusSystem === ShuYoCampusSystem.UNDERGRADUATE) {
-          this.syncAcademicProgress();
-        }
+      }
+    }, 80);
+  }
+
+  async ensureBookingsLoadedAsync(): Promise<void> {
+    if (this.isDemoMode || this.bookingsCacheLoaded) {
+      return;
+    }
+    const existing = this.bookingsLoadPromise;
+    if (existing !== undefined) {
+      return existing;
+    }
+    const epoch = this.storeSessionEpoch;
+    const task = (async () => {
+      const raw = await SecureStorageService.getLargeStringAsync(ShuYoAppStore.keyBookings, '');
+      if (this.storeSessionEpoch !== epoch || this.isDemoMode) {
+        return;
+      }
+      this.parseAndApplyBookings(raw);
+      this.bookingsCacheLoaded = true;
+      this.bookingsRevision++;
+    })();
+    this.bookingsLoadPromise = task;
+    try {
+      await task;
+    } finally {
+      if (this.bookingsLoadPromise === task) {
+        this.bookingsLoadPromise = undefined;
+      }
+    }
+  }
+
+  async ensureProgressCacheLoadedAsync(): Promise<void> {
+    if (this.isDemoMode || !this.isLoggedIn || this.studentId.length === 0 || this.progressCacheLoaded) {
+      return;
+    }
+    const existing = this.progressLoadPromise;
+    if (existing !== undefined) {
+      return existing;
+    }
+    const epoch = this.storeSessionEpoch;
+    const targetStudentId = this.studentId;
+    const task = (async () => {
+      const raw = await SecureStorageService.getLargeStringAsync(ShuYoAppStore.keyProgressCache, '');
+      if (this.storeSessionEpoch !== epoch || this.isDemoMode || this.studentId !== targetStudentId) {
+        return;
+      }
+      if (!this.progressSummary.isLoaded) {
+        this.parseAndApplyProgressCache(raw);
+      }
+      this.progressCacheLoaded = true;
+      this.progressRevision++;
+    })();
+    this.progressLoadPromise = task;
+    try {
+      await task;
+    } finally {
+      if (this.progressLoadPromise === task) {
+        this.progressLoadPromise = undefined;
       }
     }
   }
 
   enterDemoMode(systemChoice?: ShuYoCampusSystem): void {
+    this.storeSessionEpoch++;
     if (systemChoice !== undefined) {
       this.campusSystem = systemChoice;
       PreferencesService.setString(ShuYoAppStore.keyCampusSystem, systemChoice);
@@ -340,15 +544,18 @@ export class ShuYoAppStore {
     PreferencesService.setString(ShuYoAppStore.keyStudentId, 'DEMO0001');
 
     this.scheduleCollections = [];
-    PreferencesService.remove(ShuYoAppStore.keyCollections);
+    SecureStorageService.removeLargeAsync(ShuYoAppStore.keyCollections).catch(() => {});
     this.loadCollections();
     this.loadDataForCurrentMode();
+    this.bookingsCacheLoaded = true;
+    this.progressCacheLoaded = true;
     this.currentWeek = this.computeActualCurrentWeek();
     this.refreshNativeIntegrations();
-    this.dataRevision++;
+    this.bumpAllDomainRevisions();
   }
 
   async completeRealLogin(studentId: string, systemChoice: ShuYoCampusSystem): Promise<string> {
+    this.storeSessionEpoch++;
     this.campusSystem = systemChoice;
     this.isDemoMode = false;
     this.isLoggedIn = true;
@@ -361,7 +568,7 @@ export class ShuYoAppStore {
     this.scheduleCollections = [];
     this.activeCollectionId = 'col-primary';
     this.scheduleData = ScheduleService.emptySchedule(studentId);
-    PreferencesService.remove(ShuYoAppStore.keyCollections);
+    SecureStorageService.removeLargeAsync(ShuYoAppStore.keyCollections).catch(() => {});
 
     CampusCardService.clearSession();
     CourseRecordingService.clearSession();
@@ -369,8 +576,8 @@ export class ShuYoAppStore {
     LibraryBookingService.clearSession();
     ChaoxingBookingService.clearSession();
     WebVpnAuthService.clearSession();
-    PreferencesService.remove(ShuYoAppStore.keyCampusCardCache);
-    PreferencesService.remove(ShuYoAppStore.keyProgressCache);
+    SecureStorageService.removeLargeAsync(ShuYoAppStore.keyCampusCardCache).catch(() => {});
+    SecureStorageService.removeLargeAsync(ShuYoAppStore.keyProgressCache).catch(() => {});
     this.cardInfo = CampusCardService.emptyCardInfo(studentId);
     this.cardBills = [];
     this.campusCardError = '';
@@ -391,11 +598,13 @@ export class ShuYoAppStore {
     PreferencesService.setString(ShuYoAppStore.keyCampusSystem, systemChoice);
 
     this.loadDataForCurrentMode();
+    this.bookingsCacheLoaded = true;
+    this.progressCacheLoaded = true;
     const syncMsg = await this.syncSchedule();
     this.currentWeek = this.computeActualCurrentWeek();
     this.refreshNativeIntegrations();
     this.refreshSecondaryLiveData();
-    this.dataRevision++;
+    this.bumpAllDomainRevisions();
     return syncMsg;
   }
 
@@ -405,8 +614,8 @@ export class ShuYoAppStore {
   clearBusinessCaches(): void {
     AnnouncementService.clearCache();
     ExamQueryService.clearCache();
-    PreferencesService.remove(ShuYoAppStore.keyCampusCardCache);
-    PreferencesService.remove(ShuYoAppStore.keyProgressCache);
+    SecureStorageService.removeLargeAsync(ShuYoAppStore.keyCampusCardCache).catch(() => {});
+    SecureStorageService.removeLargeAsync(ShuYoAppStore.keyProgressCache).catch(() => {});
     this.announcements = [];
     this.announcementsError = '';
     this.cardInfo = CampusCardService.emptyCardInfo(this.studentId);
@@ -417,10 +626,15 @@ export class ShuYoAppStore {
     this.progressUpdatedAt = '';
     this.progressError = '';
     this.refreshNativeIntegrations();
-    this.dataRevision++;
+    this.announcementsRevision++;
+    this.cardRevision++;
+    this.progressRevision++;
   }
 
   logout(): void {
+    this.storeSessionEpoch++;
+    this.bookingsCacheLoaded = false;
+    this.progressCacheLoaded = false;
     AuthService.clearPendingChallenge();
     ShuYoCookieJar.clearAll();
     AnnouncementService.clearCache();
@@ -432,6 +646,7 @@ export class ShuYoAppStore {
     LibraryBookingService.clearSession();
     ChaoxingBookingService.clearSession();
     WebVpnAuthService.clearSession();
+    WebVpnAuthService.clearDeviceId();
     this.clearCustomAvatar();
     this.setCustomNickname('');
     this.isLoggedIn = false;
@@ -467,18 +682,21 @@ export class ShuYoAppStore {
     this.libraryBookings = [];
     this.reminderEnabled = false;
     this.reminderStatusText = '未开启';
+    this.betaLabEnabled = false;
+    PreferencesService.remove(ShuYoAppStore.keyBetaLabEnabled);
+    BetaCampusRechargeService.clearSavedLink();
     ClassReminderService.disableAll().catch(() => {});
     PreferencesService.setBoolean(ShuYoAppStore.keyInitialized, false);
     PreferencesService.setBoolean(ShuYoAppStore.keyDemoMode, false);
     PreferencesService.remove(ShuYoAppStore.keyStudentId);
-    PreferencesService.remove(ShuYoAppStore.keyCollections);
-    PreferencesService.remove(ShuYoAppStore.keyBookings);
-    PreferencesService.remove(ShuYoAppStore.keyCampusCardCache);
-    PreferencesService.remove(ShuYoAppStore.keyProgressCache);
+    SecureStorageService.removeLargeAsync(ShuYoAppStore.keyCollections).catch(() => {});
+    SecureStorageService.removeLargeAsync(ShuYoAppStore.keyBookings).catch(() => {});
+    SecureStorageService.removeLargeAsync(ShuYoAppStore.keyCampusCardCache).catch(() => {});
+    SecureStorageService.removeLargeAsync(ShuYoAppStore.keyProgressCache).catch(() => {});
     PreferencesService.remove(ShuYoAppStore.keyCustomTermStartDate);
     PreferencesService.remove(ShuYoAppStore.keySelectedTermOverride);
     this.refreshNativeIntegrations();
-    this.dataRevision++;
+    this.bumpAllDomainRevisions();
   }
 
   setTheme(themeId: string): void {
@@ -502,14 +720,20 @@ export class ShuYoAppStore {
       // 开启 WebVPN 后后台预热网关会话，降低首个请求的等待时间
       WebVpnAuthService.ensureSession().catch(() => {});
     }
-    this.dataRevision++;
+  }
+
+  setBetaLabEnabled(enabled: boolean): void {
+    this.betaLabEnabled = enabled;
+    PreferencesService.setBoolean(ShuYoAppStore.keyBetaLabEnabled, enabled);
+    if (!enabled) {
+      BetaCampusRechargeService.clearSavedLink();
+    }
   }
 
   setCampusSystem(sys: ShuYoCampusSystem): void {
     this.campusSystem = sys;
     this.activeTabIndex = 0;
     PreferencesService.setString(ShuYoAppStore.keyCampusSystem, sys);
-    this.dataRevision++;
   }
 
   getEffectiveTermStartDate(): string {
@@ -559,7 +783,7 @@ export class ShuYoAppStore {
     PreferencesService.setString(ShuYoAppStore.keyCustomTermStartDate, aligned);
     this.currentWeek = this.computeActualCurrentWeek();
     this.refreshNativeIntegrations();
-    this.dataRevision++;
+    this.scheduleRevision++;
   }
 
   setActualWeekNumber(weekNum: number): void {
@@ -578,7 +802,7 @@ export class ShuYoAppStore {
     PreferencesService.remove(ShuYoAppStore.keySelectedTermOverride);
     this.currentWeek = this.computeActualCurrentWeek();
     this.refreshNativeIntegrations();
-    this.dataRevision++;
+    this.scheduleRevision++;
   }
 
   /**
@@ -651,7 +875,6 @@ export class ShuYoAppStore {
       this.reminderEnabled = false;
       const msg = await ClassReminderService.disableAll();
       this.reminderStatusText = msg;
-      this.dataRevision++;
       return msg;
     }
     const msg = await ClassReminderService.syncReminders(
@@ -663,7 +886,6 @@ export class ShuYoAppStore {
     );
     this.reminderEnabled = ClassReminderService.isEnabled();
     this.reminderStatusText = msg;
-    this.dataRevision++;
     return msg;
   }
 
@@ -672,7 +894,6 @@ export class ShuYoAppStore {
     this.reminderLeadMinutes = ClassReminderService.getLeadMinutes();
     if (!this.reminderEnabled) {
       this.reminderStatusText = `提前 ${this.reminderLeadMinutes} 分钟（未开启）`;
-      this.dataRevision++;
       return this.reminderStatusText;
     }
     const ctx = context ?? NativeSystemService.getContext();
@@ -684,7 +905,6 @@ export class ShuYoAppStore {
       false
     );
     this.reminderStatusText = msg;
-    this.dataRevision++;
     return msg;
   }
 
@@ -758,8 +978,11 @@ export class ShuYoAppStore {
     }
     this.announcements = [];
     this.rateHome = CourseReviewService.emptyHome();
-    this.loadCampusCardCache();
-    this.loadProgressCache();
+    this.cardInfo = CampusCardService.emptyCardInfo(this.studentId);
+    this.cardBills = [];
+    this.campusCardUpdatedAt = '';
+    this.progressSummary = AcademicProgressService.emptyProgress(this.studentId);
+    this.progressUpdatedAt = '';
   }
 
   async refreshSecondaryLiveData(): Promise<void> {
@@ -780,7 +1003,7 @@ export class ShuYoAppStore {
     if (this.isDemoMode) {
       this.announcements = AnnouncementService.loadDemoAnnouncements();
       this.announcementsError = '';
-      this.dataRevision++;
+      this.announcementsRevision++;
       return '演示公告已刷新';
     }
     if (this.isSyncingAnnouncements) {
@@ -792,7 +1015,7 @@ export class ShuYoAppStore {
       const liveAnnouncements = await AnnouncementService.fetchLiveAnnouncements('全部', this.useWebVpn);
       this.announcements = liveAnnouncements;
       this.announcementsError = '';
-      this.dataRevision++;
+      this.announcementsRevision++;
       return `已同步 ${liveAnnouncements.length} 条通知公告`;
     } catch (err) {
       const e = err as Error;
@@ -810,7 +1033,7 @@ export class ShuYoAppStore {
       this.progressError = '';
       this.progressAuthRequired = false;
       this.progressUpdatedAt = '演示数据';
-      this.dataRevision++;
+      this.progressRevision++;
       return '演示学业数据已刷新';
     }
     if (this.isSyncingProgress) {
@@ -838,7 +1061,7 @@ export class ShuYoAppStore {
       const mm = now.getMinutes() < 10 ? `0${now.getMinutes()}` : `${now.getMinutes()}`;
       this.progressUpdatedAt = `${hh}:${mm}`;
       this.persistProgressCache();
-      this.dataRevision++;
+      this.progressRevision++;
       return `学业同步成功，GPA ${liveProgress.gpa}`;
     } catch (err) {
       const e = err as Error;
@@ -856,7 +1079,7 @@ export class ShuYoAppStore {
     if (this.isDemoMode) {
       this.rateHome = CourseReviewService.buildDemoHome(this.scheduleData);
       this.rateError = '';
-      this.dataRevision++;
+      this.rateRevision++;
       return '演示评课数据已刷新';
     }
     if (this.isSyncingRate) {
@@ -868,7 +1091,7 @@ export class ShuYoAppStore {
       const liveRate = await CourseReviewService.fetchLiveHome();
       this.rateHome = liveRate;
       this.rateError = '';
-      this.dataRevision++;
+      this.rateRevision++;
       return `已加载 ${liveRate.recent.length} 条近期评价`;
     } catch (err) {
       const e = err as Error;
@@ -890,7 +1113,7 @@ export class ShuYoAppStore {
       this.campusCardError = '';
       this.campusCardAuthRequired = false;
       this.campusCardUpdatedAt = '演示数据';
-      this.dataRevision++;
+      this.cardRevision++;
       return '演示校园卡已刷新';
     }
     if (this.isSyncingCampusCard) {
@@ -916,7 +1139,7 @@ export class ShuYoAppStore {
       const mm = now.getMinutes() < 10 ? `0${now.getMinutes()}` : `${now.getMinutes()}`;
       this.campusCardUpdatedAt = `${hh}:${mm}`;
       this.persistCampusCardCache();
-      this.dataRevision++;
+      this.cardRevision++;
       return `校园卡同步成功，余额 ¥${res.cardInfo.balance.toFixed(2)}`;
     } catch (err) {
       const e = err as Error;
@@ -1002,9 +1225,10 @@ export class ShuYoAppStore {
     this.persistCollections();
     if (this.isDemoMode) {
       this.rateHome = CourseReviewService.buildDemoHome(this.scheduleData);
+      this.rateRevision++;
     }
     this.refreshNativeIntegrations();
-    this.dataRevision++;
+    this.scheduleRevision++;
   }
 
   upsertCourseSession(session: ShuYoCourseSession): void {
@@ -1056,7 +1280,7 @@ export class ShuYoAppStore {
         this.scheduleData = this.scheduleCollections[i].schedule;
         this.currentWeek = this.computeActualCurrentWeek();
         this.refreshNativeIntegrations();
-        this.dataRevision++;
+        this.scheduleRevision++;
         return;
       }
     }
@@ -1077,7 +1301,7 @@ export class ShuYoAppStore {
     this.scheduleData = schedule;
     this.persistCollections();
     this.refreshNativeIntegrations();
-    this.dataRevision++;
+    this.scheduleRevision++;
   }
 
   deleteCollection(collectionId: string): void {
@@ -1097,19 +1321,19 @@ export class ShuYoAppStore {
     }
     this.persistCollections();
     this.refreshNativeIntegrations();
-    this.dataRevision++;
+    this.scheduleRevision++;
   }
 
   updateHomeLayout(items: ShuYoHomeLayoutItem[]): void {
     this.homeLayout = [...items];
     PreferencesService.setString(ShuYoAppStore.keyHomeLayout, JSON.stringify(items));
-    this.dataRevision++;
+    this.homeLayoutRevision++;
   }
 
   resetHomeLayout(): void {
     this.homeLayout = ShuYoAppStore.defaultHomeLayout();
     PreferencesService.setString(ShuYoAppStore.keyHomeLayout, JSON.stringify(this.homeLayout));
-    this.dataRevision++;
+    this.homeLayoutRevision++;
   }
 
   /**
@@ -1135,8 +1359,8 @@ export class ShuYoAppStore {
       }
     }
     this.libraryBookings = next;
-    PreferencesService.setString(ShuYoAppStore.keyBookings, JSON.stringify(next));
-    this.dataRevision++;
+    SecureStorageService.setLargeStringAsync(ShuYoAppStore.keyBookings, JSON.stringify(next)).catch(() => {});
+    this.bookingsRevision++;
   }
 
   cancelLibraryBooking(bookingId: string): void {
@@ -1163,8 +1387,8 @@ export class ShuYoAppStore {
       }
     }
     this.libraryBookings = next;
-    PreferencesService.setString(ShuYoAppStore.keyBookings, JSON.stringify(next));
-    this.dataRevision++;
+    SecureStorageService.setLargeStringAsync(ShuYoAppStore.keyBookings, JSON.stringify(next)).catch(() => {});
+    this.bookingsRevision++;
   }
 
   /**
@@ -1190,8 +1414,8 @@ export class ShuYoAppStore {
       }
     }
     this.libraryBookings = merged;
-    PreferencesService.setString(ShuYoAppStore.keyBookings, JSON.stringify(merged));
-    this.dataRevision++;
+    SecureStorageService.setLargeStringAsync(ShuYoAppStore.keyBookings, JSON.stringify(merged)).catch(() => {});
+    this.bookingsRevision++;
   }
 
   sessionsForToday(): ShuYoCourseSession[] {
@@ -1214,8 +1438,7 @@ export class ShuYoAppStore {
     return out;
   }
 
-  private loadCollections(): void {
-    const raw = PreferencesService.getString(ShuYoAppStore.keyCollections, '');
+  private parseAndApplyCollections(raw: string): boolean {
     if (raw.length > 0) {
       const arr = JsonHelpers.parseArray(raw);
       const loaded: ShuYoScheduleCollection[] = [];
@@ -1224,7 +1447,10 @@ export class ShuYoAppStore {
         if (obj === undefined) {
           continue;
         }
-        const sched = ScheduleService.importScheduleCode(JSON.stringify(obj['schedule'] ?? {}));
+        const schedObj = JsonHelpers.asObject(obj['schedule']);
+        const sched = schedObj !== undefined
+          ? ScheduleService.parseScheduleObject(schedObj, true)
+          : undefined;
         if (sched !== undefined) {
           if (!this.isDemoMode &&
             (sched.term.studentId === 'DEMO0001' || sched.term.studentName === '演示同学')) {
@@ -1243,9 +1469,24 @@ export class ShuYoAppStore {
         this.scheduleCollections = loaded;
         this.activeCollectionId = loaded[0].id;
         this.scheduleData = loaded[0].schedule;
-        return;
+        return true;
       }
     }
+    return false;
+  }
+
+  private async loadCollectionsAsync(epoch: number): Promise<void> {
+    const raw = await SecureStorageService.getLargeStringAsync(ShuYoAppStore.keyCollections, '');
+    if (this.storeSessionEpoch !== epoch || this.isDemoMode) {
+      return;
+    }
+    if (this.scheduleCollections.length > 0) {
+      return;
+    }
+    this.parseAndApplyCollections(raw);
+  }
+
+  private loadCollections(): void {
     if (this.isDemoMode) {
       const demo = ScheduleService.loadDemoSchedule();
       this.scheduleCollections = ScheduleService.createDefaultCollections(demo);
@@ -1258,14 +1499,22 @@ export class ShuYoAppStore {
     this.scheduleData = ScheduleService.emptySchedule(this.studentId);
   }
 
-  private loadCampusCardCache(): void {
+  private async loadCampusCardCacheAsync(epoch: number): Promise<void> {
     if (this.isDemoMode || !this.isLoggedIn || this.studentId.length === 0) {
-      this.cardInfo = CampusCardService.emptyCardInfo(this.studentId);
-      this.cardBills = [];
-      this.campusCardUpdatedAt = '';
       return;
     }
-    const raw = PreferencesService.getString(ShuYoAppStore.keyCampusCardCache, '');
+    const targetStudentId = this.studentId;
+    const raw = await SecureStorageService.getLargeStringAsync(ShuYoAppStore.keyCampusCardCache, '');
+    if (this.storeSessionEpoch !== epoch || this.isDemoMode || this.studentId !== targetStudentId) {
+      return;
+    }
+    if (this.cardInfo.isLoaded) {
+      return;
+    }
+    this.parseAndApplyCampusCardCache(raw);
+  }
+
+  private parseAndApplyCampusCardCache(raw: string): void {
     if (raw.length === 0) {
       this.cardInfo = CampusCardService.emptyCardInfo(this.studentId);
       this.cardBills = [];
@@ -1341,16 +1590,10 @@ export class ShuYoAppStore {
       updatedAt: this.campusCardUpdatedAt,
       rangeDays: this.campusCardRangeDays
     };
-    PreferencesService.setString(ShuYoAppStore.keyCampusCardCache, JSON.stringify(payload));
+    SecureStorageService.setLargeStringAsync(ShuYoAppStore.keyCampusCardCache, JSON.stringify(payload)).catch(() => {});
   }
 
-  private loadProgressCache(): void {
-    if (this.isDemoMode || !this.isLoggedIn || this.studentId.length === 0) {
-      this.progressSummary = AcademicProgressService.emptyProgress(this.studentId);
-      this.progressUpdatedAt = '';
-      return;
-    }
-    const raw = PreferencesService.getString(ShuYoAppStore.keyProgressCache, '');
+  private parseAndApplyProgressCache(raw: string): void {
     if (raw.length === 0) {
       this.progressSummary = AcademicProgressService.emptyProgress(this.studentId);
       this.progressUpdatedAt = '';
@@ -1448,15 +1691,14 @@ export class ShuYoAppStore {
       summary: this.progressSummary,
       updatedAt: this.progressUpdatedAt
     };
-    PreferencesService.setString(ShuYoAppStore.keyProgressCache, JSON.stringify(payload));
+    SecureStorageService.setLargeStringAsync(ShuYoAppStore.keyProgressCache, JSON.stringify(payload)).catch(() => {});
   }
 
   private persistCollections(): void {
-    PreferencesService.setString(ShuYoAppStore.keyCollections, JSON.stringify(this.scheduleCollections));
+    SecureStorageService.setLargeStringAsync(ShuYoAppStore.keyCollections, JSON.stringify(this.scheduleCollections)).catch(() => {});
   }
 
-  private loadBookings(): void {
-    const raw = PreferencesService.getString(ShuYoAppStore.keyBookings, '');
+  private parseAndApplyBookings(raw: string): void {
     if (raw.length === 0) {
       this.libraryBookings = [];
       return;

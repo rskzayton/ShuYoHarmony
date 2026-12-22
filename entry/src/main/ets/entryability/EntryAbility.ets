@@ -4,6 +4,7 @@ import { window } from '@kit.ArkUI';
 import { NativeSystemService } from '../services/NativeSystemService';
 import { PreferencesService } from '../services/PreferencesService';
 import { RawFileService } from '../services/RawFileService';
+import { SecureStorageService } from '../services/SecureStorageService';
 import { ShuYoAppStore } from '../store/ShuYoAppStore';
 
 const DOMAIN = 0x0000;
@@ -11,6 +12,7 @@ const DOMAIN = 0x0000;
 export default class EntryAbility extends UIAbility {
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     PreferencesService.init(this.context);
+    SecureStorageService.init(this.context);
     RawFileService.init(this.context);
     NativeSystemService.init(this.context);
     if (want.parameters !== undefined && want.parameters['targetTab'] === 'schedule') {
@@ -26,7 +28,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onConfigurationUpdate(newConfig: Configuration): void {
-    ShuYoAppStore.instance().syncSystemColorMode(newConfig.colorMode, this.context.getApplicationContext());
+    ShuYoAppStore.instance().recordSystemColorMode(newConfig.colorMode);
   }
 
   onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
@@ -37,6 +39,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onDestroy(): void {
+    PreferencesService.flushSyncNow();
     hilog.info(DOMAIN, 'ShuYo', '%{public}s', 'Ability onDestroy');
   }
 
@@ -55,10 +58,13 @@ export default class EntryAbility extends UIAbility {
   }
 
   onForeground(): void {
+    NativeSystemService.setAppForeground(true);
     hilog.info(DOMAIN, 'ShuYo', '%{public}s', 'Ability onForeground');
   }
 
   onBackground(): void {
+    NativeSystemService.setAppForeground(false);
+    PreferencesService.flushSyncNow();
     hilog.info(DOMAIN, 'ShuYo', '%{public}s', 'Ability onBackground');
   }
 }

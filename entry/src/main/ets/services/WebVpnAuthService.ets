@@ -45,6 +45,10 @@ export class WebVpnAuthService {
     ShuYoCookieJar.clearDomain('webvpn.shu.edu.cn');
   }
 
+  static clearDeviceId(): void {
+    PreferencesService.remove(WebVpnAuthService.deviceIdKey);
+  }
+
   /**
    * 向 HttpClientService 注册 WebVPN 自动握手引导器（避免服务层循环依赖）。
    */
@@ -128,6 +132,9 @@ export class WebVpnAuthService {
       const returnedState = WebVpnAuthService.queryParam(callback, 'state');
       if (code.length === 0 || returnedState.length === 0) {
         return WebVpnAuthService.fail(ShuYoWebVpnFailure.UNCERTAIN, 'WebVPN 授权回调缺少参数 · 请重试');
+      }
+      if (returnedState !== state) {
+        return WebVpnAuthService.fail(ShuYoWebVpnFailure.UNCERTAIN, 'WebVPN 授权状态校验失败 · 请重试');
       }
 
       const finishBody: Record<string, Object> = {
@@ -262,6 +269,9 @@ export class WebVpnAuthService {
   private static async walkAuthorize(loginUrl: string): Promise<string> {
     let current = WebVpnAuthService.directAuthorizeUrl(loginUrl);
     for (let hop = 0; hop < 8; hop++) {
+      if (!HttpClientService.isHttpsShuUrl(current)) {
+        return '';
+      }
       const resp = await HttpClientService.request(
         http.RequestMethod.GET,
         current,
@@ -274,7 +284,7 @@ export class WebVpnAuthService {
         true
       );
       const next = resp.location.length > 0 ? HttpClientService.resolveUrl(current, resp.location) : '';
-      if (next.length === 0) {
+      if (next.length === 0 || !HttpClientService.isHttpsShuUrl(next)) {
         return '';
       }
       const host = HttpClientService.extractHost(next).toLowerCase();
@@ -319,8 +329,24 @@ export class WebVpnAuthService {
     return JSON.stringify(fields);
   }
 
+  private static generateHex(byteLen: number): string {
+    const blob = cryptoFramework.createRandom().generateRandomSync(byteLen);
+    if (blob.data.length !== byteLen) {
+      throw new Error('安全随机数生成器不可用');
+    }
+    let hex = '';
+    for (let i = 0; i < blob.data.length; i++) {
+      const part = blob.data[i].toString(16);
+      hex += part.length === 1 ? `0${part}` : part;
+    }
+    return hex;
+  }
+
   private static encodeState(externalId: string): string {
-    const payload: Record<string, string> = { 'externalId': externalId };
+    const payload: Record<string, string> = {
+      'externalId': externalId,
+      'nonce': WebVpnAuthService.generateHex(16)
+    };
     const bytes = new util.TextEncoder().encodeInto(JSON.stringify(payload));
     return new util.Base64Helper().encodeToStringSync(bytes);
   }
@@ -342,7 +368,7 @@ export class WebVpnAuthService {
       if (key !== name) {
         continue;
       }
-      const value = parts[i].substring(eq + 1).replace(/\+/g, ' ');
+      const value = parts[i].substring(eq + 1);
       try {
         return decodeURIComponent(value);
       } catch (_err) {
@@ -358,23 +384,7 @@ export class WebVpnAuthService {
     if (new RegExp('^[0-9a-f]{32}$').test(saved)) {
       return saved;
     }
-    let hex = '';
-    try {
-      const blob = cryptoFramework.createRandom().generateRandomSync(16);
-      for (let i = 0; i < blob.data.length; i++) {
-        const part = blob.data[i].toString(16);
-        hex += part.length === 1 ? `0${part}` : part;
-      }
-    } catch (_err) {
-      hex = '';
-    }
-    if (hex.length !== 32) {
-      hex = '';
-      for (let i = 0; i < 16; i++) {
-        const part = Math.floor(Math.random() * 256).toString(16);
-        hex += part.length === 1 ? `0${part}` : part;
-      }
-    }
+    const hex = WebVpnAuthService.generateHex(16);
     PreferencesService.setString(WebVpnAuthService.deviceIdKey, hex);
     return hex;
   }

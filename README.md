@@ -47,6 +47,26 @@
 - 悬浮液态玻璃底栏采用**唯一一枚滑动指示胶囊**配合原生 `Tabs` 横向切换动效，告别切换时新旧阴影重叠问题。
 - 提供多套主题配色（含 Material Design 3）与深浅色外观切换。
 
+## `v0.8.0` 更新亮点（性能优化、安全加固与稳定性修复）
+
+### 主要更新
+1. **冷启动主线程减负与分层加载**：非首屏 Tab 组件与非启动关键服务接入 ArkTS `import lazy`；真实模式下首帧前仅加载轻量配置与布局，课表/一卡通缓存异步并发恢复，图书馆预约与学业进度改为进入对应页面时按需异步加载，并延后首帧后的桌面卡片与首页网络同步；消除课表缓存二次 JSON 序列化/反序列化。
+2. **AES-256-GCM 信封加密存储与偏好批合并**：`SecureStorageService` 针对大体积缓存重构为信封加密（`AssetStoreKit` 仅存 1 枚 32 字节硬件保护 DEK，密文原子落盘至沙箱私有文件 `<filesDir>/shuyo_sec_cache/<key>.enc`），支持从 `v0.5.4`/`v0.7.0` `Preferences` 与 `v0.7.1` 分片 `AssetStore` 无感异步迁移，并修复首次查空库 `24000008` 错误码；`PreferencesService` 改为 50ms 异步批合并刷盘并在退后台/销毁时同步落盘；桌面卡片载荷未变化时跳过重复写入。
+3. **状态刷新域隔离与渲染期计算缓存**：将全局 `dataRevision` 拆分为 7 个业务域版本计数（课表、一卡通、学业、课评、公告、布局、预约），消除无关操作触发全量 Tab `@Computed` 失效及列表 key 污染；将首页近 30 天消费统计、日程周表头日期、筛选列表等渲染期重复计算统一收敛至 `@Computed`。
+4. **长列表全面虚拟化（ArkUI V2 `Repeat.virtualScroll`）**：一卡通账单、学业修读（扁平化双模板复用）、空教室、课程录播（目录/周课次/搜索）、录播播放器（课时/PPT 笔记）、图书馆座位网格、校园地图地点列表、考试查询全面升级为 `Repeat(...).virtualScroll()` + 稳定业务主键；头像与 PPT 缩略图增加 `.sourceSize()` 解码尺寸约束。
+5. **Canvas 绘制、资源缓存、后台控停与 CodeLinter 性能 0 告警**：`LibraryFloorPlanView` 接入 VSync `FrameCallback` 合并重绘、绘制顺序缓存与空间网格碰撞检测；`RawFileService` 增加有界文本缓存；`OtpTokenPage` 支持随 App 退后台自动停表、回前台校准；清零全部 `@performance/reuse-date-instances-check` 告警。
+6. **跨版本升级白屏与深浅色递归崩溃修复**：修复 `EntryAbility.onConfigurationUpdate` 同步重入 `setColorMode` 导致的 `RangeError: Stack overflow!` 崩溃（`onConfigurationUpdate` 改为仅记录系统深浅色，`syncSystemColorMode` 增加重入锁与幂等去重），补齐 `Index` / `ShuYoAppStore` 启动容错边界（已在 Mate 80 / HarmonyOS 26.0.0 与 Pura 90 / 26.0.1 双环境实测通过）。
+7. **移除跳转企业微信登录功能**：因鸿蒙端直接拉起企业微信完成 SSO 登录需校方配合，现已移除扫码登录页的「在企业微信中打开」直接跳转按钮及对应跳转逻辑（仅保留二维码扫码与「复制授权链接」粘贴至企业微信打开）。
+
+## `v0.7.1` 更新亮点
+
+### 主要更新
+1. **安全审计全面加固**：硬件 Asset Store 存储收紧为 fail-closed（杜绝瞬态异常降级明文 Preferences）、URL/SSRF 主机名校验与 CookieJar 公共后缀/安全域隔离加固、RSA 登录加密改用 OS CSPRNG + `BigInt` 模幂、课表导入导出脱敏与 DoS 边界限制、公告实体防二次解码及敏感字符过滤。
+2. **登录认证与二步验证体验修复**：修复 `认证失败（invaildStep）` 异常，并移除进入二步验证页面时自动发送验证码的行为，改为由用户主动触发。
+3. **校园地图黑屏修复**：修复离线矢量地图 SVG CSS 净化过严导致地图黑屏的问题，保留 `<style>` 并改为就地安全过滤。
+4. **WebVPN 动态口令修复**：补齐动态口令通过 WebVPN 访问时的会话预热、双斜杠路径折叠、`Refresh` 头跳转跟随及 Base64 `state` 参数保真处理。
+5. **Beta 实验性功能开关（默认关闭）**：新增默认关闭的 Beta 实验性开关，内置实验性自定义金额校园卡充值入口（安全性未知，谨慎使用）。
+
 ## `v0.7.0` 更新亮点与已知限制
 
 ### 主要更新
@@ -59,6 +79,7 @@
 7. **功能与体验加固**：包含全局 WebVPN 链路贯通、公告图文滑动与全屏预览、硬件 Asset 安全存储、Release 顶层混淆与东八区桌面卡片优化。
 
 ### 已知限制
+- **企业微信直接跳转登录**：鸿蒙端直接跳转企业微信完成 SSO 授权需要校方配合，目前暂不支持；扫码登录页仍保留二维码扫码（可用另一台设备扫一扫）与「复制授权链接」粘贴至企业微信打开。
 - **图书馆取消预约**：在线选座预约可用，但取消预约目前需前往学校官方预约系统或企业微信**手动取消**（应用内「我的预约」与 `QA.md` 均已标注提醒）。
 - **课程录播 AI PPT 笔记定位跳转**：暂未实现。
 - **Release 安装包签名**：仓库及 Release 附件不内置签名密钥，下载后需自行签名方可安装至真机。
@@ -69,7 +90,7 @@
 |---|---|
 | 应用名称 | `SHU友` |
 | Bundle Name | `com.rsk2ayton.shuyo.harmony` |
-| 当前版本 | `v0.7.0`（`versionCode: 1000009`） |
+| 当前版本 | `v0.8.0`（`versionCode: 1000015`） |
 | 目标 / 兼容 SDK | `HarmonyOS 26.0.0`（Stage 模型 / ArkUI V2） |
 | 支持设备 | `phone` |
 | 开源协议 | `GNU GPL v3.0`（见根目录 [LICENSE](LICENSE)） |
@@ -79,7 +100,7 @@
 前往本仓库的 [Releases 页面](https://github.com/rskzayton/ShuYoHarmony/releases) 下载对应版本的安装包。
 
 > [!NOTE]
-> Release 附件中的 `ShuYoHarmony-v0.7.0-unsigned.hap` 为**未签名（unsigned）** HAP 安装包（本仓库不包含签名密钥）。  
+> Release 附件中的 `ShuYoHarmony-v0.8.0-unsigned.hap` 为**未签名（unsigned）** HAP 安装包（本仓库不包含签名密钥）。  
 > 如需在真机安装运行，请在 DevEco Studio 中配置自动签名（或执行 `devecocli signature generate` 后运行 `devecocli run`），或使用您自己的 HarmonyOS 签名证书与 Profile 对 HAP 进行签名后再安装。
 
 ## 构建与开发

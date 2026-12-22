@@ -20,6 +20,7 @@ export struct NativeLoginPage {
   @Local needsTwoStep: boolean = false;
   @Local twoStepMethods: ShuYoTwoStepMethod[] = [];
   @Local selectedMethod: string = 'wecom';
+  @Local codeSentForMethod: string = '';
   @Local resendCountdown: number = 0;
   @Local infoMsg: string = '';
   @Local errorMsg: string = '';
@@ -99,6 +100,7 @@ export struct NativeLoginPage {
     this.needsTwoStep = false;
     this.twoStepMethods = [];
     this.verifyCodeInput = '';
+    this.codeSentForMethod = '';
     this.resendCountdown = 0;
     this.errorMsg = '';
     this.infoMsg = '';
@@ -124,9 +126,9 @@ export struct NativeLoginPage {
       this.twoStepMethods = result.twoStepMethods;
       this.selectedMethod = result.twoStepMethods.length > 0 ? result.twoStepMethods[0].key : 'wecom';
       this.verifyCodeInput = '';
+      this.codeSentForMethod = '';
       this.resendCountdown = 0;
-      this.infoMsg = '账号密码校验通过，正在请求发送二次验证码...';
-      await this.handleSendCode();
+      this.infoMsg = '账号密码校验通过，请选择验证方式并点击“发送验证码”';
       return;
     }
 
@@ -152,8 +154,12 @@ export struct NativeLoginPage {
     const res = await AuthService.sendTwoStepCode(this.selectedMethod);
     this.isSendingCode = false;
     if (res.success) {
+      this.codeSentForMethod = this.selectedMethod;
       this.infoMsg = res.message;
       this.startCountdown(60);
+    } else if (res.sessionExpired === true) {
+      this.resetToCredentials();
+      this.errorMsg = res.message;
     } else {
       this.infoMsg = '';
       this.errorMsg = res.message;
@@ -162,6 +168,10 @@ export struct NativeLoginPage {
 
   private async handleVerifyCode(): Promise<void> {
     if (this.isSubmitting) {
+      return;
+    }
+    if (this.codeSentForMethod !== this.selectedMethod) {
+      this.errorMsg = '请先点击“发送验证码”，再输入收到的验证码进行校验';
       return;
     }
     this.errorMsg = '';
@@ -321,7 +331,7 @@ export struct NativeLoginPage {
                           this.resendCountdown = 0;
                           this.stopCountdown();
                           this.errorMsg = '';
-                          this.infoMsg = '';
+                          this.infoMsg = this.codeSentForMethod === m.key ? '' : '已切换验证方式，请点击“发送验证码”';
                         }
                       })
                   }, (m: ShuYoTwoStepMethod, idx: number): string => m.key)

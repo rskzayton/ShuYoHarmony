@@ -1,6 +1,7 @@
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { http } from '@kit.NetworkKit';
 import { util } from '@kit.ArkTS';
+import { ShanghaiClock } from '../core/ShanghaiClock';
 import { ShuYoConstants } from '../core/ShuYoConstants';
 import {
   ShuYoLibraryArea,
@@ -50,13 +51,7 @@ export class ChaoxingBookingService {
   }
 
   static todayDateStr(): string {
-    const d = new Date();
-    const utcMs = d.getTime() + d.getTimezoneOffset() * 60000;
-    const shanghai = new Date(utcMs + 8 * 3600000);
-    const y = shanghai.getFullYear();
-    const m = shanghai.getMonth() + 1;
-    const day = shanghai.getDate();
-    return `${y}-${m < 10 ? '0' + m : m}-${day < 10 ? '0' + day : day}`;
+    return ShanghaiClock.todayDateStr();
   }
 
   private static encodeForm(fields: Record<string, string>): string {
@@ -185,17 +180,11 @@ export class ChaoxingBookingService {
   }
 
   private static generateRandomState(): string {
-    let hex = '';
-    try {
-      const blob = cryptoFramework.createRandom().generateRandomSync(16);
-      hex = ChaoxingBookingService.bytesToHex(blob.data);
-    } catch (_err) {
-      for (let i = 0; i < 16; i++) {
-        const part = Math.floor(Math.random() * 256).toString(16);
-        hex += part.length === 1 ? `0${part}` : part;
-      }
+    const blob = cryptoFramework.createRandom().generateRandomSync(16);
+    if (blob.data.length !== 16) {
+      throw new Error('安全随机数生成器不可用');
     }
-    return hex;
+    return ChaoxingBookingService.bytesToHex(blob.data);
   }
 
   private static extractQueryParam(url: string, name: string): string {
@@ -247,9 +236,11 @@ export class ChaoxingBookingService {
     }
     const initialNext = HttpClientService.resolveUrl(authUrl, ssoResp.location);
     const returnedState = ChaoxingBookingService.extractQueryParam(initialNext, 'state');
-    if (HttpClientService.extractHost(initialNext).toLowerCase() !== ChaoxingBookingService.oauthRedirectHost ||
-      !initialNext.includes('code=') ||
-      (returnedState.length > 0 && returnedState !== expectedState)) {
+    if (initialNext.length === 0 ||
+      !HttpClientService.isHttpsUrl(initialNext) ||
+      HttpClientService.extractHost(initialNext).toLowerCase() !== ChaoxingBookingService.oauthRedirectHost ||
+      ChaoxingBookingService.extractQueryParam(initialNext, 'code').trim().length === 0 ||
+      returnedState !== expectedState) {
       return false;
     }
 
@@ -389,7 +380,7 @@ export class ChaoxingBookingService {
       if (roomId.length === 0) {
         continue;
       }
-      const capacity = Math.max(0, JsonHelpers.num(rObj, 'capacity', 0));
+      const capacity = Math.min(2000, Math.max(0, JsonHelpers.num(rObj, 'capacity', 0)));
       areas.push({
         id: roomId,
         name: areaName,
@@ -450,7 +441,7 @@ export class ChaoxingBookingService {
 
     const infoData = JsonHelpers.asObject(infoEnv['data']);
     const seatRoom = JsonHelpers.asObject(infoData !== undefined ? infoData['seatRoom'] : undefined);
-    const capacity = JsonHelpers.num(seatRoom, 'capacity', targetArea.totalCount);
+    const capacity = Math.min(2000, Math.max(0, JsonHelpers.num(seatRoom, 'capacity', targetArea.totalCount)));
     const startNum = Math.max(1, JsonHelpers.num(seatRoom, 'startSeatNum', 1));
     if (capacity <= 0) {
       return undefined;

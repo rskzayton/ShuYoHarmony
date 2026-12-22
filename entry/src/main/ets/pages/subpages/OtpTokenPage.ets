@@ -1,5 +1,5 @@
-import { pasteboard } from '@kit.BasicServicesKit';
 import { ShuYoOtpToken } from '../../models/ShuYoModels';
+import { NativeSystemService } from '../../services/NativeSystemService';
 import { OtpTokenService } from '../../services/OtpTokenService';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { ShuYoTopBar } from '../../components/ShuYoCommonViews';
@@ -17,8 +17,22 @@ export struct OtpTokenPage {
   @Local errorMsg: string = '';
   private store: ShuYoAppStore = ShuYoAppStore.instance();
   private timerId: number = -1;
+  private pendingRefresh: boolean = false;
+  private isPageVisible: boolean = true;
+  private appVisibilityListener: (inForeground: boolean) => void = (inForeground: boolean) => {
+    if (!inForeground) {
+      this.stopCountdown();
+    } else if (this.isPageVisible) {
+      this.startCountdown();
+      if (!this.store.isDemoMode) {
+        this.refreshToken();
+      }
+    }
+  };
 
   aboutToAppear(): void {
+    this.isPageVisible = true;
+    NativeSystemService.addForegroundListener(this.appVisibilityListener);
     if (this.store.isDemoMode) {
       this.token = OtpTokenService.fetchDemoToken();
     }
@@ -27,6 +41,8 @@ export struct OtpTokenPage {
   }
 
   aboutToDisappear(): void {
+    this.isPageVisible = false;
+    NativeSystemService.removeForegroundListener(this.appVisibilityListener);
     this.stopCountdown();
   }
 
@@ -59,6 +75,7 @@ export struct OtpTokenPage {
 
   private async refreshToken(): Promise<void> {
     if (this.isRefreshing) {
+      this.pendingRefresh = true;
       return;
     }
     if (this.store.isDemoMode) {
@@ -77,6 +94,10 @@ export struct OtpTokenPage {
       this.token = { code: '------', account: '', remaining: 0, period: 30 };
     } finally {
       this.isRefreshing = false;
+      if (this.pendingRefresh) {
+        this.pendingRefresh = false;
+        this.refreshToken();
+      }
     }
   }
 
@@ -89,13 +110,10 @@ export struct OtpTokenPage {
       this.getUIContext().getPromptAction().showToast({ message: '当前无有效动态口令，无法复制' });
       return;
     }
-    try {
-      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.token.code);
-      pasteboard.getSystemPasteboard().setDataSync(data);
-      this.getUIContext().getPromptAction().showToast({ message: `已复制口令 ${this.token.code}` });
-    } catch (_err) {
-      this.getUIContext().getPromptAction().showToast({ message: '复制失败' });
-    }
+    const ok = NativeSystemService.copySensitiveToClipboard(this.token.code);
+    this.getUIContext().getPromptAction().showToast({
+      message: ok ? '已复制动态口令（仅限本机粘贴）' : '复制失败，请稍后重试'
+    });
   }
 
   build() {
@@ -204,10 +222,14 @@ export struct OtpTokenPage {
     }
     .hideTitleBar(true)
     .onHidden(() => {
+      this.isPageVisible = false;
       this.stopCountdown();
     })
     .onShown(() => {
-      this.startCountdown();
+      this.isPageVisible = true;
+      if (NativeSystemService.isAppForeground()) {
+        this.startCountdown();
+      }
       if (this.errorMsg.length > 0 && !this.store.isDemoMode) {
         this.refreshToken();
       }

@@ -95,7 +95,8 @@ export class ClassReminderService {
         return true;
       }
       if (context !== undefined) {
-        await notificationManager.requestEnableNotification(context);
+        const reqPromise: Promise<void> = notificationManager.requestEnableNotification(context);
+        await reqPromise;
         return await notificationManager.isNotificationEnabled();
       }
       return false;
@@ -218,9 +219,10 @@ export class ClassReminderService {
     }
 
     const publishedIds: number[] = [];
+    const triggerDate: Date = new Date(0);
     for (let i = 0; i < candidates.length; i++) {
       const item = candidates[i];
-      const triggerDate = new Date(item.triggerMs);
+      triggerDate.setTime(item.triggerMs);
       const room = item.session.location.length > 0 ? item.session.location : '待定教室';
       const timeLabel = item.timeRangeText.length > 0
         ? item.timeRangeText

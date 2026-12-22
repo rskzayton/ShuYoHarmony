@@ -1,3 +1,4 @@
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   ShuYoCampusSystem,
   ShuYoLoginPageParam,
@@ -7,9 +8,9 @@ import { ShuYoGlass, ShuYoMotion } from '../core/ShuYoMotionGlass';
 import { NativeSystemService } from '../services/NativeSystemService';
 import { ShuYoAppStore } from '../store/ShuYoAppStore';
 import { HomeDashboardView } from './tabs/HomeDashboardView';
-import { RateHomeView } from './tabs/RateHomeView';
-import { AcademicProgressView } from './tabs/AcademicProgressView';
-import { AcademicScheduleView } from './tabs/AcademicScheduleView';
+import lazy { RateHomeView } from './tabs/RateHomeView';
+import lazy { AcademicProgressView } from './tabs/AcademicProgressView';
+import lazy { AcademicScheduleView } from './tabs/AcademicScheduleView';
 
 @Entry
 @ComponentV2
@@ -25,11 +26,16 @@ struct Index {
   private tabsController: TabsController = new TabsController();
 
   aboutToAppear(): void {
-    this.store.initIfNeeded();
-    if (NativeSystemService.consumePendingLaunchTab() === 'schedule') {
-      this.store.switchToScheduleTab();
+    try {
+      this.store.initIfNeeded();
+      if (NativeSystemService.consumePendingLaunchTab() === 'schedule') {
+        this.store.switchToScheduleTab();
+      }
+      this.markTabMounted(this.getActiveTabId());
+    } catch (err) {
+      hilog.error(0x5348, 'ShuYo', 'Index aboutToAppear error: %{public}s', JSON.stringify(err));
+      this.store.ensureSafeFallbackInitialized();
     }
-    this.markTabMounted(this.getActiveTabId());
   }
 
   private markTabMounted(tabId: ShuYoTabId): void {
@@ -382,9 +388,9 @@ struct Index {
             }
             .width('100%')
             .height(50)
-            .onAreaChange((_oldArea: Area, newArea: Area) => {
-              const w = Number(newArea.width);
-              if (Number.isFinite(w) && w > 0) {
+            .onSizeChange((_oldVal: SizeOptions, newVal: SizeOptions) => {
+              const w = Number(newVal.width);
+              if (Number.isFinite(w) && w > 0 && Math.abs(w - this.dockInnerWidth) >= 0.5) {
                 this.dockInnerWidth = w;
               }
             })

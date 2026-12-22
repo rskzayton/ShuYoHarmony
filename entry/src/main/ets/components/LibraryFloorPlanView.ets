@@ -1,4 +1,4 @@
-import { AnimatorOptions, AnimatorResult, LengthMetrics } from '@kit.ArkUI';
+import { AnimatorOptions, AnimatorResult, FrameCallback, LengthMetrics } from '@kit.ArkUI';
 import { ShuYoGlass, ShuYoMotion } from '../core/ShuYoMotionGlass';
 import { ShuYoLibrarySeat } from '../models/ShuYoModels';
 import {
@@ -77,7 +77,10 @@ export struct LibraryFloorPlanView {
   private renderedHits: RenderedSeatHit[] = [];
   private cachedPointsKey: string = '';
   private cachedPoints: ShuYoFloorPlanPoint[] = [];
-  private lastFrameRedrawMs: number = 0;
+  private cachedPassOrderKey: string = '';
+  private cachedPassOrder: number[] = [];
+  private pendingFrameRedraw: boolean = false;
+  private isDisposed: boolean = false;
   private zoomAnimator: AnimatorResult | undefined = undefined;
 
   private static readonly colorFree: string = '#16A34A';
@@ -90,11 +93,14 @@ export struct LibraryFloorPlanView {
   private static readonly colorSelectedHalo: string = '#FACC15';
 
   aboutToAppear(): void {
+    this.isDisposed = false;
     this.lastVenueAreaKey = `${this.venueId}|${this.areaName}`;
     this.syncPointsCache();
   }
 
   aboutToDisappear(): void {
+    this.isDisposed = true;
+    this.pendingFrameRedraw = false;
     this.cancelZoomAnimation();
   }
 
@@ -243,9 +249,28 @@ export struct LibraryFloorPlanView {
   }
 
   private requestThrottledRedraw(): void {
-    const now = Date.now();
-    if (now - this.lastFrameRedrawMs >= 16) {
-      this.lastFrameRedrawMs = now;
+    if (this.pendingFrameRedraw || this.isDisposed) {
+      return;
+    }
+    const uiCtx = this.getUIContext();
+    if (uiCtx === undefined) {
+      this.redrawCanvas();
+      return;
+    }
+    this.pendingFrameRedraw = true;
+    const cb: FrameCallback = {
+      onFrame: (_frameTimeNs: number): void => {
+        this.pendingFrameRedraw = false;
+        if (!this.isDisposed) {
+          this.redrawCanvas();
+        }
+      },
+      onIdle: (_timeLeftNs: number): void => {}
+    };
+    try {
+      uiCtx.postFrameCallback(cb);
+    } catch (_err) {
+      this.pendingFrameRedraw = false;
       this.redrawCanvas();
     }
   }
@@ -284,9 +309,9 @@ export struct LibraryFloorPlanView {
     return pt.isQuiet ? LibraryFloorPlanView.colorQuiet : LibraryFloorPlanView.colorFree;
   }
 
-  private handleViewportAreaChange(newArea: Area): void {
-    const w = Number(newArea.width);
-    const h = Number(newArea.height);
+  private handleViewportSizeChange(newSize: SizeOptions): void {
+    const w = Number(newSize.width);
+    const h = Number(newSize.height);
     if (!Number.isFinite(w) || !Number.isFinite(h) || w < 80 || h < 80) {
       return;
     }
@@ -427,15 +452,72 @@ export struct LibraryFloorPlanView {
     this.ctx.restore();
   }
 
-  private overlapsAnyBox(box: LabelBox, placed: LabelBox[]): boolean {
-    for (let i = 0; i < placed.length; i++) {
-      const o = placed[i];
-      const noOverlap = box.right < o.left || box.left > o.right || box.bottom < o.top || box.top > o.bottom;
-      if (!noOverlap) {
-        return true;
+  private overlapsAnyBox(box: LabelBox, grid: Map<string, LabelBox[]>, cellSize: number): boolean {
+    const minGx = Math.floor(box.left / cellSize);
+    const maxGx = Math.floor(box.right / cellSize);
+    const minGy = Math.floor(box.top / cellSize);
+    const maxGy = Math.floor(box.bottom / cellSize);
+    for (let gx = minGx; gx <= maxGx; gx++) {
+      for (let gy = minGy; gy <= maxGy; gy++) {
+        const bucket = grid.get(`${gx}:${gy}`);
+        if (bucket === undefined) {
+          continue;
+        }
+        for (let i = 0; i < bucket.length; i++) {
+          const o = bucket[i];
+          const noOverlap = box.right < o.left || box.left > o.right || box.bottom < o.top || box.top > o.bottom;
+          if (!noOverlap) {
+            return true;
+          }
+        }
       }
     }
     return false;
+  }
+
+  private insertBoxIntoGrid(box: LabelBox, grid: Map<string, LabelBox[]>, cellSize: number): void {
+    const minGx = Math.floor(box.left / cellSize);
+    const maxGx = Math.floor(box.right / cellSize);
+    const minGy = Math.floor(box.top / cellSize);
+    const maxGy = Math.floor(box.bottom / cellSize);
+    for (let gx = minGx; gx <= maxGx; gx++) {
+      for (let gy = minGy; gy <= maxGy; gy++) {
+        const key = `${gx}:${gy}`;
+        let bucket = grid.get(key);
+        if (bucket === undefined) {
+          bucket = [];
+          grid.set(key, bucket);
+        }
+        bucket.push(box);
+      }
+    }
+  }
+
+  private getPassOrder(pts: ShuYoFloorPlanPoint[]): number[] {
+    const key = `${this.cachedPointsKey}|${this.selectedSeatId}|${this.filterMode}`;
+    if (this.cachedPassOrderKey === key && this.cachedPassOrder.length === pts.length) {
+      return this.cachedPassOrder;
+    }
+    const order: number[] = [];
+    let selectedIdx = -1;
+    for (let i = 0; i < pts.length; i++) {
+      if (pts[i].seat.id === this.selectedSeatId && this.selectedSeatId.length > 0) {
+        selectedIdx = i;
+      } else if (!this.matchesFilter(pts[i])) {
+        order.push(i);
+      }
+    }
+    for (let i = 0; i < pts.length; i++) {
+      if (i !== selectedIdx && this.matchesFilter(pts[i])) {
+        order.push(i);
+      }
+    }
+    if (selectedIdx >= 0) {
+      order.push(selectedIdx);
+    }
+    this.cachedPassOrderKey = key;
+    this.cachedPassOrder = order;
+    return order;
   }
 
   private drawRealFloorPlanVectors(pts: ShuYoFloorPlanPoint[]): void {
@@ -469,24 +551,8 @@ export struct LibraryFloorPlanView {
     // Gentle sub-linear icon growth on zoom so zoomed view gains breathing room between adjacent seats
     const zoomedHalf = this.clamp(baseHalf * Math.pow(this.zoomScale, 0.72), 3.4, 15.0);
 
-    // Draw dimmed non-matching seats first, then active seats, then selected seat on top
-    const passOrder: number[] = [];
-    let selectedIdx = -1;
-    for (let i = 0; i < pts.length; i++) {
-      if (pts[i].seat.id === this.selectedSeatId && this.selectedSeatId.length > 0) {
-        selectedIdx = i;
-      } else if (!this.matchesFilter(pts[i])) {
-        passOrder.push(i);
-      }
-    }
-    for (let i = 0; i < pts.length; i++) {
-      if (i !== selectedIdx && this.matchesFilter(pts[i])) {
-        passOrder.push(i);
-      }
-    }
-    if (selectedIdx >= 0) {
-      passOrder.push(selectedIdx);
-    }
+    // Draw dimmed non-matching seats first, then active seats, then selected seat on top (cached per data/filter version)
+    const passOrder = this.getPassOrder(pts);
 
     const labelCandidates: RenderedSeatHit[] = [];
     const marginCull = zoomedHalf + 24;
@@ -542,7 +608,8 @@ export struct LibraryFloorPlanView {
     }
 
     // Crisp non-overlapping seat code labels (selected seat always wins)
-    const placed: LabelBox[] = [];
+    const placedGrid = new Map<string, LabelBox[]>();
+    const gridCellSize = 64;
     const fontSize = Math.round(this.clamp(8.5 + (this.zoomScale - 1.0) * 0.8, 8.5, 11.5));
     this.ctx.font = `bold ${fontSize}vp sans-serif`;
     this.ctx.textAlign = 'center';
@@ -561,10 +628,10 @@ export struct LibraryFloorPlanView {
         top: ly - textH,
         bottom: ly
       };
-      if (!isSelected && this.overlapsAnyBox(box, placed)) {
+      if (!isSelected && this.overlapsAnyBox(box, placedGrid, gridCellSize)) {
         continue;
       }
-      placed.push(box);
+      this.insertBoxIntoGrid(box, placedGrid, gridCellSize);
 
       // Subtle white pill behind label for maximum contrast over map lines
       this.ctx.beginPath();
@@ -610,6 +677,9 @@ export struct LibraryFloorPlanView {
     }
 
     const fontSize = Math.round(this.clamp(zoomedHalf * 0.68, 7.5, 11.0));
+    this.ctx.font = `bold ${fontSize}vp sans-serif`;
+    this.ctx.textAlign = 'center';
+    this.ctx.textBaseline = 'middle';
     for (let i = 0; i < pts.length; i++) {
       const pt = pts[i];
       const baseX = pad + pt.nx * roomW;
@@ -659,9 +729,6 @@ export struct LibraryFloorPlanView {
       }
 
       this.ctx.fillStyle = isDimmed ? '#94A3B8' : '#FFFFFF';
-      this.ctx.font = `bold ${fontSize}vp sans-serif`;
-      this.ctx.textAlign = 'center';
-      this.ctx.textBaseline = 'middle';
       this.ctx.fillText(pt.seat.seatLabel, sx, sy + halfSize * 0.12);
     }
   }
@@ -849,8 +916,8 @@ export struct LibraryFloorPlanView {
       .borderRadius(12)
       .backgroundColor(this.activeRealFloorPlan ? '#FFFFFF' : '#F8FAFC')
       .border({ width: 1, color: this.store.colors.border })
-      .onAreaChange((_oldArea: Area, newArea: Area) => {
-        this.handleViewportAreaChange(newArea);
+      .onSizeChange((_oldSize: SizeOptions, newSize: SizeOptions) => {
+        this.handleViewportSizeChange(newSize);
       })
       .onClick((event: ClickEvent) => {
         this.handleCanvasTap(event.x, event.y);

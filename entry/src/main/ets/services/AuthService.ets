@@ -1,3 +1,4 @@
+import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { http } from '@kit.NetworkKit';
 import { util } from '@kit.ArkTS';
 import { ShuYoConstants } from '../core/ShuYoConstants';
@@ -23,6 +24,7 @@ export interface ShuYoLoginOutcome {
 export interface ShuYoSendCodeResult {
   success: boolean;
   message: string;
+  sessionExpired?: boolean;
 }
 
 export interface ShuYoWeComQrSession {
@@ -184,6 +186,15 @@ export class AuthService {
     if (code === 'userNotAllowed') {
       return '当前账号无权登录该服务';
     }
+    if (code === 'invaildStep' || code === 'invalidStep') {
+      return '二次验证步骤已失效或顺序异常（invaildStep），请重新发送验证码或返回重新登录';
+    }
+    if (code === 'noAuth') {
+      return '统一认证会话已过期（noAuth），请返回重新输入学号和密码登录';
+    }
+    if (code === 'sendTooRecently') {
+      return '验证码发送过于频繁，请等待倒计时结束后重试';
+    }
     if (code === 'internalServerError') {
       return '学校统一认证服务暂时不可用';
     }
@@ -202,6 +213,31 @@ export class AuthService {
     return json;
   }
 
+  private static generateStateNonce(byteLen: number = 16): string {
+    const blob = cryptoFramework.createRandom().generateRandomSync(byteLen);
+    if (blob.data.length !== byteLen) {
+      throw new Error('安全随机数生成器不可用');
+    }
+    let hex = '';
+    for (let i = 0; i < blob.data.length; i++) {
+      const part = blob.data[i].toString(16);
+      hex += part.length === 1 ? `0${part}` : part;
+    }
+    return hex;
+  }
+
+  private static requirePinnedSsoLoginUri(uri: string): string {
+    const upgraded = HttpClientService.upgradeShuHttpUrl(uri);
+    const host = HttpClientService.extractHost(upgraded).toLowerCase();
+    const path = HttpClientService.extractPath(upgraded);
+    if (!HttpClientService.isHttpsUrl(upgraded) ||
+      host !== AuthService.ssoHost ||
+      !path.startsWith(AuthService.newssoLoginMarker)) {
+      throw new Error('统一身份认证入口地址不受信任');
+    }
+    return upgraded;
+  }
+
   private static async discoverLoginEntry(campusSystem: ShuYoCampusSystem): Promise<ShuYoLoginDiscovery> {
     let current = campusSystem === ShuYoCampusSystem.GRADUATE
       ? `${ShuYoConstants.yjsBaseUrl}/`
@@ -209,6 +245,7 @@ export class AuthService {
 
     for (let i = 0; i < AuthService.maxRedirects; i++) {
       current = HttpClientService.upgradeShuHttpUrl(current);
+      AuthService.validateShuUrl(current);
       if (campusSystem === ShuYoCampusSystem.GRADUATE) {
         const host = HttpClientService.extractHost(current).toLowerCase();
         const path = HttpClientService.extractPath(current);
@@ -224,26 +261,25 @@ export class AuthService {
       try {
         resp = await HttpClientService.request(http.RequestMethod.GET, current, headers);
       } catch (err) {
-        // 校外直连本科教务入口不可达时，直接构造统一身份认证登录地址（不依赖内网探测）
+        // 校外直连本科教务入口不可达时，改走公网可达的统一身份认证 authorize 入口，由服务端下发标准 params 与会话 Cookie
         if (i === 0 && campusSystem === ShuYoCampusSystem.UNDERGRADUATE) {
-          const stateObj: Record<string, string> = {
-            'responseType': 'code',
-            'clientId': ShuYoConstants.targetAcademic.clientId,
-            'clientName': ShuYoConstants.targetAcademic.clientName,
-            'scope': ShuYoConstants.targetAcademic.scope,
-            'redirectUri': ShuYoConstants.targetAcademic.redirectUri,
-            'state': ''
-          };
-          const params = AuthService.encodeOAuthParams(stateObj);
-          const loginUri = `${ShuYoConstants.ssoBaseUrl}${AuthService.newssoLoginMarker}${params}`;
-          return { loginUri: loginUri, params: params, callbackUri: '' };
+          const stateNonce = AuthService.generateStateNonce(16);
+          current = `${ShuYoConstants.ssoBaseUrl}/oauth/authorize?response_type=code` +
+            `&client_id=${encodeURIComponent(ShuYoConstants.targetAcademic.clientId)}` +
+            `&redirect_uri=${encodeURIComponent(ShuYoConstants.targetAcademic.redirectUri)}` +
+            `&scope=${encodeURIComponent(ShuYoConstants.targetAcademic.scope)}` +
+            `&state=${encodeURIComponent(stateNonce)}`;
+          continue;
         }
         throw err as Error;
       }
       const hasRedirect = resp.statusCode >= 300 && resp.statusCode < 400 && resp.location.length > 0;
       let nextUrl = hasRedirect ? HttpClientService.resolveUrl(current, resp.location) : '';
-      if (hasRedirect && campusSystem === ShuYoCampusSystem.GRADUATE) {
+      if (hasRedirect && nextUrl.length > 0 && campusSystem === ShuYoCampusSystem.GRADUATE) {
         nextUrl = AuthService.canonicalSsoUrl(nextUrl);
+      }
+      if (hasRedirect) {
+        AuthService.validateShuUrl(nextUrl);
       }
 
       if (campusSystem === ShuYoCampusSystem.GRADUATE && hasRedirect) {
@@ -258,7 +294,7 @@ export class AuthService {
 
       if (!hasRedirect) {
         if (HttpClientService.extractPath(current).includes(AuthService.newssoLoginMarker)) {
-          const canonical = AuthService.canonicalSsoUrl(current);
+          const canonical = AuthService.requirePinnedSsoLoginUri(AuthService.canonicalSsoUrl(current));
           const params = AuthService.extractParamsFromUrl(canonical);
           if (params.length > 0) {
             return { loginUri: canonical, params: params, callbackUri: '' };
@@ -268,7 +304,7 @@ export class AuthService {
       }
 
       if (HttpClientService.extractPath(nextUrl).includes(AuthService.newssoLoginMarker)) {
-        const directLogin = AuthService.canonicalSsoUrl(nextUrl);
+        const directLogin = AuthService.requirePinnedSsoLoginUri(AuthService.canonicalSsoUrl(nextUrl));
         const pageResp = await HttpClientService.request(http.RequestMethod.GET, directLogin, {
           'Accept': 'application/json, text/plain, */*'
         });
@@ -278,10 +314,15 @@ export class AuthService {
         const pageRedirect = pageHasRedirect
           ? AuthService.canonicalSsoUrl(HttpClientService.resolveUrl(directLogin, pageResp.location))
           : '';
+        if (pageRedirect.length > 0) {
+          AuthService.validateShuUrl(pageRedirect);
+        }
         if (pageRedirect.length > 0 && AuthService.isAuthorizedCallback(pageRedirect)) {
           return { loginUri: '', params: '', callbackUri: pageRedirect };
         }
-        const targetLogin = pageRedirect.includes(AuthService.newssoLoginMarker) ? pageRedirect : directLogin;
+        const targetLogin = pageRedirect.includes(AuthService.newssoLoginMarker)
+          ? AuthService.requirePinnedSsoLoginUri(pageRedirect)
+          : directLogin;
         const params = AuthService.extractParamsFromUrl(targetLogin);
         if (params.length === 0) {
           throw new Error('统一认证地址缺少登录参数');
@@ -296,12 +337,8 @@ export class AuthService {
   }
 
   private static validateShuUrl(targetUrl: string): void {
-    if (!targetUrl.startsWith('https://')) {
-      throw new Error('认证服务返回了不安全的跳转地址');
-    }
-    const host = HttpClientService.extractHost(targetUrl).toLowerCase();
-    if (!HttpClientService.isShuHost(host)) {
-      throw new Error('认证服务返回了非上海大学的跳转地址');
+    if (!HttpClientService.isHttpsShuUrl(targetUrl)) {
+      throw new Error('认证服务返回了不安全或非上海大学的跳转地址');
     }
   }
 
@@ -429,19 +466,25 @@ export class AuthService {
       return false;
     }
     try {
+      const expectedState = AuthService.generateStateNonce(16);
       const target = ShuYoConstants.targetAcademic;
       const authUrl =
         `${ShuYoConstants.ssoBaseUrl}/oauth/authorize?response_type=code` +
         `&client_id=${encodeURIComponent(target.clientId)}` +
         `&redirect_uri=${encodeURIComponent(target.redirectUri)}` +
         `&scope=${encodeURIComponent(target.scope)}` +
-        `&state=reauth`;
+        `&state=${encodeURIComponent(expectedState)}`;
       const resp = await HttpClientService.request(http.RequestMethod.GET, authUrl, {
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
       });
       if (resp.statusCode >= 300 && resp.statusCode < 400 && resp.location.length > 0) {
         const nextUrl = AuthService.canonicalSsoUrl(HttpClientService.resolveUrl(authUrl, resp.location));
+        AuthService.validateShuUrl(nextUrl);
         if (AuthService.isAuthorizedCallback(nextUrl)) {
+          const returnedState = AuthService.extractQueryParam(nextUrl, 'state');
+          if (returnedState !== expectedState) {
+            return false;
+          }
           const verified = await AuthService.completeAcademicLogin(nextUrl, authUrl, '', useWebVpn);
           return verified.length > 0;
         }
@@ -570,9 +613,10 @@ export class AuthService {
         };
       }
 
+      const pinnedLoginUri = AuthService.requirePinnedSsoLoginUri(discovery.loginUri);
       const encrypted = RsaEncryptor.encryptPassword(password);
-      const origin = HttpClientService.extractOrigin(discovery.loginUri);
-      const postUrl = `${origin}/oauth/userLogin`;
+      const origin = ShuYoConstants.ssoBaseUrl;
+      const postUrl = `${ShuYoConstants.ssoBaseUrl}/oauth/userLogin`;
       const payload: Record<string, string> = {
         'username': trimmedUser,
         'password': encrypted,
@@ -582,7 +626,7 @@ export class AuthService {
       const reqHeaders: Record<string, string> = {
         'Content-Type': 'application/json; charset=UTF-8',
         'Accept': 'application/json, text/plain, */*',
-        'Referer': discovery.loginUri,
+        'Referer': pinnedLoginUri,
         'Origin': origin
       };
       const resp = await HttpClientService.request(
@@ -596,12 +640,15 @@ export class AuthService {
       const twoStep = JsonHelpers.bool(json, 'twoStepRequired', false);
       if (twoStep) {
         const methodsObj = JsonHelpers.asObject(json['twoStepMethods']);
+        if (methodsObj !== undefined && (methodsObj['sms'] === undefined || methodsObj['sms'] === null)) {
+          throw new Error('您的统一身份认证账号尚未绑定手机号，请先在浏览器访问 newsso.shu.edu.cn 完成绑定后再登录');
+        }
         const methods = AuthService.buildTwoStepMethods(methodsObj);
         if (methods.length === 0) {
           throw new Error('学校未返回可用的二次验证方式');
         }
-        AuthService.pendingLoginUri = discovery.loginUri;
-        AuthService.pendingOrigin = origin;
+        AuthService.pendingLoginUri = pinnedLoginUri;
+        AuthService.pendingOrigin = ShuYoConstants.ssoBaseUrl;
         AuthService.pendingParams = discovery.params;
         AuthService.pendingUsername = trimmedUser;
         AuthService.pendingEncryptedPassword = encrypted;
@@ -617,15 +664,16 @@ export class AuthService {
 
       const rawRedirect = JsonHelpers.str(json, 'redirectUri', JsonHelpers.str(json, 'redirectUrl', ''));
       const redirectTarget = rawRedirect.length > 0
-        ? AuthService.canonicalSsoUrl(HttpClientService.resolveUrl(discovery.loginUri, rawRedirect))
+        ? AuthService.canonicalSsoUrl(HttpClientService.resolveUrl(pinnedLoginUri, rawRedirect))
         : AuthService.pendingGraduateAuthorizeUri;
       if (redirectTarget.length === 0) {
         throw new Error('登录成功，但学校未返回系统授权地址');
       }
+      AuthService.validateShuUrl(redirectTarget);
 
       const verifiedId = await AuthService.completePostSsoLogin(
         redirectTarget,
-        discovery.loginUri,
+        pinnedLoginUri,
         campusSystem,
         trimmedUser,
         useWebVpn
@@ -658,15 +706,16 @@ export class AuthService {
       };
     }
     try {
-      const sendUrl = `${AuthService.pendingOrigin}/oauth/twoStep/send`;
+      const pinnedLoginUri = AuthService.requirePinnedSsoLoginUri(AuthService.pendingLoginUri);
+      const sendUrl = `${ShuYoConstants.ssoBaseUrl}/oauth/twoStep/send`;
       const payload: Record<string, string> = {
         'method': method
       };
       const headers: Record<string, string> = {
         'Content-Type': 'application/json; charset=UTF-8',
         'Accept': 'application/json, text/plain, */*',
-        'Referer': AuthService.pendingLoginUri,
-        'Origin': AuthService.pendingOrigin
+        'Referer': pinnedLoginUri,
+        'Origin': ShuYoConstants.ssoBaseUrl
       };
       const resp = await HttpClientService.request(
         http.RequestMethod.POST,
@@ -681,9 +730,15 @@ export class AuthService {
       };
     } catch (err) {
       const e = err as Error;
+      const msg = e.message.length > 0 ? e.message : '验证码发送失败，请稍后重试';
+      const expired = msg.includes('noAuth') || msg.includes('invaildStep') || msg.includes('invalidStep');
+      if (expired) {
+        AuthService.clearPendingChallenge();
+      }
       return {
         success: false,
-        message: e.message.length > 0 ? e.message : '验证码发送失败，请稍后重试'
+        message: msg,
+        sessionExpired: expired
       };
     }
   }
@@ -714,7 +769,8 @@ export class AuthService {
     }
 
     try {
-      const verifyUrl = `${AuthService.pendingOrigin}/oauth/twoStep/verify`;
+      const pinnedLoginUri = AuthService.requirePinnedSsoLoginUri(AuthService.pendingLoginUri);
+      const verifyUrl = `${ShuYoConstants.ssoBaseUrl}/oauth/twoStep/verify`;
       const payload: Record<string, string> = {
         'username': AuthService.pendingUsername,
         'password': AuthService.pendingEncryptedPassword,
@@ -726,8 +782,8 @@ export class AuthService {
       const reqHeaders: Record<string, string> = {
         'Content-Type': 'application/json; charset=UTF-8',
         'Accept': 'application/json, text/plain, */*',
-        'Referer': AuthService.pendingLoginUri,
-        'Origin': AuthService.pendingOrigin
+        'Referer': pinnedLoginUri,
+        'Origin': ShuYoConstants.ssoBaseUrl
       };
       const resp = await HttpClientService.request(
         http.RequestMethod.POST,
@@ -739,15 +795,16 @@ export class AuthService {
 
       const rawRedirect = JsonHelpers.str(json, 'redirectUri', JsonHelpers.str(json, 'redirectUrl', ''));
       const redirectTarget = rawRedirect.length > 0
-        ? AuthService.canonicalSsoUrl(HttpClientService.resolveUrl(AuthService.pendingLoginUri, rawRedirect))
+        ? AuthService.canonicalSsoUrl(HttpClientService.resolveUrl(pinnedLoginUri, rawRedirect))
         : AuthService.pendingGraduateAuthorizeUri;
       if (redirectTarget.length === 0) {
         throw new Error('验证成功，但学校未返回授权地址');
       }
+      AuthService.validateShuUrl(redirectTarget);
 
       const verifiedId = await AuthService.completePostSsoLogin(
         redirectTarget,
-        AuthService.pendingLoginUri,
+        pinnedLoginUri,
         AuthService.pendingCampusSystem,
         AuthService.pendingUsername,
         useWebVpn
@@ -762,11 +819,16 @@ export class AuthService {
       };
     } catch (err) {
       const e = err as Error;
+      const msg = e.message.length > 0 ? e.message : '验证失败，请稍后重试';
+      const expired = msg.includes('noAuth');
+      if (expired) {
+        AuthService.clearPendingChallenge();
+      }
       return {
         success: false,
-        requiresTwoStep: true,
+        requiresTwoStep: !expired,
         twoStepMethods: [],
-        message: e.message.length > 0 ? e.message : '验证失败，请稍后重试',
+        message: msg,
         studentId: ''
       };
     }
@@ -779,8 +841,7 @@ export class AuthService {
     const base64Helper = new util.Base64Helper();
     const b64 = base64Helper.encodeToStringSync(bytes);
     return b64.replace(new RegExp('\\+', 'g'), '-')
-      .replace(new RegExp('/', 'g'), '_')
-      .replace(new RegExp('=', 'g'), '');
+      .replace(new RegExp('/', 'g'), '_');
   }
 
   static async startWeComQrSession(
@@ -803,7 +864,7 @@ export class AuthService {
         'clientName': ShuYoConstants.targetAcademic.clientName,
         'scope': ShuYoConstants.targetAcademic.scope,
         'redirectUri': ShuYoConstants.targetAcademic.redirectUri,
-        'state': ''
+        'state': AuthService.generateStateNonce(16)
       };
       state = AuthService.encodeOAuthParams(stateObj);
     }
@@ -891,6 +952,7 @@ export class AuthService {
         const startTarget = redirectTarget.includes(AuthService.graduateCallbackPrefix)
           ? redirectTarget
           : (session.graduateAuthorizeUri.length > 0 ? session.graduateAuthorizeUri : redirectTarget);
+        AuthService.validateShuUrl(startTarget);
         const verifiedId = await AuthService.completeGraduateLogin(startTarget, redeemUrl, '', useWebVpn);
         return {
           success: true,
@@ -919,6 +981,7 @@ export class AuthService {
         };
       }
       const callbackUri = AuthService.canonicalSsoUrl(HttpClientService.resolveUrl(authUrl, authResp.location));
+      AuthService.validateShuUrl(callbackUri);
       const verifiedId = await AuthService.completeAcademicLogin(callbackUri, authUrl, '', useWebVpn);
       return {
         success: true,

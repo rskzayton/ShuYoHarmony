@@ -69,11 +69,9 @@ export struct CampusCardPage {
     return this.store.campusCardRangeDays === days ? this.store.colors.onSelectedFill : this.store.colors.textSecondary;
   }
 
-  @Local visibleBillLimit: number = 60;
-
   @Computed
   get dailySpending(): ShuYoDailySpending[] {
-    const _rev = this.store.dataRevision;
+    const _rev = this.store.cardRevision;
     return CampusCardService.summarizeDailySpending(this.store.cardBills);
   }
 
@@ -96,7 +94,7 @@ export struct CampusCardPage {
 
   @Computed
   get filteredBills(): ShuYoCampusCardBill[] {
-    const _rev = this.store.dataRevision;
+    const _rev = this.store.cardRevision;
     const out: ShuYoCampusCardBill[] = [];
     for (let i = 0; i < this.store.cardBills.length; i++) {
       const b = this.store.cardBills[i];
@@ -109,12 +107,6 @@ export struct CampusCardPage {
       out.push(b);
     }
     return out;
-  }
-
-  @Computed
-  get displayedBills(): ShuYoCampusCardBill[] {
-    const all = this.filteredBills;
-    return all.length > this.visibleBillLimit ? all.slice(0, this.visibleBillLimit) : all;
   }
 
   private getFilterBg(kind: string): string {
@@ -183,9 +175,9 @@ export struct CampusCardPage {
           }
         })
 
-        Scroll() {
-          Column({ space: 14 }) {
-            // Balance card
+        List({ space: 12 }) {
+          // Balance card
+          ListItem() {
             Column({ space: 10 }) {
               Row() {
                 Text('当前卡内余额')
@@ -217,9 +209,40 @@ export struct CampusCardPage {
             .borderRadius(18)
             .backgroundColor(this.store.colors.accent)
             .alignItems(HorizontalAlign.Start)
+          }
 
-            // Sync / Error Banner
-            if (this.store.isSyncingCampusCard) {
+          if (this.store.betaLabEnabled) {
+            ListItem() {
+              Row({ space: 10 }) {
+                Column({ space: 2 }) {
+                  Text('Beta · 自定义金额充值')
+                    .fontSize(14)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.store.colors.textPrimary)
+                  Text('实验性功能且安全性未知，谨慎使用')
+                    .fontSize(11)
+                    .fontColor(this.store.colors.warning)
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+                SymbolGlyph($r('sys.symbol.chevron_right'))
+                  .fontSize(16)
+                  .fontColor([this.store.colors.textMuted])
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+              .borderRadius(14)
+              .backgroundColor(this.store.colors.surface)
+              .border({ width: 1, color: this.store.colors.warning })
+              .onClick(() => {
+                this.navStack.pushDestination({ name: 'BetaCampusRechargePage' });
+              })
+            }
+          }
+
+          // Sync / Error Banner
+          if (this.store.isSyncingCampusCard) {
+            ListItem() {
               Row({ space: 10 }) {
                 LoadingProgress()
                   .width(18)
@@ -234,7 +257,9 @@ export struct CampusCardPage {
               .padding(12)
               .borderRadius(12)
               .backgroundColor(this.store.colors.accentSoft)
-            } else if (!this.store.isDemoMode && this.store.campusCardError.length > 0) {
+            }
+          } else if (!this.store.isDemoMode && this.store.campusCardError.length > 0) {
+            ListItem() {
               Column({ space: 10 }) {
                 Text(this.store.campusCardError)
                   .fontSize(13)
@@ -273,9 +298,11 @@ export struct CampusCardPage {
               .backgroundColor(this.store.colors.surface)
               .border({ width: 1, color: this.store.colors.border })
             }
+          }
 
-            // Range Selector (real query horizon)
-            if (!this.store.isDemoMode) {
+          // Range Selector (real query horizon)
+          if (!this.store.isDemoMode) {
+            ListItem() {
               Row({ space: 8 }) {
                 Text('查询范围')
                   .fontSize(12)
@@ -318,8 +345,10 @@ export struct CampusCardPage {
               .width('100%')
               .padding({ left: 4, right: 4 })
             }
+          }
 
-            // Spending Bar Chart Card
+          // Spending Bar Chart Card
+          ListItem() {
             Column({ space: 12 }) {
               Text('近期日消费趋势')
                 .fontSize(15)
@@ -363,8 +392,10 @@ export struct CampusCardPage {
             .backgroundColor(this.store.colors.surface)
             .border({ width: 1, color: this.store.colors.border })
             .alignItems(HorizontalAlign.Start)
+          }
 
-            // Filter Chips
+          // Filter Chips
+          ListItem() {
             Row({ space: 8 }) {
               Button('全部记录')
                 .height(32)
@@ -375,7 +406,6 @@ export struct CampusCardPage {
                 .padding({ left: 14, right: 14 })
                 .onClick(() => {
                   this.filterType = 'all';
-                  this.visibleBillLimit = 60;
                 })
               Button('消费')
                 .height(32)
@@ -386,7 +416,6 @@ export struct CampusCardPage {
                 .padding({ left: 14, right: 14 })
                 .onClick(() => {
                   this.filterType = 'spend';
-                  this.visibleBillLimit = 60;
                 })
               Button('充值')
                 .height(32)
@@ -397,13 +426,14 @@ export struct CampusCardPage {
                 .padding({ left: 14, right: 14 })
                 .onClick(() => {
                   this.filterType = 'topup';
-                  this.visibleBillLimit = 60;
                 })
             }
             .width('100%')
+          }
 
-            // Bill List
-            if (this.filteredBills.length === 0) {
+          // Bill List (Virtualized via ArkUI V2 Repeat)
+          if (this.filteredBills.length === 0) {
+            ListItem() {
               Column() {
                 Text(this.store.cardInfo.isLoaded ? '当前筛选条件下暂无流水记录' : '尚未获取校园卡交易记录')
                   .fontSize(13)
@@ -415,54 +445,44 @@ export struct CampusCardPage {
               .backgroundColor(this.store.colors.surface)
               .border({ width: 1, color: this.store.colors.border })
               .alignItems(HorizontalAlign.Center)
-            } else {
-              Column({ space: 8 }) {
-                ForEach(this.displayedBills, (bill: ShuYoCampusCardBill, idx: number) => {
+            }
+          } else {
+            Repeat<ShuYoCampusCardBill>(this.filteredBills)
+              .each((ri: RepeatItem<ShuYoCampusCardBill>) => {
+                ListItem() {
                   Row() {
                     Column({ space: 3 }) {
-                      Text(bill.merchantName)
+                      Text(ri.item.merchantName)
                         .fontSize(15)
                         .fontWeight(FontWeight.Medium)
                         .fontColor(this.store.colors.textPrimary)
-                      Text(bill.payTime)
+                      Text(ri.item.payTime)
                         .fontSize(12)
                         .fontColor(this.store.colors.textMuted)
                     }
                     .alignItems(HorizontalAlign.Start)
                     .layoutWeight(1)
 
-                    Text(this.formatAmount(bill.amount))
+                    Text(this.formatAmount(ri.item.amount))
                       .fontSize(16)
                       .fontWeight(FontWeight.Bold)
-                      .fontColor(this.amountColor(bill.amount))
+                      .fontColor(this.amountColor(ri.item.amount))
                   }
                   .width('100%')
                   .padding(14)
                   .borderRadius(12)
                   .backgroundColor(this.store.colors.surface)
                   .border({ width: 1, color: this.store.colors.border })
-                }, (bill: ShuYoCampusCardBill, idx: number): string => `${bill.id}-${idx}`)
-
-                if (this.filteredBills.length > this.visibleBillLimit) {
-                  Button(`加载更多账单（剩余 ${this.filteredBills.length - this.visibleBillLimit} 笔）`)
-                    .width('100%')
-                    .height(40)
-                    .fontSize(13)
-                    .fontColor(this.store.colors.accent)
-                    .backgroundColor(this.store.colors.accentSoft)
-                    .borderRadius(12)
-                    .onClick(() => {
-                      this.visibleBillLimit += 60;
-                    })
                 }
-              }
-              .width('100%')
-            }
+              })
+              .key((bill: ShuYoCampusCardBill): string => bill.id)
+              .virtualScroll({ totalCount: this.filteredBills.length })
           }
-          .width('100%')
-          .padding({ left: 16, right: 16, top: 8, bottom: 24 })
         }
+        .cachedCount(6)
         .layoutWeight(1)
+        .width('100%')
+        .padding({ left: 16, right: 16, top: 8, bottom: 24 })
         .scrollBar(BarState.Off)
       }
       .width('100%')
