@@ -58,6 +58,12 @@ interface ShuYoAreaSeatBuildSpec {
   digits: number;
 }
 
+interface ShuYoNormalizedTimeField {
+  day: string;
+  dateTime: string;
+  epochMs: number;
+}
+
 export class LibraryBookingService {
   static readonly venues: ShuYoLibraryVenue[] = [
     { id: 'studySpace', name: '宝山24H学习空间', campusName: '宝山校区', areaNames: ['A区', 'B区', 'C区'] },
@@ -227,7 +233,7 @@ export class LibraryBookingService {
         let isBooked = false;
         for (let b = 0; b < bookings.length; b++) {
           const rec = bookings[b];
-          if (rec.status !== 'BOOKING') {
+          if (rec.status !== 'BOOKING' && rec.status !== 'IN_USE') {
             continue;
           }
           const matchesSeat = rec.seatId === seatId ||
@@ -830,11 +836,32 @@ export class LibraryBookingService {
     return { sessionId: sessionId, failure: ShuYoThereFailure.NONE, message: '' };
   }
 
+  /**
+   * 安全解码 there.shu.edu.cn 的 authenticityToken Cookie 值，用于写请求 CSRF 校验头。
+   */
+  static extractThereCsrfToken(rawCookieValue: string): string {
+    const trimmed = rawCookieValue.trim();
+    if (trimmed.length === 0) {
+      return '';
+    }
+    let decoded = '';
+    try {
+      decoded = decodeURIComponent(trimmed);
+    } catch (_err) {
+      return '';
+    }
+    if (decoded.length === 0 || decoded.includes('\r') || decoded.includes('\n')) {
+      return '';
+    }
+    return decoded;
+  }
+
   private static buildThereHeaders(
     venueId: string,
     sessionId: string,
     useWebVpn: boolean,
-    method: http.RequestMethod
+    method: http.RequestMethod,
+    requestUrl?: string
   ): Record<string, string> {
     const meta = LibraryBookingService.venueMetaMap.get(venueId)!;
     const baseUrl = LibraryBookingService.thereBase(useWebVpn);
@@ -850,8 +877,15 @@ export class LibraryBookingService {
     if (sessionId.length > 0) {
       headers['x-hys-session'] = sessionId;
     }
-    if (method !== http.RequestMethod.GET) {
+    if (method !== http.RequestMethod.GET &&
+      method !== http.RequestMethod.HEAD &&
+      method !== http.RequestMethod.OPTIONS) {
       headers['Origin'] = baseUrl;
+      const rawToken = ShuYoCookieJar.getCookieValue(requestUrl ?? baseUrl, 'authenticityToken');
+      const csrfToken = LibraryBookingService.extractThereCsrfToken(rawToken);
+      if (csrfToken.length > 0) {
+        headers['x-authenticity-token'] = csrfToken;
+      }
     }
     return headers;
   }
@@ -932,7 +966,7 @@ export class LibraryBookingService {
       if (!isBooked) {
         for (let b = 0; b < bookings.length; b++) {
           const rec = bookings[b];
-          if (rec.status === 'BOOKING' &&
+          if ((rec.status === 'BOOKING' || rec.status === 'IN_USE') &&
             rec.areaId === areaId &&
             (rec.seatId === seatId || rec.seatLabel === seatLabel) &&
             rec.day === day &&
@@ -1283,7 +1317,10 @@ export class LibraryBookingService {
         day: day,
         beginTime: `${day} ${startTime}`,
         endTime: `${day} ${endTime}`,
-        status: 'BOOKING'
+        status: 'BOOKING',
+        statusLabel: '待签到',
+        canCancel: true,
+        canFinish: false
       };
       return {
         ok: true,
@@ -1309,7 +1346,10 @@ export class LibraryBookingService {
         day: day,
         beginTime: `${day} ${startTime}`,
         endTime: `${day} ${endTime}`,
-        status: 'BOOKING'
+        status: 'BOOKING',
+        statusLabel: '待签到',
+        canCancel: true,
+        canFinish: false
       };
       return {
         ok: true,
@@ -1375,7 +1415,7 @@ export class LibraryBookingService {
         bookingUrl,
         LibraryBookingService.withGatewayCookie(
           bookingUrl,
-          LibraryBookingService.buildThereHeaders(venue.id, sessionId, useWebVpn, http.RequestMethod.POST)
+          LibraryBookingService.buildThereHeaders(venue.id, sessionId, useWebVpn, http.RequestMethod.POST, bookingUrl)
         ),
         JSON.stringify(payload),
         12000
@@ -1404,7 +1444,10 @@ export class LibraryBookingService {
         day: day,
         beginTime: `${day} ${startTime}`,
         endTime: `${day} ${endTime}`,
-        status: 'BOOKING'
+        status: 'BOOKING',
+        statusLabel: '待签到',
+        canCancel: true,
+        canFinish: false
       };
       return {
         ok: true,
@@ -1416,8 +1459,291 @@ export class LibraryBookingService {
     }
   }
 
+  private static async fetchThereBookingDetail(
+    venueId: string,
+    sessionId: string,
+    useWebVpn: boolean,
+    bookingId: string
+  ): Promise<Record<string, Object> | undefined> {
+    const showChecks = venueId === 'library' || venueId === 'studySpace';
+    const path = `/api/v3/bookings/${encodeURIComponent(bookingId)}${showChecks ? '?showChecks=true' : ''}`;
+    const detailJson = await LibraryBookingService.thereApiGet(venueId, sessionId, useWebVpn, path);
+    return detailJson !== undefined ? JsonHelpers.asObject(detailJson['data']) : undefined;
+  }
+
+  private static normalizeThereDateTime(raw: string): string {
+    const trimmed = raw.trim().replace('T', ' ');
+    const m = new RegExp('^(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2})(?::\\d{2})?$').exec(trimmed);
+    if (m !== null) {
+      return m[1];
+    }
+    return trimmed;
+  }
+
+  private static parseShanghaiDateTimeEpochMs(value: string): number {
+    const m = new RegExp('^(\\d{4}-\\d{2}-\\d{2})[ T](\\d{2}):(\\d{2})(?::\\d{2})?$').exec(value.trim());
+    if (m === null) {
+      return 0;
+    }
+    const ms = ShanghaiClock.epochMsForShanghaiTime(m[1], parseInt(m[2], 10), parseInt(m[3], 10));
+    return Number.isFinite(ms) ? ms : 0;
+  }
+
+  private static normalizeLegacyTimeField(raw: string, fallbackDay: string): ShuYoNormalizedTimeField {
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) {
+      return { day: fallbackDay, dateTime: '', epochMs: 0 };
+    }
+    // 兼容旧版缓存中形如 "2026-12-22 1797733800000" 的错误拼接字符串
+    const dirtyMatch = new RegExp('^\\d{4}-\\d{2}-\\d{2}\\s+(\\d{10,16})$').exec(trimmed);
+    if (dirtyMatch !== null) {
+      const parsedDirty = ChaoxingBookingService.parseEpochToShanghai(dirtyMatch[1]);
+      if (parsedDirty !== undefined && parsedDirty.dateTime.length > 0) {
+        return { day: parsedDirty.day, dateTime: parsedDirty.dateTime, epochMs: parsedDirty.epochMs };
+      }
+    }
+    const parsed = ChaoxingBookingService.parseEpochToShanghai(trimmed);
+    if (parsed !== undefined) {
+      if (parsed.dateTime.length > 0) {
+        return { day: parsed.day, dateTime: parsed.dateTime, epochMs: parsed.epochMs };
+      }
+      if (parsed.timeHM.length > 0 && fallbackDay.length === 10) {
+        const dt = `${fallbackDay} ${parsed.timeHM}`;
+        return {
+          day: fallbackDay,
+          dateTime: dt,
+          epochMs: LibraryBookingService.parseShanghaiDateTimeEpochMs(dt)
+        };
+      }
+    }
+    return { day: fallbackDay, dateTime: LibraryBookingService.normalizeThereDateTime(trimmed), epochMs: 0 };
+  }
+
+  /**
+   * 清洗并修正历史缓存中的异常时间戳与过期误标“生效中”状态。
+   */
+  static normalizeBookingRecord(
+    rec: ShuYoLibraryBookingRecord,
+    nowMs: number = Date.now()
+  ): ShuYoLibraryBookingRecord {
+    const beginFixed = LibraryBookingService.normalizeLegacyTimeField(rec.beginTime, rec.day);
+    const endFallbackDay = beginFixed.day.length === 10 ? beginFixed.day : rec.day;
+    const endFixed = LibraryBookingService.normalizeLegacyTimeField(rec.endTime, endFallbackDay);
+    const dayStr = beginFixed.day.length === 10
+      ? beginFixed.day
+      : (endFixed.day.length === 10 ? endFixed.day : rec.day);
+    const beginTime = beginFixed.dateTime.length > 0 ? beginFixed.dateTime : rec.beginTime;
+    const endTime = endFixed.dateTime.length > 0 ? endFixed.dateTime : rec.endTime;
+
+    let status = rec.status.trim().toUpperCase();
+    let statusLabel = rec.statusLabel;
+    let canCancel = rec.canCancel;
+    let canFinish = rec.canFinish;
+
+    if (status === 'CANCEL') {
+      if (statusLabel === undefined || statusLabel.length === 0) {
+        statusLabel = '已取消';
+      }
+      canCancel = false;
+      canFinish = false;
+    } else if (status === 'FINISHED') {
+      if (statusLabel === undefined || statusLabel.length === 0) {
+        statusLabel = '已结束';
+      }
+      canCancel = false;
+      canFinish = false;
+    } else {
+      const endEpochMs = endFixed.epochMs > 0
+        ? endFixed.epochMs
+        : LibraryBookingService.parseShanghaiDateTimeEpochMs(endTime);
+      if (endEpochMs > 0 && endEpochMs <= nowMs && canFinish !== true) {
+        status = 'FINISHED';
+        statusLabel = '已结束';
+        canCancel = false;
+        canFinish = false;
+      } else if (status === 'IN_USE') {
+        if (statusLabel === undefined || statusLabel.length === 0) {
+          statusLabel = '使用中';
+        }
+        canCancel = false;
+        canFinish = canFinish === true;
+      } else {
+        status = 'BOOKING';
+        if (statusLabel === undefined || statusLabel.length === 0) {
+          statusLabel = '待签到';
+        }
+        canCancel = canCancel !== false;
+        canFinish = false;
+      }
+    }
+
+    return {
+      id: rec.id,
+      venueId: rec.venueId,
+      venueName: rec.venueName,
+      areaId: rec.areaId,
+      areaName: rec.areaName,
+      seatId: rec.seatId,
+      seatLabel: rec.seatLabel,
+      day: dayStr,
+      beginTime: beginTime,
+      endTime: endTime,
+      status: status,
+      statusLabel: statusLabel,
+      canCancel: canCancel,
+      canFinish: canFinish
+    };
+  }
+
+  /**
+   * 格式化预约时间段，同日显示 "YYYY-MM-DD HH:mm 至 HH:mm"，避免字段异常截断乱码。
+   */
+  static formatBookingTimeRange(beginTime: string, endTime: string): string {
+    const cleanBegin = LibraryBookingService.normalizeLegacyTimeField(beginTime, '').dateTime || beginTime.trim();
+    const beginDay = cleanBegin.length >= 10 ? cleanBegin.substring(0, 10) : '';
+    const cleanEnd = LibraryBookingService.normalizeLegacyTimeField(endTime, beginDay).dateTime || endTime.trim();
+    const dtPattern = new RegExp('^(\\d{4}-\\d{2}-\\d{2}) (\\d{2}:\\d{2})$');
+    const bm = dtPattern.exec(cleanBegin);
+    const em = dtPattern.exec(cleanEnd);
+    if (bm !== null && em !== null) {
+      if (bm[1] === em[1]) {
+        return `${bm[1]} ${bm[2]} 至 ${em[2]}`;
+      }
+      return `${cleanBegin} 至 ${cleanEnd}`;
+    }
+    if (cleanBegin.length > 0 && cleanEnd.length > 0) {
+      return `${cleanBegin} 至 ${cleanEnd}`;
+    }
+    return cleanBegin.length > 0 ? cleanBegin : (cleanEnd.length > 0 ? cleanEnd : '时间待确认');
+  }
+
+  /**
+   * 解析单条 there.shu.edu.cn 预约记录（兼容平铺字段与嵌套 rooms/times 数组）。
+   */
+  static parseThereBookingItem(
+    venueId: string,
+    venueName: string,
+    item: Record<string, Object>,
+    nowMs: number = Date.now()
+  ): ShuYoLibraryBookingRecord | undefined {
+    const bookingId = JsonHelpers.str(item, 'id', '').trim();
+    if (bookingId.length === 0) {
+      return undefined;
+    }
+    const rooms = JsonHelpers.asArray(item['rooms']);
+    const firstRoom = rooms.length > 0 ? JsonHelpers.asObject(rooms[0]) : undefined;
+    const times = JsonHelpers.asArray(item['times']);
+    const firstTime = times.length > 0 ? JsonHelpers.asObject(times[0]) : undefined;
+
+    const rawBegin = JsonHelpers.str(item, 'beginTime', '').trim();
+    const rawEnd = JsonHelpers.str(item, 'endTime', '').trim();
+    let beginTime = LibraryBookingService.normalizeThereDateTime(rawBegin);
+    let endTime = LibraryBookingService.normalizeThereDateTime(rawEnd);
+    let dayStr = beginTime.length >= 10 ? beginTime.substring(0, 10) : '';
+
+    if (beginTime.length === 0 && firstTime !== undefined) {
+      const startDate = JsonHelpers.str(firstTime, 'startDate', LibraryBookingService.todayDateStr()).trim();
+      const startT = JsonHelpers.str(firstTime, 'startTime', '').trim();
+      const endDate = JsonHelpers.str(firstTime, 'endDate', startDate).trim();
+      const endT = JsonHelpers.str(firstTime, 'endTime', '').trim();
+      dayStr = startDate;
+      beginTime = LibraryBookingService.normalizeThereDateTime(`${startDate} ${startT}`);
+      endTime = LibraryBookingService.normalizeThereDateTime(`${endDate} ${endT}`);
+    }
+    if (dayStr.length === 0) {
+      dayStr = LibraryBookingService.todayDateStr();
+    }
+
+    const areaId = JsonHelpers.str(item, 'officeAreaId', JsonHelpers.str(firstRoom, 'areaId', '')).trim();
+    const areaName = JsonHelpers.str(
+      item,
+      'officeAreaName',
+      JsonHelpers.str(firstRoom, 'areaName', venueName)
+    ).trim();
+    const seatId = JsonHelpers.str(item, 'roomId', JsonHelpers.str(firstRoom, 'id', '')).trim();
+    const seatLabel = JsonHelpers.str(item, 'roomName', JsonHelpers.str(firstRoom, 'name', '')).trim();
+
+    const rawStatus = JsonHelpers.str(item, 'status', '').trim().toUpperCase();
+    const rawLabel = JsonHelpers.str(item, 'statusLabel', '').trim();
+    const abilities = JsonHelpers.strList(item, 'abilities');
+    const origEndAt = LibraryBookingService.normalizeThereDateTime(JsonHelpers.str(item, 'origEndAt', ''));
+    const durationVal = JsonHelpers.num(item, 'duration', -1);
+    const checkInAt = JsonHelpers.str(item, 'checkInAt', '').trim();
+    const endEpochMs = LibraryBookingService.parseShanghaiDateTimeEpochMs(endTime);
+
+    const finishedEarly = origEndAt.length > 0 && endTime.length > 0 &&
+      endTime < origEndAt && durationVal === 0;
+    const rawCanCancel = abilities.includes('cancel');
+    const rawCanFinish = abilities.includes('close');
+
+    let status = 'BOOKING';
+    let statusLabel = rawLabel.length > 0 ? rawLabel : '待履约';
+    let canCancel = rawCanCancel;
+    let canFinish = rawCanFinish;
+
+    if (finishedEarly) {
+      status = 'FINISHED';
+      statusLabel = '已结束';
+      canCancel = false;
+      canFinish = false;
+    } else if (rawStatus.includes('CANCEL') || rawLabel.includes('取消')) {
+      status = 'CANCEL';
+      statusLabel = '已取消';
+      canCancel = false;
+      canFinish = false;
+    } else if (rawStatus.includes('END') ||
+      rawStatus.includes('FINISH') ||
+      rawStatus.includes('RELEASE') ||
+      rawStatus.includes('CLOSE')) {
+      status = 'FINISHED';
+      statusLabel = rawLabel.length > 0 ? rawLabel : '已结束';
+      canCancel = false;
+      canFinish = false;
+    } else {
+      const inUse = checkInAt.length > 0 ||
+        rawLabel.includes('进行中') ||
+        rawLabel.includes('已签到') ||
+        rawLabel.includes('在座') ||
+        rawCanFinish;
+      if (inUse && (endEpochMs <= 0 || nowMs < endEpochMs || rawCanFinish)) {
+        status = 'IN_USE';
+        statusLabel = rawLabel.length > 0 ? rawLabel : '进行中';
+        canCancel = false;
+        canFinish = rawCanFinish;
+      } else if (endEpochMs > 0 && nowMs >= endEpochMs && !rawCanCancel && !rawCanFinish) {
+        status = 'FINISHED';
+        statusLabel = '已结束';
+        canCancel = false;
+        canFinish = false;
+      } else {
+        status = 'BOOKING';
+        statusLabel = rawLabel.length > 0 ? rawLabel : '待履约';
+        canCancel = rawCanCancel;
+        canFinish = false;
+      }
+    }
+
+    return {
+      id: bookingId,
+      venueId: venueId,
+      venueName: venueName,
+      areaId: areaId,
+      areaName: areaName.length > 0 ? areaName : venueName,
+      seatId: seatId,
+      seatLabel: seatLabel,
+      day: dayStr,
+      beginTime: beginTime,
+      endTime: endTime,
+      status: status,
+      statusLabel: statusLabel,
+      canCancel: canCancel,
+      canFinish: canFinish
+    };
+  }
+
   /**
    * 取消图书馆座位预约（真实模式必须等待服务端确认成功，严禁仅在本地假取消）。
+   * there.shu.edu.cn 真实取消协议为 DELETE /api/v3/bookings/{id}/cancel 且需携带 x-authenticity-token。
    */
   static async cancelBooking(
     rec: ShuYoLibraryBookingRecord,
@@ -1440,35 +1766,50 @@ export class LibraryBookingService {
       };
     }
     try {
-      const session = await LibraryBookingService.ensureThereSession(rec.venueId, useWebVpn);
+      let session = await LibraryBookingService.ensureThereSession(rec.venueId, useWebVpn);
       if (session.failure !== ShuYoThereFailure.NONE) {
         return { ok: false, message: session.message };
       }
+      let detail = await LibraryBookingService.fetchThereBookingDetail(
+        rec.venueId,
+        session.sessionId,
+        useWebVpn,
+        rec.id
+      );
+      if (detail === undefined) {
+        LibraryBookingService.thereSessionIds.delete(`${rec.venueId}|${useWebVpn ? 'vpn' : 'dir'}`);
+        session = await LibraryBookingService.ensureThereSession(rec.venueId, useWebVpn);
+        if (session.failure !== ShuYoThereFailure.NONE) {
+          return { ok: false, message: session.message };
+        }
+        detail = await LibraryBookingService.fetchThereBookingDetail(
+          rec.venueId,
+          session.sessionId,
+          useWebVpn,
+          rec.id
+        );
+      }
+      if (detail !== undefined) {
+        const abilities = JsonHelpers.strList(detail, 'abilities');
+        if (!abilities.includes('cancel')) {
+          if (abilities.includes('close')) {
+            return { ok: false, message: '该预约已签到使用中，请点击「退座」释放座位' };
+          }
+          return { ok: false, message: '当前预约不可取消（可能已结束或已取消），请刷新记录确认' };
+        }
+      }
       const baseUrl = LibraryBookingService.thereBase(useWebVpn);
-      const deleteUrl = `${baseUrl}/api/v3/bookings/${encodeURIComponent(rec.id)}`;
-      let resp = await HttpClientService.request(
+      const cancelUrl = `${baseUrl}/api/v3/bookings/${encodeURIComponent(rec.id)}/cancel`;
+      const resp = await HttpClientService.request(
         http.RequestMethod.DELETE,
-        deleteUrl,
+        cancelUrl,
         LibraryBookingService.withGatewayCookie(
-          deleteUrl,
-          LibraryBookingService.buildThereHeaders(rec.venueId, session.sessionId, useWebVpn, http.RequestMethod.DELETE)
+          cancelUrl,
+          LibraryBookingService.buildThereHeaders(rec.venueId, session.sessionId, useWebVpn, http.RequestMethod.DELETE, cancelUrl)
         ),
         undefined,
         12000
       );
-      if (resp.statusCode === 404 || resp.statusCode === 405) {
-        const cancelUrl = `${baseUrl}/api/v3/bookings/${encodeURIComponent(rec.id)}/cancel`;
-        resp = await HttpClientService.request(
-          http.RequestMethod.POST,
-          cancelUrl,
-          LibraryBookingService.withGatewayCookie(
-            cancelUrl,
-            LibraryBookingService.buildThereHeaders(rec.venueId, session.sessionId, useWebVpn, http.RequestMethod.POST)
-          ),
-          '{}',
-          12000
-        );
-      }
       const obj = JsonHelpers.parseObject(resp.body);
       if (resp.statusCode === 200 && obj !== undefined && JsonHelpers.num(obj, 'code', -1) === 0) {
         return { ok: true, message: '已同步取消图书馆座位预约' };
@@ -1476,11 +1817,99 @@ export class LibraryBookingService {
       const errMsg = JsonHelpers.str(
         obj,
         'warnMessage',
-        JsonHelpers.str(obj, 'message', `取消预约失败 (${resp.statusCode})，请前往学校预约系统确认`)
+        JsonHelpers.str(
+          obj,
+          'message',
+          JsonHelpers.str(obj, 'noticeMessage', `取消预约失败 (${resp.statusCode})，请前往学校预约系统确认`)
+        )
       );
       return { ok: false, message: errMsg };
     } catch (_err) {
       return { ok: false, message: '取消预约请求失败，请检查校园网或 WebVPN 连接' };
+    }
+  }
+
+  /**
+   * 提前退座释放座位（there.shu.edu.cn: PUT /api/v3/bookings/{id}/finish；超星: POST /data/apps/seat/signback）。
+   */
+  static async finishBooking(
+    rec: ShuYoLibraryBookingRecord,
+    isDemoMode: boolean,
+    useWebVpn: boolean
+  ): Promise<ShuYoLibraryBookResult> {
+    if (isDemoMode) {
+      return { ok: true, message: '演示预约已退座' };
+    }
+    if (rec.id.startsWith('cx:')) {
+      const parts = rec.id.split(':');
+      const reserveId = parts.length >= 3 ? parts[2] : '';
+      const cxRes = await ChaoxingBookingService.finishBooking(reserveId);
+      return { ok: cxRes.ok, message: cxRes.message };
+    }
+    if (rec.id.startsWith('bk-') || rec.id.startsWith('live-')) {
+      return {
+        ok: false,
+        message: '该记录缺少服务端预约编号，请前往学校预约系统确认退座'
+      };
+    }
+    try {
+      let session = await LibraryBookingService.ensureThereSession(rec.venueId, useWebVpn);
+      if (session.failure !== ShuYoThereFailure.NONE) {
+        return { ok: false, message: session.message };
+      }
+      let detail = await LibraryBookingService.fetchThereBookingDetail(
+        rec.venueId,
+        session.sessionId,
+        useWebVpn,
+        rec.id
+      );
+      if (detail === undefined) {
+        LibraryBookingService.thereSessionIds.delete(`${rec.venueId}|${useWebVpn ? 'vpn' : 'dir'}`);
+        session = await LibraryBookingService.ensureThereSession(rec.venueId, useWebVpn);
+        if (session.failure !== ShuYoThereFailure.NONE) {
+          return { ok: false, message: session.message };
+        }
+        detail = await LibraryBookingService.fetchThereBookingDetail(
+          rec.venueId,
+          session.sessionId,
+          useWebVpn,
+          rec.id
+        );
+      }
+      if (detail !== undefined) {
+        const abilities = JsonHelpers.strList(detail, 'abilities');
+        if (!abilities.includes('close')) {
+          return { ok: false, message: '当前预约不可退座，请刷新记录确认' };
+        }
+      }
+      const baseUrl = LibraryBookingService.thereBase(useWebVpn);
+      const finishUrl = `${baseUrl}/api/v3/bookings/${encodeURIComponent(rec.id)}/finish`;
+      const resp = await HttpClientService.request(
+        http.RequestMethod.PUT,
+        finishUrl,
+        LibraryBookingService.withGatewayCookie(
+          finishUrl,
+          LibraryBookingService.buildThereHeaders(rec.venueId, session.sessionId, useWebVpn, http.RequestMethod.PUT, finishUrl)
+        ),
+        undefined,
+        12000
+      );
+      const obj = JsonHelpers.parseObject(resp.body);
+      if (resp.statusCode === 200 && obj !== undefined && JsonHelpers.num(obj, 'code', -1) === 0) {
+        return { ok: true, message: '已同步退座，座位已释放' };
+      }
+      const errMsg = JsonHelpers.str(
+        obj,
+        'warnMessage',
+        JsonHelpers.str(
+          obj,
+          'message',
+          JsonHelpers.str(obj, 'noticeMessage', `退座失败 (${resp.statusCode})，请前往学校预约系统确认`)
+        )
+      );
+      return { ok: false, message: errMsg };
+    } catch (_err) {
+      return { ok: false, message: '退座请求失败，请检查校园网或 WebVPN 连接' };
     }
   }
 
@@ -1490,30 +1919,28 @@ export class LibraryBookingService {
   static async fetchMyBookings(useWebVpn: boolean): Promise<ShuYoLibraryBookingRecord[]> {
     const out: ShuYoLibraryBookingRecord[] = [];
     const seenIds = new Set<string>();
+    const nowMs = Date.now();
 
-    // 拉取 there 场馆预约（按 studySpace 统一入口尝试）
-    const thereVenueIds: string[] = ['studySpace', 'lectureRoom'];
+    // 拉取 there 全部 4 个场馆的近期预约（/api/v3/my/bookings/recent）
+    const thereVenueIds: string[] = ['studySpace', 'library', 'yanchang', 'scienceArt'];
     for (let v = 0; v < thereVenueIds.length; v++) {
       const venueId = thereVenueIds[v];
       try {
         const session = await LibraryBookingService.ensureThereSession(venueId, useWebVpn);
         if (session.failure !== ShuYoThereFailure.NONE) {
+          if (session.failure === ShuYoThereFailure.LOGIN_REQUIRED ||
+            session.failure === ShuYoThereFailure.WEBVPN_EXPIRED ||
+            session.failure === ShuYoThereFailure.UNREACHABLE) {
+            break;
+          }
           continue;
         }
-        let respJson = await LibraryBookingService.thereApiGet(
+        const respJson = await LibraryBookingService.thereApiGet(
           venueId,
           session.sessionId,
           useWebVpn,
-          '/api/v3/my/bookings'
+          '/api/v3/my/bookings/recent'
         );
-        if (respJson === undefined) {
-          respJson = await LibraryBookingService.thereApiGet(
-            venueId,
-            session.sessionId,
-            useWebVpn,
-            '/api/v3/bookings/my'
-          );
-        }
         if (respJson === undefined) {
           continue;
         }
@@ -1534,35 +1961,11 @@ export class LibraryBookingService {
           if (item === undefined) {
             continue;
           }
-          const bookingId = JsonHelpers.str(item, 'id', '').trim();
-          if (bookingId.length === 0 || seenIds.has(bookingId)) {
-            continue;
+          const parsed = LibraryBookingService.parseThereBookingItem(venueId, venueName, item, nowMs);
+          if (parsed !== undefined && !seenIds.has(parsed.id)) {
+            seenIds.add(parsed.id);
+            out.push(parsed);
           }
-          seenIds.add(bookingId);
-          const rooms = JsonHelpers.asArray(item['rooms']);
-          const firstRoom = rooms.length > 0 ? JsonHelpers.asObject(rooms[0]) : undefined;
-          const times = JsonHelpers.asArray(item['times']);
-          const firstTime = times.length > 0 ? JsonHelpers.asObject(times[0]) : undefined;
-          const dayStr = JsonHelpers.str(firstTime, 'startDate', LibraryBookingService.todayDateStr());
-          const startT = JsonHelpers.str(firstTime, 'startTime', '');
-          const endT = JsonHelpers.str(firstTime, 'endTime', '');
-          const rawStatus = JsonHelpers.str(item, 'status', 'BOOKING').toUpperCase();
-          const normalizedStatus = (rawStatus.includes('CANCEL') || rawStatus.includes('END') || rawStatus.includes('RELEASE'))
-            ? 'CANCEL'
-            : 'BOOKING';
-          out.push({
-            id: bookingId,
-            venueId: venueId,
-            venueName: venueName,
-            areaId: JsonHelpers.str(firstRoom, 'areaId', ''),
-            areaName: JsonHelpers.str(firstRoom, 'areaName', venueName),
-            seatId: JsonHelpers.str(firstRoom, 'id', ''),
-            seatLabel: JsonHelpers.str(firstRoom, 'name', ''),
-            day: dayStr,
-            beginTime: `${dayStr} ${startT}`,
-            endTime: `${dayStr} ${endT}`,
-            status: normalizedStatus
-          });
         }
       } catch (_err) {
         // 单个场馆不可达时继续尝试其余场馆

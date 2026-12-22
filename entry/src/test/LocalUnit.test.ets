@@ -646,5 +646,156 @@ export default function localUnitTest() {
       const withBeta = AppUpdateService.selectBestReleaseFromJson(sampleJson, true);
       expect(withBeta !== undefined && withBeta.tagName === 'v0.9.0-beta.1').assertEqual(true);
     });
+
+    it('libraryBookingParsesChaoxingAndThereStatusesAndTimestamps', 0, () => {
+      // 超星毫秒时间戳转换（东八区 UTC+8）
+      const sParsed = ChaoxingBookingService.parseEpochToShanghai(1797733800000);
+      const eParsed = ChaoxingBookingService.parseEpochToShanghai(1797775200000);
+      expect(sParsed !== undefined && sParsed.dateTime === '2026-12-20 10:30').assertEqual(true);
+      expect(eParsed !== undefined && eParsed.dateTime === '2026-12-20 22:00').assertEqual(true);
+
+      const nowMs = ShanghaiClock.epochMsForShanghaiTime('2026-12-22', 12, 0);
+
+      // 超星状态 2（已退座）必须映射为 FINISHED，不可取消/不可退座
+      const cxDoneItem: Record<string, Object> = {
+        'id': 10001,
+        'firstLevelName': '自修',
+        'secondLevelName': '钱伟长图书馆',
+        'thirdLevelName': '四楼外圈',
+        'roomId': '401',
+        'seatNum': '143',
+        'startTime': 1797733800000,
+        'endTime': 1797775200000,
+        'status': 2
+      };
+      const cxDone = ChaoxingBookingService.parseChaoxingBookingItem(cxDoneItem, false, nowMs);
+      expect(cxDone !== undefined && cxDone.status === 'FINISHED').assertEqual(true);
+      expect(cxDone !== undefined && cxDone.statusLabel === '已退座').assertEqual(true);
+      expect(cxDone !== undefined && cxDone.venueName === '钱伟长图书馆').assertEqual(true);
+      expect(cxDone !== undefined && cxDone.canCancel === false && cxDone.canFinish === false).assertEqual(true);
+      expect(cxDone !== undefined && cxDone.beginTime === '2026-12-20 10:30').assertEqual(true);
+
+      // 超星状态 0（当前待签到）-> BOOKING, canCancel=true
+      const futureStart = ShanghaiClock.epochMsForShanghaiTime('2026-12-22', 14, 0);
+      const futureEnd = ShanghaiClock.epochMsForShanghaiTime('2026-12-22', 18, 0);
+      const cxPending = ChaoxingBookingService.parseChaoxingBookingItem({
+        'id': 10002,
+        'secondLevelName': '钱伟长图书馆',
+        'thirdLevelName': '四楼内圈',
+        'seatNum': '12',
+        'startTime': futureStart,
+        'endTime': futureEnd,
+        'status': 0
+      }, true, nowMs);
+      expect(cxPending !== undefined && cxPending.status === 'BOOKING' && cxPending.canCancel === true).assertEqual(true);
+
+      // 超星状态 1（在座）与 3（暂离）-> IN_USE, canFinish=true, canCancel=false
+      const cxInUse = ChaoxingBookingService.parseChaoxingBookingItem({
+        'id': 10003,
+        'secondLevelName': '钱伟长图书馆',
+        'thirdLevelName': '五楼外圈',
+        'seatNum': '28',
+        'startTime': nowMs - 3600000,
+        'endTime': futureEnd,
+        'status': 1
+      }, true, nowMs);
+      expect(cxInUse !== undefined && cxInUse.status === 'IN_USE' && cxInUse.canFinish === true && cxInUse.canCancel === false)
+        .assertEqual(true);
+
+      const cxAway = ChaoxingBookingService.parseChaoxingBookingItem({
+        'id': 10004,
+        'secondLevelName': '钱伟长图书馆',
+        'thirdLevelName': '五楼内圈',
+        'seatNum': '5',
+        'startTime': nowMs - 3600000,
+        'endTime': futureEnd,
+        'status': 3
+      }, true, nowMs);
+      expect(cxAway !== undefined && cxAway.status === 'IN_USE' && cxAway.statusLabel === '暂离' && cxAway.canFinish === true)
+        .assertEqual(true);
+
+      // 超星状态 7（已结束）-> FINISHED
+      const cxEnded = ChaoxingBookingService.parseChaoxingBookingItem({
+        'id': 10005,
+        'secondLevelName': '钱伟长图书馆',
+        'thirdLevelName': '四楼外圈',
+        'seatNum': '130',
+        'startTime': 1796349600000,
+        'endTime': 1796356800000,
+        'status': 7
+      }, false, nowMs);
+      expect(cxEnded !== undefined && cxEnded.status === 'FINISHED' && cxEnded.canCancel === false).assertEqual(true);
+
+      // 旧缓存脏数据清洗：修复 "2026-12-22 1797733800000" 并自动纠正过期误标 BOOKING
+      const cleaned = LibraryBookingService.normalizeBookingRecord({
+        id: 'cx:qianweichang:10001',
+        venueId: 'qianweichang',
+        venueName: '自修',
+        areaId: '401',
+        areaName: '四楼外圈',
+        seatId: '143',
+        seatLabel: '143',
+        day: '2026-12-22',
+        beginTime: '2026-12-22 1797733800000',
+        endTime: '2026-12-22 1797775200000',
+        status: 'BOOKING'
+      }, nowMs);
+      expect(cleaned.beginTime).assertEqual('2026-12-20 10:30');
+      expect(cleaned.endTime).assertEqual('2026-12-20 22:00');
+      expect(cleaned.status).assertEqual('FINISHED');
+      expect(cleaned.canCancel).assertEqual(false);
+      expect(LibraryBookingService.formatBookingTimeRange(cleaned.beginTime, cleaned.endTime))
+        .assertEqual('2026-12-20 10:30 至 22:00');
+
+      // there 记录解析：cancel、close、提前退座、超时结束
+      const thereCancel = LibraryBookingService.parseThereBookingItem('studySpace', '宝山24H学习空间', {
+        'id': 't1',
+        'roomName': 'A001',
+        'officeAreaName': 'A区',
+        'beginTime': '2026-12-22 14:00:00',
+        'endTime': '2026-12-22 16:00:00',
+        'abilities': ['cancel']
+      }, nowMs);
+      expect(thereCancel !== undefined && thereCancel.status === 'BOOKING' && thereCancel.canCancel === true).assertEqual(true);
+
+      const thereClose = LibraryBookingService.parseThereBookingItem('studySpace', '宝山24H学习空间', {
+        'id': 't2',
+        'roomName': 'A002',
+        'officeAreaName': 'A区',
+        'beginTime': '2026-12-22 10:00:00',
+        'endTime': '2026-12-22 16:00:00',
+        'checkInAt': '2026-12-22 10:05:00',
+        'abilities': ['close']
+      }, nowMs);
+      expect(thereClose !== undefined && thereClose.status === 'IN_USE' && thereClose.canFinish === true && thereClose.canCancel === false)
+        .assertEqual(true);
+
+      const thereEarly = LibraryBookingService.parseThereBookingItem('studySpace', '宝山24H学习空间', {
+        'id': 't3',
+        'roomName': 'A003',
+        'officeAreaName': 'A区',
+        'beginTime': '2026-12-22 10:00:00',
+        'endTime': '2026-12-22 11:00:00',
+        'origEndAt': '2026-12-22 16:00:00',
+        'duration': 0,
+        'abilities': []
+      }, nowMs);
+      expect(thereEarly !== undefined && thereEarly.status === 'FINISHED' && thereEarly.canCancel === false).assertEqual(true);
+
+      const therePast = LibraryBookingService.parseThereBookingItem('studySpace', '宝山24H学习空间', {
+        'id': 't4',
+        'roomName': 'A004',
+        'officeAreaName': 'A区',
+        'beginTime': '2026-12-20 10:00:00',
+        'endTime': '2026-12-20 12:00:00',
+        'abilities': []
+      }, nowMs);
+      expect(therePast !== undefined && therePast.status === 'FINISHED').assertEqual(true);
+
+      // CSRF token 解码与换行符防护
+      expect(LibraryBookingService.extractThereCsrfToken('abc%2B123%3D')).assertEqual('abc+123=');
+      expect(LibraryBookingService.extractThereCsrfToken('bad%0D%0Aheader')).assertEqual('');
+      expect(LibraryBookingService.extractThereCsrfToken('   ')).assertEqual('');
+    });
   });
 }

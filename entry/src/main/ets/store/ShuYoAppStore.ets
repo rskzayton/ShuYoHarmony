@@ -1380,7 +1380,41 @@ export class ShuYoAppStore {
           day: b.day,
           beginTime: b.beginTime,
           endTime: b.endTime,
-          status: 'CANCEL'
+          status: 'CANCEL',
+          statusLabel: '已取消',
+          canCancel: false,
+          canFinish: false
+        });
+      } else {
+        next.push(b);
+      }
+    }
+    this.libraryBookings = next;
+    SecureStorageService.setLargeStringAsync(ShuYoAppStore.keyBookings, JSON.stringify(next)).catch(() => {});
+    this.bookingsRevision++;
+  }
+
+  finishLibraryBooking(bookingId: string): void {
+    const targetKey = ShuYoAppStore.bookingDedupeKey(bookingId);
+    const next: ShuYoLibraryBookingRecord[] = [];
+    for (let i = 0; i < this.libraryBookings.length; i++) {
+      const b = this.libraryBookings[i];
+      if (ShuYoAppStore.bookingDedupeKey(b.id) === targetKey) {
+        next.push({
+          id: b.id,
+          venueId: b.venueId,
+          venueName: b.venueName,
+          areaId: b.areaId,
+          areaName: b.areaName,
+          seatId: b.seatId,
+          seatLabel: b.seatLabel,
+          day: b.day,
+          beginTime: b.beginTime,
+          endTime: b.endTime,
+          status: 'FINISHED',
+          statusLabel: '已退座',
+          canCancel: false,
+          canFinish: false
         });
       } else {
         next.push(b);
@@ -1392,13 +1426,14 @@ export class ShuYoAppStore {
   }
 
   /**
-   * 合并远端拉取的预约记录与本地记录（以远端同 ID 记录的状态为准）。
+   * 合并远端拉取的预约记录与本地记录（以远端同 ID 记录为准），并统一清洗时间戳与过期状态后排序。
    */
   mergeRemoteLibraryBookings(remoteRecords: ShuYoLibraryBookingRecord[]): void {
+    const nowMs = Date.now();
     const merged: ShuYoLibraryBookingRecord[] = [];
     const seen = new Set<string>();
     for (let i = 0; i < remoteRecords.length; i++) {
-      const r = remoteRecords[i];
+      const r = LibraryBookingService.normalizeBookingRecord(remoteRecords[i], nowMs);
       const key = ShuYoAppStore.bookingDedupeKey(r.id);
       if (!seen.has(key)) {
         seen.add(key);
@@ -1406,13 +1441,24 @@ export class ShuYoAppStore {
       }
     }
     for (let i = 0; i < this.libraryBookings.length; i++) {
-      const local = this.libraryBookings[i];
+      const local = LibraryBookingService.normalizeBookingRecord(this.libraryBookings[i], nowMs);
       const key = ShuYoAppStore.bookingDedupeKey(local.id);
       if (!seen.has(key)) {
         seen.add(key);
         merged.push(local);
       }
     }
+    merged.sort((a: ShuYoLibraryBookingRecord, b: ShuYoLibraryBookingRecord): number => {
+      const aActive = (a.status === 'BOOKING' || a.status === 'IN_USE') ? 0 : 1;
+      const bActive = (b.status === 'BOOKING' || b.status === 'IN_USE') ? 0 : 1;
+      if (aActive !== bActive) {
+        return aActive - bActive;
+      }
+      if (b.beginTime !== a.beginTime) {
+        return b.beginTime > a.beginTime ? 1 : -1;
+      }
+      return 0;
+    });
     this.libraryBookings = merged;
     SecureStorageService.setLargeStringAsync(ShuYoAppStore.keyBookings, JSON.stringify(merged)).catch(() => {});
     this.bookingsRevision++;
@@ -1705,12 +1751,16 @@ export class ShuYoAppStore {
     }
     const arr = JsonHelpers.parseArray(raw);
     const out: ShuYoLibraryBookingRecord[] = [];
+    const nowMs = Date.now();
     for (let i = 0; i < arr.length; i++) {
       const obj = JsonHelpers.asObject(arr[i]);
       if (obj === undefined) {
         continue;
       }
-      out.push({
+      const rawStatusLabel = JsonHelpers.str(obj, 'statusLabel', '');
+      const hasCanCancel = typeof obj['canCancel'] === 'boolean';
+      const hasCanFinish = typeof obj['canFinish'] === 'boolean';
+      const parsed: ShuYoLibraryBookingRecord = {
         id: JsonHelpers.str(obj, 'id'),
         venueId: JsonHelpers.str(obj, 'venueId'),
         venueName: JsonHelpers.str(obj, 'venueName'),
@@ -1721,9 +1771,24 @@ export class ShuYoAppStore {
         day: JsonHelpers.str(obj, 'day'),
         beginTime: JsonHelpers.str(obj, 'beginTime'),
         endTime: JsonHelpers.str(obj, 'endTime'),
-        status: JsonHelpers.str(obj, 'status', 'BOOKING')
-      });
+        status: JsonHelpers.str(obj, 'status', 'BOOKING'),
+        statusLabel: rawStatusLabel.length > 0 ? rawStatusLabel : undefined,
+        canCancel: hasCanCancel ? JsonHelpers.bool(obj, 'canCancel', false) : undefined,
+        canFinish: hasCanFinish ? JsonHelpers.bool(obj, 'canFinish', false) : undefined
+      };
+      out.push(LibraryBookingService.normalizeBookingRecord(parsed, nowMs));
     }
+    out.sort((a: ShuYoLibraryBookingRecord, b: ShuYoLibraryBookingRecord): number => {
+      const aActive = (a.status === 'BOOKING' || a.status === 'IN_USE') ? 0 : 1;
+      const bActive = (b.status === 'BOOKING' || b.status === 'IN_USE') ? 0 : 1;
+      if (aActive !== bActive) {
+        return aActive - bActive;
+      }
+      if (b.beginTime !== a.beginTime) {
+        return b.beginTime > a.beginTime ? 1 : -1;
+      }
+      return 0;
+    });
     this.libraryBookings = out;
   }
 

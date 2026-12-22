@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { ShuYoThemeSpec, ShuYoThemes } from '../../core/ShuYoTheme';
+import { ShuYoTrivia } from '../../core/ShuYoTrivia';
 import { ShuYoCampusSystem } from '../../models/ShuYoModels';
 import { AppUpdateService, ShuYoReleaseInfo, ShuYoUpdateCheckResult } from '../../services/AppUpdateService';
 import { CampusCardService } from '../../services/CampusCardService';
@@ -12,6 +13,7 @@ import { ScheduleWidgetService } from '../../services/ScheduleWidgetService';
 import { SecureStorageService } from '../../services/SecureStorageService';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { ShuYoTopBar } from '../../components/ShuYoCommonViews';
+import { ShuYoTriviaSheetContent } from '../../components/ShuYoTriviaSheet';
 
 @Builder
 export function SettingsPageBuilder(): void {
@@ -28,13 +30,42 @@ export struct SettingsPage {
   @Local isCheckingUpdate: boolean = false;
   @Local updateResult: ShuYoUpdateCheckResult | undefined = undefined;
   @Local showUpdateSheet: boolean = false;
+  @Local showTriviaSheet: boolean = false;
+  @Local triviaInitialIndex: number = ShuYoTrivia.pickRandomIndex();
   @Local bundleMeta: ShuYoBundleMeta = NativeSystemService.getBundleMeta();
   private store: ShuYoAppStore = ShuYoAppStore.instance();
   private readonly leadMinuteOptions: number[] = [10, 15, 20, 30];
+  private versionTapCount: number = 0;
+  private lastVersionTapMs: number = 0;
 
   aboutToAppear(): void {
     this.betaToggleVisual = this.store.betaLabEnabled;
     this.includeBetaUpdates = AppUpdateService.getIncludeBetaPreference(this.bundleMeta.versionName);
+  }
+
+  @Builder
+  private triviaSheetBuilder() {
+    ShuYoTriviaSheetContent({ initialIndex: this.triviaInitialIndex })
+  }
+
+  /**
+   * 连续点击 3 次底部版本号解锁「上大校史小彩蛋」。
+   */
+  private handleVersionEasterEggTap(): void {
+    const nowMs = Date.now();
+    if (nowMs - this.lastVersionTapMs > 2500) {
+      this.versionTapCount = 0;
+    }
+    this.lastVersionTapMs = nowMs;
+    this.versionTapCount++;
+    if (this.versionTapCount === 2) {
+      this.getUIContext().getPromptAction().showToast({ message: '再点 1 次解锁「上大校史小彩蛋」' });
+    } else if (this.versionTapCount >= 3) {
+      this.versionTapCount = 0;
+      this.triviaInitialIndex = ShuYoTrivia.randomDifferentIndex(this.triviaInitialIndex);
+      this.getUIContext().getPromptAction().showToast({ message: '已解锁「上大校史小彩蛋」' });
+      this.showTriviaSheet = true;
+    }
   }
 
   private handleIncludeBetaToggle(val: boolean): void {
@@ -967,6 +998,9 @@ export struct SettingsPage {
                 .fontSize(13)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.store.colors.textSecondary)
+                .onClick(() => {
+                  this.handleVersionEasterEggTap();
+                })
               Text(`改编自开源项目 shuosc/ShuYo · Bundle: ${this.bundleMeta.bundleName}`)
                 .fontSize(11)
                 .fontColor(this.store.colors.textMuted)
@@ -986,6 +1020,11 @@ export struct SettingsPage {
             .width('100%')
             .padding(12)
             .alignItems(HorizontalAlign.Center)
+            .bindSheet($$this.showTriviaSheet, this.triviaSheetBuilder(), {
+              height: SheetSize.LARGE,
+              dragBar: true,
+              showClose: true
+            })
 
             Button('退出当前会话 / 重新选择身份')
               .width('100%')

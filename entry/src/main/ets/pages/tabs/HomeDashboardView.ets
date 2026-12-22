@@ -1,6 +1,7 @@
 import { ShuYoConstants } from '../../core/ShuYoConstants';
 import { ShuYoGlass, ShuYoMotion } from '../../core/ShuYoMotionGlass';
 import { ShuYoThemes } from '../../core/ShuYoTheme';
+import { ShuYoTrivia } from '../../core/ShuYoTrivia';
 import {
   ShuYoAnnouncementItem,
   ShuYoCampusSystem,
@@ -13,6 +14,7 @@ import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { CampusCardService } from '../../services/CampusCardService';
 import { NativeSystemService } from '../../services/NativeSystemService';
 import { ShuYoSectionHeader } from '../../components/ShuYoCommonViews';
+import { ShuYoTriviaSheetContent } from '../../components/ShuYoTriviaSheet';
 
 interface ShuYoToolEntry {
   routeName: string;
@@ -25,6 +27,8 @@ interface ShuYoToolEntry {
 export struct HomeDashboardView {
   @Param navStack: NavPathStack = new NavPathStack();
   @Local lunarLabel: string = NativeSystemService.getTodayLunarLabel();
+  @Local triviaIndex: number = ShuYoTrivia.pickRandomIndex();
+  @Local showTriviaSheet: boolean = false;
   private store: ShuYoAppStore = ShuYoAppStore.instance();
   private readonly toolEntries: ShuYoToolEntry[] = [
     { routeName: 'CourseRecordingsPage', label: '课程录播', subtitle: '课堂回放与直播', symbolKind: 'video' },
@@ -137,6 +141,11 @@ export struct HomeDashboardView {
   private openLogin(): void {
     const param: ShuYoLoginPageParam = { sourceLabel: 'home' };
     this.navStack.pushDestination({ name: 'NativeLoginPage', param: param });
+  }
+
+  @Builder
+  private triviaSheetBuilder() {
+    ShuYoTriviaSheetContent({ initialIndex: this.triviaIndex })
   }
 
   @Builder
@@ -553,6 +562,59 @@ export struct HomeDashboardView {
           .width('100%')
           .transition(ShuYoMotion.cardEnterTransition(idx * 45))
         }, (mod: ShuYoHomeLayoutItem): string => mod.id)
+
+        // 首页底部轻巧校史冷知识纸条
+        Column({ space: 6 }) {
+          Row({ space: 6 }) {
+            SymbolGlyph($r('sys.symbol.star_fill'))
+              .fontSize(13)
+              .fontColor([this.store.colors.accent])
+            Text('你知道吗 · 上大冷知识')
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.store.colors.textTertiary)
+              .layoutWeight(1)
+            Text('换一条')
+              .fontSize(11)
+              .fontColor(this.store.colors.textSecondary)
+              .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+              .borderRadius(10)
+              .backgroundColor(this.store.colors.surfaceAlt)
+              .onClick(() => {
+                this.triviaIndex = ShuYoTrivia.randomDifferentIndex(this.triviaIndex);
+              })
+            Text(`全部 ${ShuYoTrivia.items.length} 条`)
+              .fontSize(11)
+              .fontColor(this.store.colors.accent)
+              .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+              .borderRadius(10)
+              .backgroundColor(this.store.colors.accentSoft)
+              .onClick(() => {
+                this.showTriviaSheet = true;
+              })
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+
+          Text(ShuYoTrivia.getItem(this.triviaIndex).teaser)
+            .fontSize(12)
+            .lineHeight(18)
+            .fontColor(this.store.colors.textSecondary)
+            .width('100%')
+            .onClick(() => {
+              this.triviaIndex = ShuYoTrivia.randomDifferentIndex(this.triviaIndex);
+            })
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+        .borderRadius(14)
+        .backgroundColor(this.store.colors.isDark ? '#8012202E' : '#B3F6F9FE')
+        .border({ width: 0.6, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
+        .bindSheet($$this.showTriviaSheet, this.triviaSheetBuilder(), {
+          height: SheetSize.LARGE,
+          dragBar: true,
+          showClose: true
+        })
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: 12, bottom: 94 })

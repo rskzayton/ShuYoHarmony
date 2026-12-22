@@ -219,7 +219,10 @@ export interface ShuYoLibraryBookingRecord {
   day: string;
   beginTime: string;
   endTime: string;
-  status: string;
+  status: string; // 'BOOKING' | 'IN_USE' | 'FINISHED' | 'CANCEL'
+  statusLabel?: string; // 如 '待签到' | '在座' | '暂离' | '已退座' | '已结束' | '已取消'
+  canCancel?: boolean;
+  canFinish?: boolean;
 }
 
 export interface ShuYoMapPoint {

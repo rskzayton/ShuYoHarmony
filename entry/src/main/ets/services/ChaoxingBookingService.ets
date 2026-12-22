@@ -29,6 +29,13 @@ export interface ChaoxingCancelResult {
   message: string;
 }
 
+export interface ChaoxingParsedTime {
+  day: string;
+  timeHM: string;
+  dateTime: string;
+  epochMs: number;
+}
+
 /**
  * Chaoxing (`office.chaoxing.com`) library seat client for
  * Qianweichang Library, Jiading Library, and Yanchang Wenhui Library.
@@ -319,7 +326,7 @@ export class ChaoxingBookingService {
     const slotEnd = `${day} ${endTime}`;
     for (let i = 0; i < bookings.length; i++) {
       const rec = bookings[i];
-      if (rec.status !== 'BOOKING') {
+      if (rec.status !== 'BOOKING' && rec.status !== 'IN_USE') {
         continue;
       }
       const matchSeat = rec.areaId === areaId &&
@@ -597,11 +604,219 @@ export class ChaoxingBookingService {
   }
 
   /**
-   * 取消超星图书馆远端预约记录。
+   * 将超星毫秒/秒时间戳或日期时间字符串统一解析为东八区（UTC+8）格式。
+   */
+  static parseEpochToShanghai(rawVal: Object | undefined): ChaoxingParsedTime | undefined {
+    if (rawVal === undefined || rawVal === null) {
+      return undefined;
+    }
+    if (typeof rawVal === 'number') {
+      if (!Number.isFinite(rawVal) || rawVal <= 0) {
+        return undefined;
+      }
+      const epochMs = rawVal < 1e12 ? rawVal * 1000 : rawVal;
+      const parts = ShanghaiClock.nowParts(epochMs);
+      return {
+        day: parts.dateStr,
+        timeHM: parts.timeHM,
+        dateTime: `${parts.dateStr} ${parts.timeHM}`,
+        epochMs: epochMs
+      };
+    }
+    if (typeof rawVal !== 'string') {
+      return undefined;
+    }
+    const trimmed = rawVal.trim();
+    if (trimmed.length === 0) {
+      return undefined;
+    }
+    if (new RegExp('^\\d{10,16}$').test(trimmed)) {
+      const n = Number(trimmed);
+      if (Number.isFinite(n) && n > 0) {
+        const epochMs = trimmed.length === 10 ? n * 1000 : n;
+        const parts = ShanghaiClock.nowParts(epochMs);
+        return {
+          day: parts.dateStr,
+          timeHM: parts.timeHM,
+          dateTime: `${parts.dateStr} ${parts.timeHM}`,
+          epochMs: epochMs
+        };
+      }
+    }
+    const dtMatch = new RegExp('^(\\d{4}-\\d{2}-\\d{2})[ T](\\d{2}:\\d{2})(?::\\d{2})?$').exec(trimmed);
+    if (dtMatch !== null) {
+      const dayPart = dtMatch[1];
+      const hmPart = dtMatch[2];
+      const hmSplit = hmPart.split(':');
+      const hh = parseInt(hmSplit[0], 10);
+      const mm = parseInt(hmSplit[1], 10);
+      const epochMs = ShanghaiClock.epochMsForShanghaiTime(dayPart, hh, mm);
+      return {
+        day: dayPart,
+        timeHM: hmPart,
+        dateTime: `${dayPart} ${hmPart}`,
+        epochMs: Number.isFinite(epochMs) ? epochMs : 0
+      };
+    }
+    const hmOnly = new RegExp('^(\\d{2}:\\d{2})(?::\\d{2})?$').exec(trimmed);
+    if (hmOnly !== null) {
+      return {
+        day: '',
+        timeHM: hmOnly[1],
+        dateTime: '',
+        epochMs: 0
+      };
+    }
+    return undefined;
+  }
+
+  private static fallbackChaoxingVenueName(venueId: string): string {
+    if (venueId === 'jiading') {
+      return '嘉定联合馆';
+    }
+    if (venueId === 'wenhui') {
+      return '延长文荟馆';
+    }
+    return '钱伟长图书馆';
+  }
+
+  /**
+   * 解析单条超星预约记录（兼容 curReserves / nearReserves / reservelist 返回结构）。
+   */
+  static parseChaoxingBookingItem(
+    obj: Record<string, Object>,
+    isCurrent: boolean,
+    nowMs: number = Date.now()
+  ): ShuYoLibraryBookingRecord | undefined {
+    const rawId = JsonHelpers.str(obj, 'id', '').trim();
+    if (rawId.length === 0) {
+      return undefined;
+    }
+    const firstLevel = JsonHelpers.str(obj, 'firstLevelName', '').trim();
+    const secondLevel = JsonHelpers.str(obj, 'secondLevelName', '').trim();
+    const thirdLevel = JsonHelpers.str(obj, 'thirdLevelName', '阅览室').trim();
+    const combinedVenueText = `${firstLevel} ${secondLevel} ${thirdLevel}`;
+    let matchedVenueId = 'qianweichang';
+    if (combinedVenueText.includes('嘉定')) {
+      matchedVenueId = 'jiading';
+    } else if (combinedVenueText.includes('文荟') || combinedVenueText.includes('延长')) {
+      matchedVenueId = 'wenhui';
+    }
+    const venueName = secondLevel.length > 0
+      ? secondLevel
+      : ChaoxingBookingService.fallbackChaoxingVenueName(matchedVenueId);
+
+    const seatLabel = ChaoxingBookingService.normalizeSeatNum(JsonHelpers.str(obj, 'seatNum', ''));
+    const rawDay = JsonHelpers.str(obj, 'day', '').trim();
+    const startParsed = ChaoxingBookingService.parseEpochToShanghai(obj['startTime']);
+    const endParsed = ChaoxingBookingService.parseEpochToShanghai(obj['endTime']);
+
+    let dayStr = rawDay.length >= 10
+      ? rawDay.substring(0, 10)
+      : (startParsed !== undefined && startParsed.day.length > 0
+        ? startParsed.day
+        : (endParsed !== undefined && endParsed.day.length > 0
+          ? endParsed.day
+          : ChaoxingBookingService.todayDateStr()));
+
+    const beginTime = startParsed !== undefined && startParsed.dateTime.length > 0
+      ? startParsed.dateTime
+      : (startParsed !== undefined && startParsed.timeHM.length > 0
+        ? `${dayStr} ${startParsed.timeHM}`
+        : `${dayStr} `);
+    let endEpochMs = endParsed !== undefined ? endParsed.epochMs : 0;
+    let endTime = endParsed !== undefined && endParsed.dateTime.length > 0
+      ? endParsed.dateTime
+      : (endParsed !== undefined && endParsed.timeHM.length > 0
+        ? `${dayStr} ${endParsed.timeHM}`
+        : `${dayStr} `);
+    if (endEpochMs <= 0 && endParsed !== undefined && endParsed.timeHM.length === 5 && dayStr.length === 10) {
+      const hm = endParsed.timeHM.split(':');
+      const calcMs = ShanghaiClock.epochMsForShanghaiTime(dayStr, parseInt(hm[0], 10), parseInt(hm[1], 10));
+      if (Number.isFinite(calcMs)) {
+        endEpochMs = calcMs;
+      }
+    }
+
+    const rawStatus = JsonHelpers.str(obj, 'status', '').trim();
+    const rawStatusText = `${JsonHelpers.str(obj, 'statusName', '')} ${JsonHelpers.str(obj, 'statusLabel', '')}`;
+    const explicitCancel = JsonHelpers.bool(obj, 'canCancel', false) ||
+      JsonHelpers.strList(obj, 'abilities').includes('cancel');
+
+    let mappedStatus = 'FINISHED';
+    let mappedLabel = '已结束';
+    let canCancel = false;
+    let canFinish = false;
+
+    if (rawStatus === '2') {
+      // 超星状态 2 为已退座（已正常履约完成）
+      mappedStatus = 'FINISHED';
+      mappedLabel = '已退座';
+    } else if (rawStatus === '7') {
+      mappedStatus = 'FINISHED';
+      mappedLabel = '已结束';
+    } else if (rawStatus === '4' ||
+      rawStatusText.includes('取消') ||
+      rawStatusText.includes('违约') ||
+      rawStatusText.includes('爽约')) {
+      mappedStatus = 'CANCEL';
+      mappedLabel = rawStatusText.includes('违约') || rawStatusText.includes('爽约') ? '已违约/失效' : '已取消';
+    } else if (rawStatus === '1') {
+      if (isCurrent || (endEpochMs > 0 && endEpochMs > nowMs)) {
+        mappedStatus = 'IN_USE';
+        mappedLabel = '在座';
+        canFinish = isCurrent;
+      } else {
+        mappedStatus = 'FINISHED';
+        mappedLabel = '已结束';
+      }
+    } else if (rawStatus === '3') {
+      if (isCurrent || (endEpochMs > 0 && endEpochMs > nowMs)) {
+        mappedStatus = 'IN_USE';
+        mappedLabel = '暂离';
+        canFinish = isCurrent;
+      } else {
+        mappedStatus = 'FINISHED';
+        mappedLabel = '已结束';
+      }
+    } else if (rawStatus === '0') {
+      if (!isCurrent && endEpochMs > 0 && endEpochMs <= nowMs) {
+        mappedStatus = 'FINISHED';
+        mappedLabel = '已结束';
+      } else {
+        mappedStatus = 'BOOKING';
+        mappedLabel = '待签到';
+        canCancel = isCurrent || explicitCancel;
+      }
+    } else {
+      mappedStatus = 'FINISHED';
+      mappedLabel = rawStatus.length > 0 ? `状态 ${rawStatus}` : '已结束';
+    }
+
+    return {
+      id: `cx:${matchedVenueId}:${rawId}`,
+      venueId: matchedVenueId,
+      venueName: venueName,
+      areaId: JsonHelpers.str(obj, 'roomId', ''),
+      areaName: thirdLevel.length > 0 ? thirdLevel : '阅览室',
+      seatId: seatLabel,
+      seatLabel: seatLabel,
+      day: dayStr,
+      beginTime: beginTime,
+      endTime: endTime,
+      status: mappedStatus,
+      statusLabel: mappedLabel,
+      canCancel: canCancel,
+      canFinish: canFinish
+    };
+  }
+
+  /**
+   * 取消超星图书馆待签到预约（官方协议为 GET /data/apps/seat/cancel?id=xxx）。
    */
   static async cancelBooking(reserveId: string): Promise<ChaoxingCancelResult> {
     const cleanId = reserveId.trim();
-    if (cleanId.length === 0) {
+    if (!new RegExp('^\\d+$').test(cleanId)) {
       return { ok: false, message: '预约编号无效，无法取消' };
     }
     const ok = await ChaoxingBookingService.ensureSession();
@@ -610,14 +825,12 @@ export class ChaoxingBookingService {
     }
     try {
       const indexUrl = ChaoxingBookingService.getIndexUrl();
-      const body = ChaoxingBookingService.encodeForm({
-        'id': cleanId
-      });
+      const cancelUrl = `${ShuYoConstants.chaoxingBaseUrl}/data/apps/seat/cancel?id=${encodeURIComponent(cleanId)}`;
       const resp = await HttpClientService.request(
-        http.RequestMethod.POST,
-        `${ShuYoConstants.chaoxingBaseUrl}/data/apps/seat/cancel`,
-        ChaoxingBookingService.buildHeaders(true, indexUrl, true),
-        body,
+        http.RequestMethod.GET,
+        cancelUrl,
+        ChaoxingBookingService.buildHeaders(true, indexUrl, false),
+        undefined,
         12000
       );
       if (resp.statusCode !== 200) {
@@ -641,15 +854,110 @@ export class ChaoxingBookingService {
   }
 
   /**
-   * 拉取超星图书馆我的预约列表。
+   * 超星图书馆提前退座（POST /data/apps/seat/signback，适用于在座/暂离状态）。
+   */
+  static async finishBooking(reserveId: string): Promise<ChaoxingCancelResult> {
+    const cleanId = reserveId.trim();
+    if (!new RegExp('^\\d+$').test(cleanId)) {
+      return { ok: false, message: '预约编号无效，无法退座' };
+    }
+    const ok = await ChaoxingBookingService.ensureSession();
+    if (!ok) {
+      return { ok: false, message: '超星图书馆会话已失效，请重新登录校园账号' };
+    }
+    try {
+      const indexUrl = ChaoxingBookingService.getIndexUrl();
+      const body = ChaoxingBookingService.encodeForm({
+        'id': cleanId
+      });
+      const resp = await HttpClientService.request(
+        http.RequestMethod.POST,
+        `${ShuYoConstants.chaoxingBaseUrl}/data/apps/seat/signback`,
+        ChaoxingBookingService.buildHeaders(true, indexUrl, true),
+        body,
+        12000
+      );
+      if (resp.statusCode !== 200) {
+        return { ok: false, message: `退座请求失败 (${resp.statusCode})` };
+      }
+      const env = JsonHelpers.parseObject(resp.body);
+      if (env === undefined) {
+        return { ok: false, message: '超星退座接口返回异常，请前往预约系统确认' };
+      }
+      if (JsonHelpers.bool(env, 'success', false)) {
+        return { ok: true, message: '已同步退座，座位已释放' };
+      }
+      const errMsg = JsonHelpers.str(env, 'msg', JsonHelpers.str(env, 'message', '退座失败'));
+      return { ok: false, message: errMsg };
+    } catch (_err) {
+      return { ok: false, message: '网络异常，未能完成超星图书馆退座' };
+    }
+  }
+
+  /**
+   * 拉取超星图书馆我的预约列表：优先使用首页接口区分 curReserves 与 nearReserves，
+   * 若首页无数据则降级调用 reservelist 并使用同一套时间戳与状态解析逻辑。
    */
   static async fetchMyBookings(): Promise<ShuYoLibraryBookingRecord[]> {
     const ok = await ChaoxingBookingService.ensureSession();
     if (!ok) {
       return [];
     }
+    const indexUrl = ChaoxingBookingService.getIndexUrl();
+    const out: ShuYoLibraryBookingRecord[] = [];
+    const seenIds = new Set<string>();
+    const nowMs = Date.now();
+
     try {
-      const indexUrl = ChaoxingBookingService.getIndexUrl();
+      const homeUrl =
+        `${ShuYoConstants.chaoxingBaseUrl}/data/apps/seat/index` +
+        `?fidEnc=${encodeURIComponent(ShuYoConstants.chaoxingFidEnc)}&r=${nowMs * 1000}`;
+      const resp = await HttpClientService.request(
+        http.RequestMethod.GET,
+        homeUrl,
+        ChaoxingBookingService.buildHeaders(true, indexUrl, false),
+        undefined,
+        12000
+      );
+      if (resp.statusCode === 200) {
+        const env = JsonHelpers.parseObject(resp.body);
+        if (env !== undefined && JsonHelpers.bool(env, 'success', false)) {
+          const data = JsonHelpers.asObject(env['data']);
+          const curList = JsonHelpers.asArray(data !== undefined ? data['curReserves'] : undefined);
+          for (let i = 0; i < curList.length; i++) {
+            const obj = JsonHelpers.asObject(curList[i]);
+            if (obj === undefined) {
+              continue;
+            }
+            const parsed = ChaoxingBookingService.parseChaoxingBookingItem(obj, true, nowMs);
+            if (parsed !== undefined && !seenIds.has(parsed.id)) {
+              seenIds.add(parsed.id);
+              out.push(parsed);
+            }
+          }
+          const nearList = JsonHelpers.asArray(data !== undefined ? data['nearReserves'] : undefined);
+          for (let i = 0; i < nearList.length; i++) {
+            const obj = JsonHelpers.asObject(nearList[i]);
+            if (obj === undefined) {
+              continue;
+            }
+            const parsed = ChaoxingBookingService.parseChaoxingBookingItem(obj, false, nowMs);
+            if (parsed !== undefined && !seenIds.has(parsed.id)) {
+              seenIds.add(parsed.id);
+              out.push(parsed);
+            }
+          }
+        }
+      }
+    } catch (_err) {
+      // 首页接口异常时继续降级尝试 reservelist
+    }
+
+    if (out.length > 0) {
+      return out;
+    }
+
+    try {
       const url = `${ShuYoConstants.chaoxingBaseUrl}/data/apps/seat/reservelist?indexId=0&pageSize=20&type=-1`;
       const resp = await HttpClientService.request(
         http.RequestMethod.GET,
@@ -667,47 +975,16 @@ export class ChaoxingBookingService {
       }
       const data = JsonHelpers.asObject(env['data']);
       const list = JsonHelpers.asArray(data !== undefined ? data['reserveList'] : undefined);
-      const out: ShuYoLibraryBookingRecord[] = [];
       for (let i = 0; i < list.length; i++) {
         const obj = JsonHelpers.asObject(list[i]);
         if (obj === undefined) {
           continue;
         }
-        const rawId = JsonHelpers.str(obj, 'id', '').trim();
-        if (rawId.length === 0) {
-          continue;
+        const parsed = ChaoxingBookingService.parseChaoxingBookingItem(obj, false, nowMs);
+        if (parsed !== undefined && !seenIds.has(parsed.id)) {
+          seenIds.add(parsed.id);
+          out.push(parsed);
         }
-        const firstLevel = JsonHelpers.str(obj, 'firstLevelName', '');
-        const secondLevel = JsonHelpers.str(obj, 'secondLevelName', '');
-        const thirdLevel = JsonHelpers.str(obj, 'thirdLevelName', '阅览室');
-        const venueName = firstLevel.length > 0 ? firstLevel : (secondLevel.length > 0 ? secondLevel : '超星图书馆');
-        const combinedVenueText = `${firstLevel} ${secondLevel} ${thirdLevel}`;
-        let matchedVenueId = 'qianweichang';
-        if (combinedVenueText.includes('嘉定')) {
-          matchedVenueId = 'jiading';
-        } else if (combinedVenueText.includes('文荟') || combinedVenueText.includes('延长')) {
-          matchedVenueId = 'wenhui';
-        }
-        const seatLabel = ChaoxingBookingService.normalizeSeatNum(JsonHelpers.str(obj, 'seatNum', ''));
-        const dayStr = JsonHelpers.str(obj, 'day', ChaoxingBookingService.todayDateStr());
-        const startTime = JsonHelpers.str(obj, 'startTime', '');
-        const endTime = JsonHelpers.str(obj, 'endTime', '');
-        const statusNum = JsonHelpers.num(obj, 'status', 0);
-        // 超星状态 0/1/2 为待签到/已预约/学习中，其余视为已结束或已取消
-        const mappedStatus = (statusNum === 0 || statusNum === 1 || statusNum === 2) ? 'BOOKING' : 'CANCEL';
-        out.push({
-          id: `cx:${matchedVenueId}:${rawId}`,
-          venueId: matchedVenueId,
-          venueName: venueName,
-          areaId: JsonHelpers.str(obj, 'roomId', ''),
-          areaName: thirdLevel,
-          seatId: seatLabel,
-          seatLabel: seatLabel,
-          day: dayStr,
-          beginTime: `${dayStr} ${startTime}`,
-          endTime: `${dayStr} ${endTime}`,
-          status: mappedStatus
-        });
       }
       return out;
     } catch (_err) {
