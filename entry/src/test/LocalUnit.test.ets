@@ -4,6 +4,7 @@ import { RsaEncryptor } from '../main/ets/core/RsaEncryptor';
 import { ShanghaiClock } from '../main/ets/core/ShanghaiClock';
 import { ShuYoCampusCardBill, ShuYoScheduleData } from '../main/ets/models/ShuYoModels';
 import { AnnouncementService } from '../main/ets/services/AnnouncementService';
+import { AppUpdateService } from '../main/ets/services/AppUpdateService';
 import { AuthService } from '../main/ets/services/AuthService';
 import { BetaCampusRechargeService } from '../main/ets/services/BetaCampusRechargeService';
 import { CampusCardService } from '../main/ets/services/CampusCardService';
@@ -581,6 +582,69 @@ export default function localUnitTest() {
       store.setFollowSystemTheme(false);
       store.setTheme('default');
       expect(store.followSystemTheme).assertEqual(false);
+    });
+
+    it('appUpdateServiceParsesSemVerFiltersReleasesAndValidatesUrls', 0, () => {
+      expect(AppUpdateService.parseSemVer('v0.8.0').valid).assertEqual(true);
+      expect(AppUpdateService.parseSemVer('invalid').valid).assertEqual(false);
+      expect(AppUpdateService.compareSemVer('v0.8.1', '0.8.0')).assertEqual(1);
+      expect(AppUpdateService.compareSemVer('0.8.0', '0.8.0-beta.1')).assertEqual(1);
+      expect(AppUpdateService.compareSemVer('0.8.0-beta.2', '0.8.0-beta.1')).assertEqual(1);
+      expect(AppUpdateService.compareSemVer('v0.8.0', '0.8.0')).assertEqual(0);
+
+      expect(AppUpdateService.isTrustedReleaseUrl('https://github.com/rskzayton/ShuYoHarmony/releases/tag/v0.8.0'))
+        .assertEqual(true);
+      expect(AppUpdateService.isTrustedReleaseUrl('https://evil.example/releases/tag/v0.8.0'))
+        .assertEqual(false);
+      expect(
+        AppUpdateService.isTrustedAssetDownloadUrl(
+          'https://github.com/rskzayton/ShuYoHarmony/releases/download/v0.8.0/ShuYoHarmony-v0.8.0-unsigned.hap'
+        )
+      ).assertEqual(true);
+      expect(AppUpdateService.isTrustedAssetDownloadUrl('https://github.com/rskzayton/ShuYoHarmony/releases/../evil'))
+        .assertEqual(false);
+
+      expect(AppUpdateService.formatReleaseDate('2026-12-22T10:00:00Z')).assertEqual('2026-12-22');
+      expect(AppUpdateService.formatFileSize(3184698)).assertEqual('3.04 MB');
+      expect(AppUpdateService.formatFileSize(0)).assertEqual('');
+
+      const sampleJson = JSON.stringify([
+        {
+          tag_name: 'v0.9.0-beta.1',
+          name: 'Beta',
+          draft: false,
+          prerelease: true,
+          html_url: 'https://github.com/rskzayton/ShuYoHarmony/releases/tag/v0.9.0-beta.1',
+          assets: []
+        },
+        {
+          tag_name: 'v0.9.5',
+          name: 'Draft',
+          draft: true,
+          prerelease: false,
+          html_url: 'https://github.com/rskzayton/ShuYoHarmony/releases/tag/v0.9.5',
+          assets: []
+        },
+        {
+          tag_name: 'v0.8.1',
+          name: 'Stable',
+          draft: false,
+          prerelease: false,
+          published_at: '2026-12-22T12:00:00Z',
+          html_url: 'https://github.com/rskzayton/ShuYoHarmony/releases/tag/v0.8.1',
+          assets: [
+            {
+              name: 'ShuYoHarmony-v0.8.1-unsigned.hap',
+              browser_download_url: 'https://github.com/rskzayton/ShuYoHarmony/releases/download/v0.8.1/ShuYoHarmony-v0.8.1-unsigned.hap',
+              size: 3184698
+            }
+          ]
+        }
+      ]);
+      const stableOnly = AppUpdateService.selectBestReleaseFromJson(sampleJson, false);
+      expect(stableOnly !== undefined && stableOnly.tagName === 'v0.8.1').assertEqual(true);
+      const withBeta = AppUpdateService.selectBestReleaseFromJson(sampleJson, true);
+      expect(withBeta !== undefined && withBeta.tagName === 'v0.9.0-beta.1').assertEqual(true);
     });
   });
 }

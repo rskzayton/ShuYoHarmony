@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { ShuYoThemeSpec, ShuYoThemes } from '../../core/ShuYoTheme';
 import { ShuYoCampusSystem } from '../../models/ShuYoModels';
+import { AppUpdateService, ShuYoReleaseInfo, ShuYoUpdateCheckResult } from '../../services/AppUpdateService';
 import { CampusCardService } from '../../services/CampusCardService';
 import { CourseRecordingService } from '../../services/CourseRecordingService';
 import { CourseReviewService } from '../../services/CourseReviewService';
@@ -23,12 +24,198 @@ export struct SettingsPage {
   @Local showNicknameSheet: boolean = false;
   @Local draftNickname: string = '';
   @Local betaToggleVisual: boolean = false;
+  @Local includeBetaUpdates: boolean = false;
+  @Local isCheckingUpdate: boolean = false;
+  @Local updateResult: ShuYoUpdateCheckResult | undefined = undefined;
+  @Local showUpdateSheet: boolean = false;
   @Local bundleMeta: ShuYoBundleMeta = NativeSystemService.getBundleMeta();
   private store: ShuYoAppStore = ShuYoAppStore.instance();
   private readonly leadMinuteOptions: number[] = [10, 15, 20, 30];
 
   aboutToAppear(): void {
     this.betaToggleVisual = this.store.betaLabEnabled;
+    this.includeBetaUpdates = AppUpdateService.getIncludeBetaPreference(this.bundleMeta.versionName);
+  }
+
+  private handleIncludeBetaToggle(val: boolean): void {
+    if (val === this.includeBetaUpdates) {
+      return;
+    }
+    this.includeBetaUpdates = val;
+    this.updateResult = undefined;
+    AppUpdateService.setIncludeBetaPreference(val);
+    this.getUIContext().getPromptAction().showToast({
+      message: val ? '已开启接收 Beta 预发布更新' : '已切换为仅接收正式版更新'
+    });
+  }
+
+  private hasFoundUpdate(): boolean {
+    return this.updateResult !== undefined &&
+      this.updateResult.status === 'has_update' &&
+      this.updateResult.latestRelease !== undefined;
+  }
+
+  private isUpdateCheckError(): boolean {
+    return this.updateResult !== undefined &&
+      (this.updateResult.status === 'rate_limited' || this.updateResult.status === 'error');
+  }
+
+  private getUpdateSubtitle(): string {
+    if (this.isCheckingUpdate) {
+      return '正在检查 GitHub Releases...';
+    }
+    if (this.updateResult === undefined) {
+      return '点击检查 GitHub Releases 新版本';
+    }
+    if (this.updateResult.status === 'has_update' && this.updateResult.latestRelease !== undefined) {
+      return `发现新版本 ${this.updateResult.latestRelease.tagName}（点击查看）`;
+    }
+    return this.updateResult.message;
+  }
+
+  private getLatestRelease(): ShuYoReleaseInfo | undefined {
+    return this.updateResult !== undefined ? this.updateResult.latestRelease : undefined;
+  }
+
+  private getReleaseMetaText(): string {
+    const rel = this.getLatestRelease();
+    if (rel === undefined) {
+      return '';
+    }
+    const dateStr = AppUpdateService.formatReleaseDate(rel.publishedAt);
+    const sizeStr = AppUpdateService.formatFileSize(rel.hapSizeBytes);
+    const parts: string[] = [`当前 v${this.bundleMeta.versionName} → 最新 ${rel.tagName}`];
+    if (dateStr.length > 0) {
+      parts.push(`发布于 ${dateStr}`);
+    }
+    if (rel.hapAssetName.length > 0) {
+      parts.push(sizeStr.length > 0 ? `${rel.hapAssetName} (${sizeStr})` : rel.hapAssetName);
+    }
+    return parts.join(' · ');
+  }
+
+  private getReleaseNotesPreview(): string {
+    const rel = this.getLatestRelease();
+    if (rel === undefined || rel.body.length === 0) {
+      return '暂无更新说明，可前往 GitHub Releases 页面查看完整内容。';
+    }
+    if (rel.body.length > 2000) {
+      return `${rel.body.substring(0, 2000)}\n\n…内容较长，请前往 GitHub Releases 查看完整说明。`;
+    }
+    return rel.body;
+  }
+
+  private async handleCheckForUpdates(): Promise<void> {
+    if (this.isCheckingUpdate) {
+      return;
+    }
+    this.isCheckingUpdate = true;
+    try {
+      const res = await AppUpdateService.checkForUpdates(
+        this.bundleMeta.versionName,
+        this.includeBetaUpdates
+      );
+      this.updateResult = res;
+      if (res.status === 'has_update' && res.latestRelease !== undefined) {
+        this.showUpdateSheet = true;
+      } else {
+        this.getUIContext().getPromptAction().showToast({ message: res.message });
+      }
+    } finally {
+      this.isCheckingUpdate = false;
+    }
+  }
+
+  @Builder
+  private updateSheetBuilder() {
+    Column({ space: 14 }) {
+      Row({ space: 8 }) {
+        Text('发现新版本')
+          .fontSize(19)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.store.colors.textPrimary)
+
+        if (this.getLatestRelease() !== undefined) {
+          Text(this.getLatestRelease()!.tagName)
+            .fontSize(12)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.store.colors.accent)
+            .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+            .borderRadius(8)
+            .backgroundColor(this.store.colors.accentSoft)
+
+          if (this.getLatestRelease()!.isPrerelease) {
+            Text('Beta')
+              .fontSize(11)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.store.colors.warning)
+              .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+              .borderRadius(8)
+              .backgroundColor(this.store.colors.surfaceAlt)
+              .border({ width: 1, color: this.store.colors.warning })
+          }
+        }
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      Text(this.getReleaseMetaText())
+        .fontSize(12)
+        .fontColor(this.store.colors.textTertiary)
+        .width('100%')
+
+      Scroll() {
+        Text(this.getReleaseNotesPreview())
+          .fontSize(13)
+          .lineHeight(20)
+          .fontColor(this.store.colors.textSecondary)
+          .width('100%')
+          .padding(12)
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .borderRadius(12)
+      .backgroundColor(this.store.colors.surfaceAlt)
+      .border({ width: 1, color: this.store.colors.border })
+      .scrollBar(BarState.Auto)
+
+      Button('前往 GitHub Releases 下载')
+        .width('100%')
+        .height(42)
+        .fontSize(14)
+        .fontColor(this.store.colors.onAccent)
+        .backgroundColor(this.store.colors.accent)
+        .borderRadius(12)
+        .onClick(() => {
+          const rel = this.getLatestRelease();
+          const url = rel !== undefined ? rel.releaseUrl : AppUpdateService.releasesPageUrl;
+          NativeSystemService.openExternalUrl(url, this.getUIContext());
+        })
+
+      if (this.getLatestRelease() !== undefined && this.getLatestRelease()!.hapDownloadUrl.length > 0) {
+        Button('复制 HAP 下载链接')
+          .width('100%')
+          .height(38)
+          .fontSize(13)
+          .fontColor(this.store.colors.accent)
+          .backgroundColor(this.store.colors.accentSoft)
+          .borderRadius(12)
+          .onClick(() => {
+            const rel = this.getLatestRelease();
+            if (rel !== undefined && rel.hapDownloadUrl.length > 0) {
+              NativeSystemService.copyToClipboard(rel.hapDownloadUrl);
+              this.getUIContext().getPromptAction().showToast({
+                message: '已复制 HAP 安装包下载链接'
+              });
+            }
+          })
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .padding({ left: 20, right: 20, top: 8, bottom: 24 })
+    .alignItems(HorizontalAlign.Start)
+    .backgroundColor(this.store.colors.surface)
   }
 
   private handleBetaToggle(val: boolean): void {
@@ -667,6 +854,112 @@ export struct SettingsPage {
             .borderRadius(16)
             .backgroundColor(this.store.colors.surface)
             .border({ width: 1, color: this.store.colors.border })
+
+            // App Update Card
+            Column({ space: 12 }) {
+              Text('应用更新')
+                .fontSize(15)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.store.colors.textPrimary)
+
+              Row({ space: 10 }) {
+                Column({ space: 2 }) {
+                  Text('检查更新')
+                    .fontSize(14)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.store.colors.textPrimary)
+                  Text(this.getUpdateSubtitle())
+                    .fontSize(12)
+                    .fontColor(
+                      this.hasFoundUpdate()
+                        ? this.store.colors.accent
+                        : (this.isUpdateCheckError() ? this.store.colors.warning : this.store.colors.textTertiary)
+                    )
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+
+                if (this.isCheckingUpdate) {
+                  LoadingProgress()
+                    .width(22)
+                    .height(22)
+                    .color(this.store.colors.accent)
+                } else {
+                  Button(this.hasFoundUpdate() ? '查看更新' : '检查更新')
+                    .height(30)
+                    .fontSize(12)
+                    .fontColor(this.hasFoundUpdate() ? this.store.colors.onAccent : this.store.colors.accent)
+                    .backgroundColor(this.hasFoundUpdate() ? this.store.colors.accent : this.store.colors.accentSoft)
+                    .borderRadius(15)
+                    .padding({ left: 12, right: 12 })
+                    .onClick(() => {
+                      if (this.hasFoundUpdate()) {
+                        this.showUpdateSheet = true;
+                      } else {
+                        this.handleCheckForUpdates();
+                      }
+                    })
+                }
+              }
+              .width('100%')
+              .onClick(() => {
+                if (this.isCheckingUpdate) {
+                  return;
+                }
+                if (this.hasFoundUpdate()) {
+                  this.showUpdateSheet = true;
+                } else {
+                  this.handleCheckForUpdates();
+                }
+              })
+
+              if (this.isUpdateCheckError()) {
+                Button('直接打开 GitHub Releases')
+                  .height(30)
+                  .fontSize(12)
+                  .fontColor(this.store.colors.accent)
+                  .backgroundColor(this.store.colors.surfaceAlt)
+                  .border({ width: 1, color: this.store.colors.border })
+                  .borderRadius(15)
+                  .padding({ left: 12, right: 12 })
+                  .onClick(() => {
+                    NativeSystemService.openExternalUrl(AppUpdateService.releasesPageUrl, this.getUIContext());
+                  })
+              }
+
+              Divider().color(this.store.colors.border)
+
+              Row() {
+                Column({ space: 2 }) {
+                  Text('接收 Beta 预发布更新')
+                    .fontSize(14)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.store.colors.textPrimary)
+                  Text('包含 GitHub Pre-release 测试版本')
+                    .fontSize(12)
+                    .fontColor(this.store.colors.textTertiary)
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+                Toggle({ type: ToggleType.Switch, isOn: this.includeBetaUpdates })
+                  .selectedColor(this.store.colors.accent)
+                  .onChange((val: boolean) => {
+                    this.handleIncludeBetaToggle(val);
+                  })
+              }
+              .width('100%')
+            }
+            .width('100%')
+            .padding(16)
+            .borderRadius(16)
+            .backgroundColor(this.store.colors.surface)
+            .border({ width: 1, color: this.store.colors.border })
+            .alignItems(HorizontalAlign.Start)
+            .bindSheet($$this.showUpdateSheet, this.updateSheetBuilder(), {
+              height: SheetSize.MEDIUM,
+              dragBar: true,
+              showClose: true
+            })
 
             // About & Logout
             Column({ space: 6 }) {

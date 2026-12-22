@@ -1116,6 +1116,94 @@ export class HttpClientService {
     return firstResp;
   }
 
+  /**
+   * 发起匿名 HTTPS GET 请求：不附带本地 Cookie/Authorization、不触发 WebVPN 代理、不写入 CookieJar。
+   */
+  static async requestAnonymousGet(
+    url: string,
+    extraHeaders?: Record<string, string>,
+    timeoutMs: number = 10000
+  ): Promise<ShuYoHttpResult> {
+    const targetUrl = url.trim();
+    if (!HttpClientService.isHttpsUrl(targetUrl)) {
+      throw new Error('仅允许使用 HTTPS 发起匿名请求');
+    }
+
+    const headerMap: Record<string, string | string[] | undefined> = {};
+    headerMap['user-agent'] = ShuYoConstants.userAgent;
+    if (extraHeaders !== undefined) {
+      const keys = Object.keys(extraHeaders);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i].trim();
+        if (!HttpClientService.isValidHeaderName(k)) {
+          continue;
+        }
+        const lowerK = k.toLowerCase();
+        if (lowerK === 'cookie' || lowerK === 'authorization') {
+          continue;
+        }
+        headerMap[lowerK] = HttpClientService.sanitizeHeaderValue(extraHeaders[k]);
+      }
+    }
+
+    const reqHeaders = headerMap as rcp.RequestHeaders;
+    const req = new rcp.Request(targetUrl, 'GET', reqHeaders, undefined);
+    req.configuration = {
+      security: {
+        remoteValidation: 'system'
+      },
+      transfer: {
+        autoRedirect: false,
+        timeout: {
+          connectMs: timeoutMs,
+          transferMs: timeoutMs
+        }
+      }
+    };
+
+    let resp: rcp.Response;
+    try {
+      resp = await HttpClientService.getOrCreateSession().fetch(req);
+    } catch (fetchErr) {
+      if (HttpClientService.shouldResetSessionOnError(fetchErr as Object)) {
+        HttpClientService.sharedSession = undefined;
+      }
+      throw fetchErr as Error;
+    }
+
+    const rawHdrs = resp.headers as Record<string, string | string[] | undefined>;
+    const normalizedHeaders: Record<string, string> = {};
+    let location = '';
+    const hKeys = Object.keys(rawHdrs);
+    for (let i = 0; i < hKeys.length; i++) {
+      const hk = hKeys[i];
+      const hv = rawHdrs[hk];
+      const lowerK = hk.toLowerCase();
+      if (lowerK === 'set-cookie') {
+        continue;
+      }
+      if (typeof hv === 'string') {
+        normalizedHeaders[lowerK] = hv;
+        if (lowerK === 'location') {
+          location = hv;
+        }
+      } else if (Array.isArray(hv) && hv.length > 0) {
+        normalizedHeaders[lowerK] = hv.join(', ');
+        if (lowerK === 'location') {
+          location = hv[0];
+        }
+      }
+    }
+
+    const bodyStr = HttpClientService.decodeResponseBody(resp);
+    return {
+      statusCode: resp.statusCode,
+      body: bodyStr,
+      headers: normalizedHeaders,
+      location: location
+    };
+  }
+
   static async getWithRedirects(
     url: string,
     maxRedirects: number = 12,
