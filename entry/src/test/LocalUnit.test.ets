@@ -1,7 +1,12 @@
 import { describe, expect, it } from '@ohos/hypium';
 import { ConfigurationConstant } from '@kit.AbilityKit';
+import {
+  ShuYoAsyncRequestGuard,
+  ShuYoCampusAiLifecycleState
+} from '../main/ets/core/PageLifecycleGuards';
 import { RsaEncryptor } from '../main/ets/core/RsaEncryptor';
 import { ShanghaiClock } from '../main/ets/core/ShanghaiClock';
+import { ShuYoThemes } from '../main/ets/core/ShuYoTheme';
 import { ShuYoCampusCardBill, ShuYoScheduleData } from '../main/ets/models/ShuYoModels';
 import { AnnouncementService } from '../main/ets/services/AnnouncementService';
 import { AppUpdateService } from '../main/ets/services/AppUpdateService';
@@ -10,6 +15,7 @@ import { BetaCampusRechargeService } from '../main/ets/services/BetaCampusRechar
 import { CampusAiService } from '../main/ets/services/CampusAiService';
 import { CampusCardService } from '../main/ets/services/CampusCardService';
 import { ChaoxingBookingService } from '../main/ets/services/ChaoxingBookingService';
+import { ClassReminderService } from '../main/ets/services/ClassReminderService';
 import { ExamQueryService } from '../main/ets/services/ExamQueryService';
 import { HttpClientService, ShuYoCookieJar } from '../main/ets/services/HttpClientService';
 import { JsonHelpers } from '../main/ets/services/JsonHelpers';
@@ -18,6 +24,7 @@ import { LibraryFloorPlanLayout } from '../main/ets/services/LibraryFloorPlanLay
 import { NativeSystemService } from '../main/ets/services/NativeSystemService';
 import { OtpTokenService } from '../main/ets/services/OtpTokenService';
 import { ScheduleService } from '../main/ets/services/ScheduleService';
+import { ScheduleWidgetService } from '../main/ets/services/ScheduleWidgetService';
 import { SecureStorageService } from '../main/ets/services/SecureStorageService';
 import { ShuYoConstants } from '../main/ets/core/ShuYoConstants';
 import { ShuYoAppStore } from '../main/ets/store/ShuYoAppStore';
@@ -609,39 +616,17 @@ export default function localUnitTest() {
       expect(AppUpdateService.formatFileSize(3184698)).assertEqual('3.04 MB');
       expect(AppUpdateService.formatFileSize(0)).assertEqual('');
 
-      const sampleJson = JSON.stringify([
-        {
-          tag_name: 'v0.9.0-beta.1',
-          name: 'Beta',
-          draft: false,
-          prerelease: true,
-          html_url: 'https://github.com/rskzayton/ShuYoHarmony/releases/tag/v0.9.0-beta.1',
-          assets: []
-        },
-        {
-          tag_name: 'v0.9.5',
-          name: 'Draft',
-          draft: true,
-          prerelease: false,
-          html_url: 'https://github.com/rskzayton/ShuYoHarmony/releases/tag/v0.9.5',
-          assets: []
-        },
-        {
-          tag_name: 'v0.8.1',
-          name: 'Stable',
-          draft: false,
-          prerelease: false,
-          published_at: '2026-12-22T12:00:00Z',
-          html_url: 'https://github.com/rskzayton/ShuYoHarmony/releases/tag/v0.8.1',
-          assets: [
-            {
-              name: 'ShuYoHarmony-v0.8.1-unsigned.hap',
-              browser_download_url: 'https://github.com/rskzayton/ShuYoHarmony/releases/download/v0.8.1/ShuYoHarmony-v0.8.1-unsigned.hap',
-              size: 3184698
-            }
-          ]
-        }
-      ]);
+      const sampleJson =
+        '[{"tag_name":"v0.9.0-beta.1","name":"Beta","draft":false,"prerelease":true,' +
+        '"html_url":"https://github.com/rskzayton/ShuYoHarmony/releases/tag/v0.9.0-beta.1","assets":[]},' +
+        '{"tag_name":"v0.9.5","name":"Draft","draft":true,"prerelease":false,' +
+        '"html_url":"https://github.com/rskzayton/ShuYoHarmony/releases/tag/v0.9.5","assets":[]},' +
+        '{"tag_name":"v0.8.1","name":"Stable","draft":false,"prerelease":false,' +
+        '"published_at":"2026-12-22T12:00:00Z",' +
+        '"html_url":"https://github.com/rskzayton/ShuYoHarmony/releases/tag/v0.8.1",' +
+        '"assets":[{"name":"ShuYoHarmony-v0.8.1-unsigned.hap",' +
+        '"browser_download_url":"https://github.com/rskzayton/ShuYoHarmony/releases/download/v0.8.1/ShuYoHarmony-v0.8.1-unsigned.hap",' +
+        '"size":3184698}]}]';
       const stableOnly = AppUpdateService.selectBestReleaseFromJson(sampleJson, false);
       expect(stableOnly !== undefined && stableOnly.tagName === 'v0.8.1').assertEqual(true);
       const withBeta = AppUpdateService.selectBestReleaseFromJson(sampleJson, true);
@@ -831,6 +816,395 @@ export default function localUnitTest() {
         .assertEqual(true);
       expect(CampusAiService.isAiAgentPageUrl('https://https-aiagent-shu-edu-cn-443.webvpn.shu.edu.cn/chat/share'))
         .assertEqual(true);
+    });
+  });
+
+  describe('StabilityAndLifecycleRegressionSuite_v0_8_4', () => {
+    it('campusAiLoginReturnRecoveryStateMachine', 0, () => {
+      const state = new ShuYoCampusAiLifecycleState();
+
+      // 1. 未登录进入 AI 页 -> 不启动保活，进入登录态
+      const appearNoAuth = state.onAppear(false, true);
+      expect(appearNoAuth.hasLoginRequired).assertEqual(true);
+      expect(appearNoAuth.shouldStopKeepAlive).assertEqual(true);
+      expect(appearNoAuth.shouldStartKeepAlive).assertEqual(false);
+
+      // 2. 点击去登录并取消返回 -> 维持未登录态，不触发加载或保活
+      state.onOpenLogin();
+      const cancelReturn = state.onPageShown(false, true, 1000);
+      expect(cancelReturn.hasLoginRequired).assertEqual(true);
+      expect(cancelReturn.recoveredFromLogin).assertEqual(false);
+      expect(cancelReturn.shouldLaunchSession).assertEqual(false);
+      expect(cancelReturn.shouldStartKeepAlive).assertEqual(false);
+
+      // 3. 登录成功返回 -> 清除登录需求，等待新挂载 Web 触发加载并开启保活
+      state.onOpenLogin();
+      const loginReturn = state.onPageShown(true, true, 2000);
+      expect(loginReturn.hasLoginRequired).assertEqual(false);
+      expect(loginReturn.recoveredFromLogin).assertEqual(true);
+      expect(loginReturn.shouldLaunchSession).assertEqual(false);
+      expect(loginReturn.shouldStartKeepAlive).assertEqual(true);
+      expect(state.shouldLoadWhenAttached).assertEqual(true);
+
+      const attached = state.onControllerAttached();
+      expect(attached.shouldLaunchSession).assertEqual(true);
+      expect(state.controllerAttached).assertEqual(true);
+      expect(state.shouldLoadWhenAttached).assertEqual(false);
+
+      // 4. 会话中途失效触发 LOGIN_REQUIRED -> 强制复位挂载标记与保活，重登后等待重新挂载
+      const ready = state.onPageReady(3000);
+      expect(ready.shouldStartKeepAlive).assertEqual(true);
+      const expired = state.onLoginRequiredFailure();
+      expect(expired.hasLoginRequired).assertEqual(true);
+      expect(expired.shouldStopKeepAlive).assertEqual(true);
+      expect(state.controllerAttached).assertEqual(false);
+      expect(state.webReady).assertEqual(false);
+
+      const reloginReturn = state.onPageShown(true, true, 4000);
+      expect(reloginReturn.recoveredFromLogin).assertEqual(true);
+      expect(reloginReturn.shouldLaunchSession).assertEqual(false);
+      expect(state.shouldLoadWhenAttached).assertEqual(true);
+      const reattached = state.onControllerAttached();
+      expect(reattached.shouldLaunchSession).assertEqual(true);
+    });
+
+    it('campusAiForegroundBackgroundLifecycleAndGuards', 0, () => {
+      const state = new ShuYoCampusAiLifecycleState();
+      state.onAppear(true, true);
+      state.onControllerAttached();
+      state.onPageReady(10000);
+
+      // 切后台停止保活并通知 Web onInactive
+      const bg = state.onAppForegroundChanged(false, true, 15000);
+      expect(bg.shouldStopKeepAlive).assertEqual(true);
+      expect(bg.shouldNotifyWebInactive).assertEqual(true);
+
+      // 短时间（10s）回前台 -> 重启保活，不立即额外发保活请求
+      const fgShort = state.onAppForegroundChanged(true, true, 25000);
+      expect(fgShort.shouldStartKeepAlive).assertEqual(true);
+      expect(fgShort.shouldNotifyWebActive).assertEqual(true);
+      expect(fgShort.shouldRunKeepAliveNow).assertEqual(false);
+
+      // 长时间（90s）回前台 -> 重启保活并立即触发一次保活续期
+      state.onAppForegroundChanged(false, true, 30000);
+      const fgLong = state.onAppForegroundChanged(true, true, 120000);
+      expect(fgLong.shouldStartKeepAlive).assertEqual(true);
+      expect(fgLong.shouldRunKeepAliveNow).assertEqual(true);
+
+      // 页面隐藏时应用回前台 -> 不启动定时器、不通知 Web
+      state.onPageHidden(125000);
+      const fgWhileHidden = state.onAppForegroundChanged(true, true, 250000);
+      expect(fgWhileHidden.shouldStartKeepAlive).assertEqual(false);
+      expect(fgWhileHidden.shouldRunKeepAliveNow).assertEqual(false);
+      expect(fgWhileHidden.shouldNotifyWebActive).assertEqual(false);
+
+      // 切换为直连模式 -> 停止保活，回前台不再启动
+      state.onPageShown(true, true, 260000);
+      const directMode = state.onSwitchNetworkMode(false);
+      expect(directMode.shouldStopKeepAlive).assertEqual(true);
+      expect(directMode.shouldStartKeepAlive).assertEqual(false);
+      state.onAppForegroundChanged(false, true, 270000);
+      const fgDirect = state.onAppForegroundChanged(true, true, 400000);
+      expect(fgDirect.shouldStartKeepAlive).assertEqual(false);
+      expect(fgDirect.shouldRunKeepAliveNow).assertEqual(false);
+
+      // AsyncRequestGuard 代次保护
+      const guard = new ShuYoAsyncRequestGuard();
+      const g1 = guard.begin();
+      expect(guard.isCurrent(g1)).assertEqual(true);
+      const g2 = guard.begin();
+      expect(guard.isCurrent(g1)).assertEqual(false);
+      expect(guard.isCurrent(g2)).assertEqual(true);
+      guard.invalidate();
+      expect(guard.isCurrent(g2)).assertEqual(false);
+      const g3 = guard.begin();
+      guard.deactivate();
+      expect(guard.isCurrent(g3)).assertEqual(false);
+
+      // NativeSystemService 监听器快照安全分发与异常隔离
+      NativeSystemService.setAppForeground(true);
+      const events: string[] = [];
+      let selfListener: (inForeground: boolean) => void = (_f: boolean) => {};
+      selfListener = (inForeground: boolean) => {
+        events.push(`self:${inForeground ? 1 : 0}`);
+        NativeSystemService.removeForegroundListener(selfListener);
+      };
+      const throwingListener: (inForeground: boolean) => void = () => {
+        events.push('throw');
+        throw new Error('listener failure');
+      };
+      const trailingListener: (inForeground: boolean) => void = (inForeground: boolean) => {
+        events.push(`tail:${inForeground ? 1 : 0}`);
+      };
+      NativeSystemService.addForegroundListener(selfListener);
+      NativeSystemService.addForegroundListener(selfListener);
+      NativeSystemService.addForegroundListener(throwingListener);
+      NativeSystemService.addForegroundListener(trailingListener);
+      NativeSystemService.setAppForeground(false);
+      expect(events.join(',')).assertEqual('self:0,throw,tail:0');
+      events.length = 0;
+      NativeSystemService.setAppForeground(true);
+      expect(events.join(',')).assertEqual('throw,tail:1');
+      NativeSystemService.removeForegroundListener(throwingListener);
+      NativeSystemService.removeForegroundListener(trailingListener);
+    });
+
+    it('appUpdateEvaluateResponsePreventsMisjudgment', 0, () => {
+      // HTML 网关页、空响应、错误对象均不得误判为 up_to_date
+      const htmlRes = AppUpdateService.evaluateReleasesResponse(200, '<html>502 Bad Gateway</html>', '0.8.3', false, 1);
+      expect(htmlRes.status).assertEqual('error');
+      const emptyRes = AppUpdateService.evaluateReleasesResponse(200, '   ', '0.8.3', false, 1);
+      expect(emptyRes.status).assertEqual('error');
+      const objRes = AppUpdateService.evaluateReleasesResponse(200, '{"message":"Not Found"}', '0.8.3', false, 1);
+      expect(objRes.status).assertEqual('error');
+      const malformedArr = AppUpdateService.evaluateReleasesResponse(200, '[{"foo":"bar"}]', '0.8.3', false, 1);
+      expect(malformedArr.status).assertEqual('error');
+
+      // 网络失败（status 0）与限流（403/429）
+      const netErr = AppUpdateService.evaluateReleasesResponse(0, '', '0.8.3', false, 1);
+      expect(netErr.status).assertEqual('error');
+      expect(netErr.message.includes('HTTP 0')).assertEqual(false);
+      expect(AppUpdateService.evaluateReleasesResponse(403, '{}', '0.8.3', false, 1).status).assertEqual('rate_limited');
+      expect(AppUpdateService.evaluateReleasesResponse(429, '{}', '0.8.3', false, 1).status).assertEqual('rate_limited');
+
+      // 非法当前版本不得误判为 has_update
+      const validList = '[{"tag_name":"v0.8.4","draft":false,"prerelease":false,"html_url":"https://github.com/rskzayton/ShuYoHarmony/releases/tag/v0.8.4","assets":[]}]';
+      expect(AppUpdateService.evaluateReleasesResponse(200, validList, '', false, 1).status).assertEqual('error');
+      expect(AppUpdateService.evaluateReleasesResponse(200, validList, 'invalid-ver', false, 1).status).assertEqual('error');
+
+      // 仅含预发布版时，关闭 Beta -> up_to_date，开启 Beta -> has_update
+      const betaOnly = '[{"tag_name":"v0.8.4-beta.1","draft":false,"prerelease":true,"html_url":"https://github.com/rskzayton/ShuYoHarmony/releases/tag/v0.8.4-beta.1","assets":[]}]';
+      expect(AppUpdateService.evaluateReleasesResponse(200, betaOnly, '0.8.3', false, 1).status).assertEqual('up_to_date');
+      expect(AppUpdateService.evaluateReleasesResponse(200, betaOnly, '0.8.3', true, 1).status).assertEqual('has_update');
+
+      // 本地更高预发布版对比远端正式版（关闭 Beta） -> up_to_date
+      const olderStable = '[{"tag_name":"v0.8.3","draft":false,"prerelease":false,"html_url":"https://github.com/rskzayton/ShuYoHarmony/releases/tag/v0.8.3","assets":[]}]';
+      expect(AppUpdateService.evaluateReleasesResponse(200, olderStable, '0.8.4-beta.1', false, 1).status)
+        .assertEqual('up_to_date');
+    });
+
+    it('libraryBookingCrossDeviceSyncReconciliation', 0, () => {
+      const store = new ShuYoAppStore();
+      const nowMs = ShanghaiClock.epochMsForShanghaiTime('2026-12-22', 12, 0);
+      store.libraryBookings = [
+        {
+          id: 'there-1',
+          venueId: 'studySpace',
+          venueName: '宝山24H学习空间',
+          areaId: 'a1',
+          areaName: 'A区',
+          seatId: 's1',
+          seatLabel: 'A001',
+          day: '2026-12-22',
+          beginTime: '2026-12-22 14:00',
+          endTime: '2026-12-22 18:00',
+          status: 'BOOKING',
+          statusLabel: '待签到',
+          canCancel: true,
+          canFinish: false
+        },
+        {
+          id: 'cx:qianweichang:8888',
+          venueId: 'qianweichang',
+          venueName: '钱伟长图书馆',
+          areaId: '401',
+          areaName: '四楼外圈',
+          seatId: '10',
+          seatLabel: '010',
+          day: '2026-12-22',
+          beginTime: '2026-12-22 10:00',
+          endTime: '2026-12-22 18:00',
+          status: 'IN_USE',
+          statusLabel: '在座',
+          canCancel: false,
+          canFinish: true
+        },
+        {
+          id: 'there-2',
+          venueId: 'yanchang',
+          venueName: '延长智能中心',
+          areaId: 'b1',
+          areaName: 'B区',
+          seatId: 's2',
+          seatLabel: 'B002',
+          day: '2026-12-22',
+          beginTime: '2026-12-22 15:00',
+          endTime: '2026-12-22 19:00',
+          status: 'BOOKING',
+          statusLabel: '待签到',
+          canCancel: true,
+          canFinish: false
+        }
+      ];
+
+      // studySpace 与钱伟长同步成功但返回空 -> 远端已消失，分别对账为已取消 / 已退座；yanchang 同步失败保持原状
+      const changed = store.mergeRemoteLibraryBookings(
+        [],
+        ['studySpace', 'qianweichang', 'wenhui', 'jiading'],
+        nowMs
+      );
+      expect(changed).assertEqual(true);
+      const findById = (targetId: string) => store.libraryBookings.find((item) => item.id === targetId);
+      const rec1 = findById('there-1');
+      const rec2 = findById('cx:qianweichang:8888');
+      const rec3 = findById('there-2');
+      expect(rec1 !== undefined && rec1.status === 'CANCEL' && rec1.statusLabel === '已在其他端取消').assertEqual(true);
+      expect(rec2 !== undefined && rec2.status === 'FINISHED' && rec2.statusLabel === '已在其他端退座').assertEqual(true);
+      expect(rec3 !== undefined && rec3.status === 'BOOKING' && rec3.canCancel === true).assertEqual(true);
+
+      // 再次合并相同结果应返回 false（幂等）
+      const changedAgain = store.mergeRemoteLibraryBookings(
+        [],
+        ['studySpace', 'qianweichang', 'wenhui', 'jiading'],
+        nowMs
+      );
+      expect(changedAgain).assertEqual(false);
+
+      // 远端跨端签到状态演进（BOOKING -> IN_USE）以远端权威状态覆盖，且 cx:<id> 跨馆区前缀去重
+      const evolved = store.mergeRemoteLibraryBookings(
+        [
+          {
+            id: 'cx:jiading:9999',
+            venueId: 'jiading',
+            venueName: '嘉定联合馆',
+            areaId: '1',
+            areaName: '一楼',
+            seatId: '001',
+            seatLabel: '001',
+            day: '2026-12-22',
+            beginTime: '2026-12-22 14:00',
+            endTime: '2026-12-22 18:00',
+            status: 'BOOKING',
+            statusLabel: '待签到',
+            canCancel: true,
+            canFinish: false
+          }
+        ],
+        ['jiading'],
+        nowMs
+      );
+      expect(evolved).assertEqual(true);
+      store.mergeRemoteLibraryBookings(
+        [
+          {
+            id: 'cx:qianweichang:9999',
+            venueId: 'qianweichang',
+            venueName: '钱伟长图书馆',
+            areaId: '401',
+            areaName: '四楼',
+            seatId: '001',
+            seatLabel: '001',
+            day: '2026-12-22',
+            beginTime: '2026-12-22 14:00',
+            endTime: '2026-12-22 18:00',
+            status: 'IN_USE',
+            statusLabel: '在座',
+            canCancel: false,
+            canFinish: true
+          }
+        ],
+        ['qianweichang', 'jiading'],
+        nowMs
+      );
+      const matches9999 = store.libraryBookings.filter((item) => ShuYoAppStore.bookingDedupeKey(item.id) === 'cx:9999');
+      expect(matches9999.length).assertEqual(1);
+      expect(matches9999[0].status).assertEqual('IN_USE');
+    });
+
+    it('scheduleHydrationStateAndSessionSafety', 0, () => {
+      const store = new ShuYoAppStore();
+      store.isHydratingSchedule = true;
+      store.isHydratingCampusCard = true;
+      store.ensureSafeFallbackInitialized();
+      expect(store.isHydratingSchedule).assertEqual(false);
+      expect(store.isHydratingCampusCard).assertEqual(false);
+
+      store.isHydratingSchedule = true;
+      store.isHydratingCampusCard = true;
+      store.enterDemoMode();
+      expect(store.isHydratingSchedule).assertEqual(false);
+      expect(store.isHydratingCampusCard).assertEqual(false);
+
+      store.isHydratingSchedule = true;
+      store.replacePrimarySchedule(ScheduleService.loadDemoSchedule());
+      expect(store.isHydratingSchedule).assertEqual(false);
+
+      store.isHydratingSchedule = true;
+      store.isHydratingCampusCard = true;
+      store.logout();
+      expect(store.isHydratingSchedule).assertEqual(false);
+      expect(store.isHydratingCampusCard).assertEqual(false);
+    });
+
+    it('campusCardIncrementalPlanAndLosslessMerge', 0, () => {
+      const fullPlan = CampusCardService.planBillFetchWindows('2026-12-22', 90, '', '', false);
+      expect(fullPlan.isIncremental).assertEqual(false);
+      expect(fullPlan.windows.length).assertEqual(1);
+      expect(fullPlan.totalFetchDays).assertEqual(90);
+
+      const tailPlan = CampusCardService.planBillFetchWindows('2026-12-22', 90, '2026-09-24', '2026-12-20', false);
+      expect(tailPlan.isIncremental).assertEqual(true);
+      expect(tailPlan.windows.length).assertEqual(1);
+      expect(tailPlan.windows[0].startDay).assertEqual('2026-12-18');
+      expect(tailPlan.windows[0].endDay).assertEqual('2026-12-22');
+      expect(tailPlan.totalFetchDays).assertEqual(5);
+
+      const expandPlan = CampusCardService.planBillFetchWindows('2026-12-22', 365, '2026-09-24', '2026-12-20', false);
+      expect(expandPlan.isIncremental).assertEqual(true);
+      expect(expandPlan.windows.length).assertEqual(2);
+      expect(expandPlan.windows[0].startDay).assertEqual('2026-12-18');
+      expect(expandPlan.windows[1].endDay).assertEqual('2026-09-24');
+
+      const shrinkPlan = CampusCardService.planBillFetchWindows('2026-12-22', 30, '2025-12-23', '2026-12-21', false);
+      expect(shrinkPlan.isIncremental).assertEqual(true);
+      expect(shrinkPlan.windows.length).assertEqual(1);
+      expect(shrinkPlan.windows[0].startDay).assertEqual('2026-12-19');
+      expect(shrinkPlan.totalFetchDays).assertEqual(4);
+
+      const existingBills: ShuYoCampusCardBill[] = [
+        { id: 'old-1', merchantName: '一食堂', payTime: '2026-12-10 12:00:00', amount: 12.0 },
+        { id: 'overlap-stale', merchantName: '旧记录', payTime: '2026-12-19 12:00:00', amount: 9.0 }
+      ];
+      const fetchedBills: ShuYoCampusCardBill[] = [
+        { id: 'bill:2026-12-19 12:00:00:超市:5.00:0', merchantName: '超市', payTime: '2026-12-19 12:00:00', amount: 5.0 },
+        { id: 'bill:2026-12-19 12:00:00:超市:5.00:1', merchantName: '超市', payTime: '2026-12-19 12:00:00', amount: 5.0 },
+        { id: 'bill:2026-12-22 08:30:00:早餐:6.50:0', merchantName: '早餐', payTime: '2026-12-22 08:30:00', amount: 6.5 }
+      ];
+      const merged = CampusCardService.mergeIncrementalBills(
+        existingBills,
+        fetchedBills,
+        tailPlan.windows,
+        '2026-09-24'
+      );
+      expect(merged.length).assertEqual(4);
+      expect(merged[0].merchantName).assertEqual('早餐');
+      expect(merged[3].merchantName).assertEqual('一食堂');
+    });
+
+    it('decoupledWidgetPersistAndReminderFingerprint', 0, () => {
+      const sched: ShuYoScheduleData = ScheduleService.loadDemoSchedule();
+      const lightColors = ShuYoThemes.byId(ShuYoThemes.defaultId).colors;
+      const darkColors = ShuYoThemes.byId(ShuYoThemes.systemDarkId).colors;
+
+      ScheduleWidgetService.resetPersistMemo();
+      expect(ScheduleWidgetService.persistSnapshot(sched, '2026-09-07', 16, lightColors, true)).assertEqual(true);
+      expect(ScheduleWidgetService.persistSnapshot(sched, '2026-09-07', 16, lightColors, true)).assertEqual(false);
+      expect(ScheduleWidgetService.persistSnapshot(sched, '2026-09-07', 16, darkColors, true)).assertEqual(true);
+
+      const fp1 = ClassReminderService.buildScheduleFingerprint(sched, '2026-09-07', 16, 15, '2026-09-07');
+      const fp2 = ClassReminderService.buildScheduleFingerprint(sched, '2026-09-07', 16, 15, '2026-09-07');
+      const fpLeadChanged = ClassReminderService.buildScheduleFingerprint(sched, '2026-09-07', 16, 30, '2026-09-07');
+      expect(fp1).assertEqual(fp2);
+      expect(fp1 !== fpLeadChanged).assertEqual(true);
+
+      const store = new ShuYoAppStore();
+      store.campusCardCachedAtMs = 123456;
+      store.campusCardCoveredStartDay = '2026-09-01';
+      store.reminderEnabled = true;
+      store.clearBusinessCaches();
+      expect(store.campusCardCachedAtMs).assertEqual(0);
+      expect(store.campusCardCoveredStartDay).assertEqual('');
+      expect(store.reminderEnabled).assertEqual(true);
     });
   });
 }

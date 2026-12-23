@@ -1,4 +1,9 @@
 import { webview } from '@kit.ArkWeb';
+import {
+  ShuYoAsyncRequestGuard,
+  ShuYoCampusAiLifecycleAction,
+  ShuYoCampusAiLifecycleState
+} from '../../core/PageLifecycleGuards';
 import { ShuYoConstants } from '../../core/ShuYoConstants';
 import { ShuYoGlass, ShuYoMotion } from '../../core/ShuYoMotionGlass';
 import { ShuYoLoginPageParam } from '../../models/ShuYoModels';
@@ -32,41 +37,121 @@ export struct CampusAiPage {
 
   private store: ShuYoAppStore = ShuYoAppStore.instance();
   private webController: webview.WebviewController = new webview.WebviewController();
+  private lifecycleState: ShuYoCampusAiLifecycleState = new ShuYoCampusAiLifecycleState();
+  private requestGuard: ShuYoAsyncRequestGuard = new ShuYoAsyncRequestGuard();
   private keepAliveTimerId: number = -1;
-  private launchGeneration: number = 0;
   private recoveryCount: number = 0;
   private isRecovering: boolean = false;
-  private controllerAttached: boolean = false;
-  private shouldLoadWhenAttached: boolean = false;
+  private isKeepAliveRunning: boolean = false;
+  private appVisibilityListener: (inForeground: boolean) => void = (inForeground: boolean) => {
+    const action = this.lifecycleState.onAppForegroundChanged(
+      inForeground,
+      this.hasValidAuth(),
+      Date.now()
+    );
+    this.applyLifecycleAction(action);
+  };
 
   aboutToAppear(): void {
-    if (this.store.isDemoMode || !ShuYoCookieJar.hasCookie(ShuYoConstants.ssoBaseUrl, 'SHU_OAUTH2')) {
-      this.hasLoginRequired = true;
-      this.statusText = '请先登录统一身份认证后使用校内大模型';
-      return;
-    }
-    this.shouldLoadWhenAttached = true;
-    this.startKeepAliveTimer();
+    this.requestGuard.activate();
+    NativeSystemService.addForegroundListener(this.appVisibilityListener);
+    const action = this.lifecycleState.onAppear(
+      this.hasValidAuth(),
+      NativeSystemService.isAppForeground()
+    );
+    this.applyLifecycleAction(action);
   }
 
   aboutToDisappear(): void {
-    this.stopKeepAliveTimer();
-    this.launchGeneration++;
+    this.requestGuard.deactivate();
+    NativeSystemService.removeForegroundListener(this.appVisibilityListener);
+    this.isRecovering = false;
+    this.isKeepAliveRunning = false;
+    const action = this.lifecycleState.onDisappear();
+    this.applyLifecycleAction(action);
+  }
+
+  private hasValidAuth(): boolean {
+    return !this.store.isDemoMode && ShuYoCookieJar.hasCookie(ShuYoConstants.ssoBaseUrl, 'SHU_OAUTH2');
+  }
+
+  private applyLifecycleAction(action: ShuYoCampusAiLifecycleAction): void {
+    this.hasLoginRequired = action.hasLoginRequired;
+    if (action.hasLoginRequired) {
+      this.isPreparing = false;
+      this.isWebLoading = false;
+      this.webReady = false;
+      this.errorMessage = '';
+      this.statusText = '请先登录统一身份认证后使用校内大模型';
+    }
+    if (action.recoveredFromLogin) {
+      this.errorMessage = '';
+      this.recoveryCount = 0;
+      this.webReady = false;
+      this.statusText = '登录已恢复，正在连接校内大模型...';
+    }
+    if (action.shouldStopKeepAlive) {
+      this.stopKeepAliveTimer();
+    }
+    if (action.shouldStartKeepAlive) {
+      this.startKeepAliveTimer();
+    }
+    if (action.shouldNotifyWebInactive) {
+      try {
+        this.webController.onInactive();
+      } catch (_err) {
+        // 忽略 ArkWeb 控制器未就绪时的暂停异常
+      }
+    }
+    if (action.shouldNotifyWebActive) {
+      try {
+        this.webController.onActive();
+      } catch (_err) {
+        // 忽略 ArkWeb 控制器未就绪时的恢复异常
+      }
+    }
+    if (action.shouldLaunchSession) {
+      this.launchModelSession(false);
+    } else if (action.shouldRunKeepAliveNow) {
+      this.runKeepAliveCheck();
+    }
   }
 
   private startKeepAliveTimer(): void {
     this.stopKeepAliveTimer();
     // 每 4 分钟静默校验并续期 WebVPN 令牌，确保长对话过程中持续可用
     this.keepAliveTimerId = setInterval(() => {
-      if (!this.useWebVpnMode || this.hasLoginRequired) {
+      this.runKeepAliveCheck();
+    }, 240000);
+  }
+
+  private runKeepAliveCheck(): void {
+    if (this.isKeepAliveRunning || !this.useWebVpnMode || !this.lifecycleState.isActiveForeground()) {
+      return;
+    }
+    if (!this.hasValidAuth()) {
+      this.applyLifecycleAction(this.lifecycleState.onLoginRequiredFailure());
+      return;
+    }
+    const gen = this.requestGuard.currentGeneration();
+    this.isKeepAliveRunning = true;
+    CampusAiService.refreshWebVpnKeepAlive(false).then((ok: boolean) => {
+      if (!this.requestGuard.isCurrent(gen) ||
+        !this.useWebVpnMode ||
+        !this.lifecycleState.isActiveForeground()) {
         return;
       }
-      CampusAiService.refreshWebVpnKeepAlive(false).then((ok: boolean) => {
-        if (ok && this.webReady && this.errorMessage.length === 0) {
+      if (ok) {
+        this.lifecycleState.onKeepAliveSuccess(Date.now());
+        if (this.webReady && this.errorMessage.length === 0) {
           this.statusText = `已连接 · ${this.selectedModel === 'R1' ? 'DeepSeek R1' : 'DeepSeek V3'} · WebVPN 保活正常`;
         }
-      }).catch(() => {});
-    }, 240000);
+      } else if (!this.hasValidAuth()) {
+        this.applyLifecycleAction(this.lifecycleState.onLoginRequiredFailure());
+      }
+    }).catch(() => {}).finally(() => {
+      this.isKeepAliveRunning = false;
+    });
   }
 
   private stopKeepAliveTimer(): void {
@@ -85,21 +170,18 @@ export struct CampusAiPage {
   }
 
   private openLogin(): void {
+    this.lifecycleState.onOpenLogin();
     const param: ShuYoLoginPageParam = { sourceLabel: 'campusAi' };
     this.navStack.pushDestination({ name: 'NativeLoginPage', param: param });
   }
 
   private async launchModelSession(forceRefreshWebVpn: boolean): Promise<void> {
-    if (this.store.isDemoMode || !ShuYoCookieJar.hasCookie(ShuYoConstants.ssoBaseUrl, 'SHU_OAUTH2')) {
-      this.hasLoginRequired = true;
-      this.isPreparing = false;
-      this.isWebLoading = false;
-      this.errorMessage = '';
-      this.statusText = '请先登录统一身份认证后使用校内大模型';
+    if (!this.hasValidAuth()) {
+      this.applyLifecycleAction(this.lifecycleState.onLoginRequiredFailure());
       return;
     }
 
-    const gen = ++this.launchGeneration;
+    const gen = this.requestGuard.begin();
     this.hasLoginRequired = false;
     this.errorMessage = '';
     this.isPreparing = true;
@@ -114,27 +196,33 @@ export struct CampusAiPage {
         this.useWebVpnMode,
         forceRefreshWebVpn
       );
-      if (gen !== this.launchGeneration) {
+      if (!this.requestGuard.isCurrent(gen) || !this.lifecycleState.isPageVisible) {
         return;
       }
       this.isPreparing = false;
       if (!res.ok) {
         this.isWebLoading = false;
         if (res.failure === ShuYoAiFailure.LOGIN_REQUIRED) {
-          this.hasLoginRequired = true;
+          this.applyLifecycleAction(this.lifecycleState.onLoginRequiredFailure());
         }
         this.errorMessage = res.message;
         this.statusText = res.message;
         return;
       }
 
-      if (!this.controllerAttached) {
-        this.shouldLoadWhenAttached = true;
+      if (!this.lifecycleState.controllerAttached) {
+        this.lifecycleState.shouldLoadWhenAttached = true;
         return;
       }
-      this.webController.loadUrl(res.targetUrl);
+      try {
+        this.webController.loadUrl(res.targetUrl);
+      } catch (_err) {
+        this.isWebLoading = false;
+        this.errorMessage = '加载校内大模型页面失败，请点击「刷新会话」重试';
+        this.statusText = this.errorMessage;
+      }
     } catch (_err) {
-      if (gen !== this.launchGeneration) {
+      if (!this.requestGuard.isCurrent(gen)) {
         return;
       }
       this.isPreparing = false;
@@ -181,12 +269,11 @@ export struct CampusAiPage {
     }
     this.useWebVpnMode = enableWebVpn;
     this.recoveryCount = 0;
-    if (enableWebVpn) {
-      this.startKeepAliveTimer();
-    } else {
-      this.stopKeepAliveTimer();
+    const action = this.lifecycleState.onSwitchNetworkMode(enableWebVpn);
+    this.applyLifecycleAction(action);
+    if (!this.hasLoginRequired) {
+      this.launchModelSession(false);
     }
-    this.launchModelSession(false);
   }
 
   build() {
@@ -333,16 +420,16 @@ export struct CampusAiPage {
               .geolocationAccess(false)
               .mixedMode(MixedMode.None)
               .onControllerAttached(() => {
-                this.controllerAttached = true;
                 try {
                   this.webController.setCustomUserAgent(ShuYoConstants.userAgent);
                 } catch (_err) {
                   // 忽略自定义 UA 设置异常
                 }
-                if (this.shouldLoadWhenAttached) {
-                  this.shouldLoadWhenAttached = false;
-                  this.launchModelSession(false);
-                }
+                const action = this.lifecycleState.onControllerAttached();
+                this.applyLifecycleAction(action);
+              })
+              .onDisAppear(() => {
+                this.lifecycleState.onWebDisappeared();
               })
               .onLoadIntercept((event: OnLoadInterceptEvent): boolean => {
                 const reqUrl = event.data.getRequestUrl().trim();
@@ -380,6 +467,7 @@ export struct CampusAiPage {
                   this.webReady = true;
                   this.recoveryCount = 0;
                   this.errorMessage = '';
+                  this.applyLifecycleAction(this.lifecycleState.onPageReady(Date.now()));
                   const modelName = this.selectedModel === 'R1' ? 'DeepSeek R1' : 'DeepSeek V3';
                   const chText = this.useWebVpnMode ? 'WebVPN 持续保活中' : '校园网直连';
                   this.statusText = event.url.includes('/chat/share')
@@ -429,6 +517,20 @@ export struct CampusAiPage {
       .backgroundColor(this.store.colors.background)
     }
     .hideTitleBar(true)
+    .onShown(() => {
+      const action = this.lifecycleState.onPageShown(
+        this.hasValidAuth(),
+        NativeSystemService.isAppForeground(),
+        Date.now()
+      );
+      this.applyLifecycleAction(action);
+    })
+    .onHidden(() => {
+      this.requestGuard.invalidate();
+      this.isPreparing = false;
+      const action = this.lifecycleState.onPageHidden(Date.now());
+      this.applyLifecycleAction(action);
+    })
     .onReady((ctx: NavDestinationContext) => {
       this.navStack = ctx.pathStack;
     })

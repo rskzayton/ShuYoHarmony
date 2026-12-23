@@ -1,3 +1,4 @@
+import { ShuYoAsyncRequestGuard } from '../../core/PageLifecycleGuards';
 import { ShuYoGlass } from '../../core/ShuYoMotionGlass';
 import {
   ShuYoLibraryArea,
@@ -10,6 +11,7 @@ import {
   LibraryFloorPlanLayout,
   ShuYoFloorPlanPoint
 } from '../../services/LibraryFloorPlanLayout';
+import { NativeSystemService } from '../../services/NativeSystemService';
 import { LibraryFloorPlanView, LibrarySeatTicketCard } from '../../components/LibraryFloorPlanView';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { ShuYoEmptyState, ShuYoTopBar } from '../../components/ShuYoCommonViews';
@@ -68,17 +70,52 @@ export struct LibraryBookingPage {
   @Local previewOffsetY: number = 0;
 
   private store: ShuYoAppStore = ShuYoAppStore.instance();
-  private loadGeneration: number = 0;
+  private seatLoadGuard: ShuYoAsyncRequestGuard = new ShuYoAsyncRequestGuard();
+  private bookingSyncGuard: ShuYoAsyncRequestGuard = new ShuYoAsyncRequestGuard();
+  private isPageVisible: boolean = false;
+  private lastRemoteBookingsSyncMs: number = 0;
   private previewPinchStart: number = 1.0;
   private previewPanStartX: number = 0;
   private previewPanStartY: number = 0;
   private readonly todayStr: string = LibraryBookingService.todayDateStr();
   private readonly tomorrowStr: string = LibraryBookingService.tomorrowDateStr();
+  private appVisibilityListener: (inForeground: boolean) => void = (inForeground: boolean) => {
+    if (inForeground && this.isPageVisible && !this.store.isDemoMode) {
+      if (Date.now() - this.lastRemoteBookingsSyncMs >= 5000) {
+        this.syncRemoteBookings(false, true);
+      }
+    }
+  };
 
   aboutToAppear(): void {
+    this.seatLoadGuard.activate();
+    this.bookingSyncGuard.activate();
+    this.isPageVisible = true;
+    NativeSystemService.addForegroundListener(this.appVisibilityListener);
     this.selectedAreaIdx = this.getCurrentVenue().id === 'studySpace' ? -1 : 0;
-    this.store.ensureBookingsLoadedAsync().catch(() => {});
+    this.store.ensureBookingsLoadedAsync().then(() => {
+      if (this.bookingSyncGuard.isActive() && !this.store.isDemoMode) {
+        this.syncRemoteBookings(false, true);
+      }
+    }).catch(() => {});
     this.reloadSeatAvailability();
+  }
+
+  aboutToDisappear(): void {
+    this.isPageVisible = false;
+    this.seatLoadGuard.deactivate();
+    this.bookingSyncGuard.deactivate();
+    NativeSystemService.removeForegroundListener(this.appVisibilityListener);
+    this.isLoadingSeats = false;
+    this.isSyncingMyBookings = false;
+  }
+
+  private showToast(msg: string): void {
+    try {
+      this.getUIContext().getPromptAction().showToast({ message: msg });
+    } catch (_err) {
+      // 忽略页面退出后的提示异常
+    }
   }
 
   private getCurrentVenue(): ShuYoLibraryVenue {
@@ -180,7 +217,7 @@ export struct LibraryBookingPage {
   }
 
   private async reloadSeatAvailability(): Promise<void> {
-    const gen = ++this.loadGeneration;
+    const gen = this.seatLoadGuard.begin();
     this.isLoadingSeats = true;
     const venue = this.getCurrentVenue();
     const res = await LibraryBookingService.fetchAreasAndSeatsForSlot(
@@ -193,7 +230,7 @@ export struct LibraryBookingPage {
       this.store.isDemoMode,
       this.store.useWebVpn
     );
-    if (gen !== this.loadGeneration) {
+    if (!this.seatLoadGuard.isCurrent(gen)) {
       return;
     }
     this.areas = res.areas;
@@ -474,18 +511,39 @@ export struct LibraryBookingPage {
     }
   }
 
-  private async syncRemoteBookings(): Promise<void> {
+  private async syncRemoteBookings(showToast: boolean = false, reloadSeatsIfChanged: boolean = false): Promise<void> {
     if (this.store.isDemoMode || this.isSyncingMyBookings) {
       return;
     }
+    const gen = this.bookingSyncGuard.begin();
     this.isSyncingMyBookings = true;
     try {
-      const remoteList = await LibraryBookingService.fetchMyBookings(this.store.useWebVpn);
-      if (remoteList.length > 0) {
-        this.store.mergeRemoteLibraryBookings(remoteList);
+      await this.store.ensureBookingsLoadedAsync();
+      if (!this.bookingSyncGuard.isCurrent(gen)) {
+        return;
+      }
+      const res = await LibraryBookingService.fetchMyBookingsWithMeta(this.store.useWebVpn);
+      if (!this.bookingSyncGuard.isCurrent(gen)) {
+        return;
+      }
+      if (res.hasAnySuccess) {
+        const changed = this.store.mergeRemoteLibraryBookings(res.records, res.syncedVenueIds);
+        this.lastRemoteBookingsSyncMs = Date.now();
+        if (reloadSeatsIfChanged && changed && this.activeTabMode === 0) {
+          await this.reloadSeatAvailability();
+        }
+        if (showToast) {
+          this.showToast(res.failedVenueIds.length > 0
+            ? '部分场馆同步失败，已保留本地记录'
+            : '已同步最新预约状态');
+        }
+      } else if (showToast) {
+        this.showToast('暂时无法连接预约系统，已保留本地记录');
       }
     } finally {
-      this.isSyncingMyBookings = false;
+      if (this.bookingSyncGuard.isCurrent(gen)) {
+        this.isSyncingMyBookings = false;
+      }
     }
   }
 
@@ -1588,7 +1646,7 @@ export struct LibraryBookingPage {
                 .padding({ left: 10, right: 10 })
                 .enabled(!this.isSyncingMyBookings)
                 .onClick(() => {
-                  this.syncRemoteBookings();
+                  this.syncRemoteBookings(true, true);
                 })
             }
             .width('100%')
@@ -1846,6 +1904,15 @@ export struct LibraryBookingPage {
       })
     }
     .hideTitleBar(true)
+    .onShown(() => {
+      this.isPageVisible = true;
+      if (!this.store.isDemoMode && Date.now() - this.lastRemoteBookingsSyncMs >= 5000) {
+        this.syncRemoteBookings(false, true);
+      }
+    })
+    .onHidden(() => {
+      this.isPageVisible = false;
+    })
     .onReady((ctx: NavDestinationContext) => {
       this.navStack = ctx.pathStack;
     })

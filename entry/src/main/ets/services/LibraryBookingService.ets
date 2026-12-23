@@ -52,6 +52,13 @@ export interface ShuYoLibraryBookResult {
   record?: ShuYoLibraryBookingRecord;
 }
 
+export interface ShuYoLibraryBookingsSyncResult {
+  records: ShuYoLibraryBookingRecord[];
+  syncedVenueIds: string[];
+  failedVenueIds: string[];
+  hasAnySuccess: boolean;
+}
+
 interface ShuYoAreaSeatBuildSpec {
   prefix: string;
   count: number;
@@ -81,6 +88,9 @@ export class LibraryBookingService {
     '16:00', '16:30', '17:00', '17:30', '18:00', '18:30', '19:00', '19:30',
     '20:00', '20:30', '21:00', '21:30', '22:00'
   ];
+
+  static readonly thereVenueIds: string[] = ['studySpace', 'library', 'yanchang', 'scienceArt'];
+  static readonly chaoxingVenueIds: string[] = ['qianweichang', 'wenhui', 'jiading'];
 
   private static readonly venueMetaMap: Map<string, ShuYoVenueMeta> = LibraryBookingService.buildVenueMetaMap();
   private static thereSessionIds: Map<string, string> = new Map<string, string>();
@@ -1914,23 +1924,28 @@ export class LibraryBookingService {
   }
 
   /**
-   * 同步远端“我的预约”记录（there 与超星系统）。
+   * 同步远端“我的预约”记录并返回各场馆成功/失败元数据，用于安全的跨端状态对账。
    */
-  static async fetchMyBookings(useWebVpn: boolean): Promise<ShuYoLibraryBookingRecord[]> {
+  static async fetchMyBookingsWithMeta(useWebVpn: boolean): Promise<ShuYoLibraryBookingsSyncResult> {
     const out: ShuYoLibraryBookingRecord[] = [];
+    const syncedVenueIds: string[] = [];
+    const failedVenueIds: string[] = [];
     const seenIds = new Set<string>();
     const nowMs = Date.now();
 
     // 拉取 there 全部 4 个场馆的近期预约（/api/v3/my/bookings/recent）
-    const thereVenueIds: string[] = ['studySpace', 'library', 'yanchang', 'scienceArt'];
-    for (let v = 0; v < thereVenueIds.length; v++) {
-      const venueId = thereVenueIds[v];
+    for (let v = 0; v < LibraryBookingService.thereVenueIds.length; v++) {
+      const venueId = LibraryBookingService.thereVenueIds[v];
       try {
         const session = await LibraryBookingService.ensureThereSession(venueId, useWebVpn);
         if (session.failure !== ShuYoThereFailure.NONE) {
+          failedVenueIds.push(venueId);
           if (session.failure === ShuYoThereFailure.LOGIN_REQUIRED ||
             session.failure === ShuYoThereFailure.WEBVPN_EXPIRED ||
             session.failure === ShuYoThereFailure.UNREACHABLE) {
+            for (let rest = v + 1; rest < LibraryBookingService.thereVenueIds.length; rest++) {
+              failedVenueIds.push(LibraryBookingService.thereVenueIds[rest]);
+            }
             break;
           }
           continue;
@@ -1942,8 +1957,10 @@ export class LibraryBookingService {
           '/api/v3/my/bookings/recent'
         );
         if (respJson === undefined) {
+          failedVenueIds.push(venueId);
           continue;
         }
+        syncedVenueIds.push(venueId);
         const dataVal: Object = respJson['data'];
         const dataObj = JsonHelpers.asObject(dataVal);
         const list: Object[] = Array.isArray(dataVal)
@@ -1968,23 +1985,47 @@ export class LibraryBookingService {
           }
         }
       } catch (_err) {
-        // 单个场馆不可达时继续尝试其余场馆
+        failedVenueIds.push(venueId);
       }
     }
 
     // 拉取超星场馆预约
     try {
-      const cxList = await ChaoxingBookingService.fetchMyBookings();
-      for (let i = 0; i < cxList.length; i++) {
-        const rec = cxList[i];
-        if (!seenIds.has(rec.id)) {
-          seenIds.add(rec.id);
-          out.push(rec);
+      const cxRes = await ChaoxingBookingService.fetchMyBookingsWithStatus();
+      if (cxRes.ok) {
+        for (let i = 0; i < LibraryBookingService.chaoxingVenueIds.length; i++) {
+          syncedVenueIds.push(LibraryBookingService.chaoxingVenueIds[i]);
+        }
+        for (let i = 0; i < cxRes.records.length; i++) {
+          const rec = cxRes.records[i];
+          if (!seenIds.has(rec.id)) {
+            seenIds.add(rec.id);
+            out.push(rec);
+          }
+        }
+      } else {
+        for (let i = 0; i < LibraryBookingService.chaoxingVenueIds.length; i++) {
+          failedVenueIds.push(LibraryBookingService.chaoxingVenueIds[i]);
         }
       }
     } catch (_err) {
-      // 超星不可达时忽略
+      for (let i = 0; i < LibraryBookingService.chaoxingVenueIds.length; i++) {
+        failedVenueIds.push(LibraryBookingService.chaoxingVenueIds[i]);
+      }
     }
-    return out;
+    return {
+      records: out,
+      syncedVenueIds: syncedVenueIds,
+      failedVenueIds: failedVenueIds,
+      hasAnySuccess: syncedVenueIds.length > 0
+    };
+  }
+
+  /**
+   * 同步远端“我的预约”记录（there 与超星系统）。
+   */
+  static async fetchMyBookings(useWebVpn: boolean): Promise<ShuYoLibraryBookingRecord[]> {
+    const res = await LibraryBookingService.fetchMyBookingsWithMeta(useWebVpn);
+    return res.records;
   }
 }

@@ -48,7 +48,7 @@ export interface ShuYoUpdateCheckResult {
  */
 export class AppUpdateService {
   static readonly releasesApiUrl: string =
-    'https://api.github.com/repos/rskzayton/ShuYoHarmony/releases?per_page=10';
+    'https://api.github.com/repos/rskzayton/ShuYoHarmony/releases?per_page=30';
   static readonly releasesPageUrl: string = 'https://github.com/rskzayton/ShuYoHarmony/releases';
   private static readonly releasesPrefixUrl: string = 'https://github.com/rskzayton/ShuYoHarmony/releases/';
   private static readonly assetDownloadPrefixUrl: string =
@@ -322,6 +322,141 @@ export class AppUpdateService {
   }
 
   /**
+   * 对 GitHub Releases 响应进行严格校验并输出更新判断结果，避免将非数组/网关页/非法版本号误判为最新或有更新。
+   */
+  static evaluateReleasesResponse(
+    statusCode: number,
+    rawBody: string,
+    currentVersion: string,
+    includeBeta: boolean,
+    checkedAtMs: number = Date.now()
+  ): ShuYoUpdateCheckResult {
+    if (statusCode === 0) {
+      return {
+        status: 'error',
+        currentVersion: currentVersion,
+        includeBeta: includeBeta,
+        message: '连接 GitHub 失败，请检查网络或直接访问 Releases 页面',
+        checkedAtMs: checkedAtMs
+      };
+    }
+    if (statusCode === 403 || statusCode === 429) {
+      return {
+        status: 'rate_limited',
+        currentVersion: currentVersion,
+        includeBeta: includeBeta,
+        message: 'GitHub 接口请求受限，请稍后重试或直接打开 Releases 页面',
+        checkedAtMs: checkedAtMs
+      };
+    }
+    if (statusCode !== 200) {
+      return {
+        status: 'error',
+        currentVersion: currentVersion,
+        includeBeta: includeBeta,
+        message: `检查更新失败（HTTP ${statusCode}），可前往 GitHub Releases 查看`,
+        checkedAtMs: checkedAtMs
+      };
+    }
+
+    const curParsed = AppUpdateService.parseSemVer(currentVersion);
+    if (!curParsed.valid) {
+      return {
+        status: 'error',
+        currentVersion: currentVersion,
+        includeBeta: includeBeta,
+        message: '当前应用版本号格式异常，无法自动比对更新',
+        checkedAtMs: checkedAtMs
+      };
+    }
+
+    const trimmedBody = rawBody.trim();
+    if (trimmedBody.length === 0) {
+      return {
+        status: 'error',
+        currentVersion: currentVersion,
+        includeBeta: includeBeta,
+        message: '更新信息格式异常，请稍后重试或前往 GitHub Releases 查看',
+        checkedAtMs: checkedAtMs
+      };
+    }
+
+    let parsedRaw: Object;
+    try {
+      parsedRaw = JSON.parse(trimmedBody) as Object;
+    } catch (_err) {
+      return {
+        status: 'error',
+        currentVersion: currentVersion,
+        includeBeta: includeBeta,
+        message: '更新信息格式异常，请稍后重试或前往 GitHub Releases 查看',
+        checkedAtMs: checkedAtMs
+      };
+    }
+
+    if (!Array.isArray(parsedRaw)) {
+      return {
+        status: 'error',
+        currentVersion: currentVersion,
+        includeBeta: includeBeta,
+        message: '更新信息格式异常，请稍后重试或前往 GitHub Releases 查看',
+        checkedAtMs: checkedAtMs
+      };
+    }
+
+    const arr = parsedRaw as Object[];
+    let validTagEntryCount = 0;
+    for (let i = 0; i < arr.length; i++) {
+      const obj = JsonHelpers.asObject(arr[i]);
+      if (obj !== undefined && typeof obj['tag_name'] === 'string' && (obj['tag_name'] as string).trim().length > 0) {
+        validTagEntryCount++;
+      }
+    }
+    if (arr.length > 0 && validTagEntryCount === 0) {
+      return {
+        status: 'error',
+        currentVersion: currentVersion,
+        includeBeta: includeBeta,
+        message: '更新信息格式异常，请稍后重试或前往 GitHub Releases 查看',
+        checkedAtMs: checkedAtMs
+      };
+    }
+
+    const best = AppUpdateService.selectBestReleaseFromJson(trimmedBody, includeBeta);
+    if (best === undefined) {
+      return {
+        status: 'up_to_date',
+        currentVersion: currentVersion,
+        includeBeta: includeBeta,
+        message: includeBeta
+          ? '暂未找到可用的发布版本'
+          : '暂无正式版更新，可开启 Beta 通道或前往 Releases 查看',
+        checkedAtMs: checkedAtMs
+      };
+    }
+
+    if (AppUpdateService.compareSemVer(best.version, currentVersion) > 0) {
+      return {
+        status: 'has_update',
+        currentVersion: currentVersion,
+        includeBeta: includeBeta,
+        latestRelease: best,
+        message: `发现新版本 ${best.tagName}`,
+        checkedAtMs: checkedAtMs
+      };
+    }
+
+    return {
+      status: 'up_to_date',
+      currentVersion: currentVersion,
+      includeBeta: includeBeta,
+      latestRelease: best,
+      message: `当前已是最新版本（v${currentVersion}）`,
+      checkedAtMs: checkedAtMs
+    };
+  }
+
+  /**
    * 检查 GitHub Releases 是否存在更高版本。
    */
   static async checkForUpdates(currentVersion: string, includeBeta: boolean): Promise<ShuYoUpdateCheckResult> {
@@ -336,55 +471,13 @@ export class AppUpdateService {
         headers,
         10000
       );
-      if (resp.statusCode === 403 || resp.statusCode === 429) {
-        return {
-          status: 'rate_limited',
-          currentVersion: currentVersion,
-          includeBeta: includeBeta,
-          message: 'GitHub 接口请求受限，请稍后重试或直接打开 Releases 页面',
-          checkedAtMs: checkedAtMs
-        };
-      }
-      if (resp.statusCode !== 200) {
-        return {
-          status: 'error',
-          currentVersion: currentVersion,
-          includeBeta: includeBeta,
-          message: `检查更新失败（HTTP ${resp.statusCode}），可前往 GitHub Releases 查看`,
-          checkedAtMs: checkedAtMs
-        };
-      }
-
-      const best = AppUpdateService.selectBestReleaseFromJson(resp.body, includeBeta);
-      if (best === undefined) {
-        return {
-          status: 'up_to_date',
-          currentVersion: currentVersion,
-          includeBeta: includeBeta,
-          message: '未找到可用的发布版本，当前已是最新',
-          checkedAtMs: checkedAtMs
-        };
-      }
-
-      if (AppUpdateService.compareSemVer(best.version, currentVersion) > 0) {
-        return {
-          status: 'has_update',
-          currentVersion: currentVersion,
-          includeBeta: includeBeta,
-          latestRelease: best,
-          message: `发现新版本 ${best.tagName}`,
-          checkedAtMs: checkedAtMs
-        };
-      }
-
-      return {
-        status: 'up_to_date',
-        currentVersion: currentVersion,
-        includeBeta: includeBeta,
-        latestRelease: best,
-        message: `当前已是最新版本（v${currentVersion}）`,
-        checkedAtMs: checkedAtMs
-      };
+      return AppUpdateService.evaluateReleasesResponse(
+        resp.statusCode,
+        resp.body,
+        currentVersion,
+        includeBeta,
+        checkedAtMs
+      );
     } catch (_err) {
       return {
         status: 'error',

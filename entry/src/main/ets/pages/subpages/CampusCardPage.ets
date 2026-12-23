@@ -20,7 +20,7 @@ export struct CampusCardPage {
 
   aboutToAppear(): void {
     if (!this.store.isDemoMode && this.store.isLoggedIn && !this.store.isSyncingCampusCard) {
-      this.refreshCard(false);
+      this.store.syncCampusCardIfNeeded().catch(() => {});
     }
   }
 
@@ -40,6 +40,9 @@ export struct CampusCardPage {
   private getBalanceDisplay(): string {
     if (this.store.cardInfo.isLoaded) {
       return `¥ ${this.store.cardInfo.balance.toFixed(2)}`;
+    }
+    if (this.store.isHydratingCampusCard) {
+      return '读取中...';
     }
     if (this.store.isSyncingCampusCard) {
       return '查询中...';
@@ -95,9 +98,18 @@ export struct CampusCardPage {
   @Computed
   get filteredBills(): ShuYoCampusCardBill[] {
     const _rev = this.store.cardRevision;
+    const cutoffDay = !this.store.isDemoMode
+      ? CampusCardService.computeRangeStartDay(this.store.campusCardRangeDays)
+      : '';
     const out: ShuYoCampusCardBill[] = [];
     for (let i = 0; i < this.store.cardBills.length; i++) {
       const b = this.store.cardBills[i];
+      if (cutoffDay.length >= 10) {
+        const day = b.payTime.trim().substring(0, 10);
+        if (day.length >= 10 && day < cutoffDay) {
+          continue;
+        }
+      }
       if (this.filterType === 'spend' && b.amount <= 0) {
         continue;
       }
@@ -129,7 +141,7 @@ export struct CampusCardPage {
   }
 
   private async refreshCard(showToast: boolean): Promise<void> {
-    const msg = await this.store.syncCampusCard();
+    const msg = await this.store.syncCampusCard(undefined, false);
     if (showToast) {
       try {
         this.getUIContext().getPromptAction().showToast({ message: msg });
@@ -143,7 +155,7 @@ export struct CampusCardPage {
     if (this.store.campusCardRangeDays === days && this.store.cardInfo.isLoaded) {
       return;
     }
-    const msg = await this.store.syncCampusCard(days);
+    const msg = await this.store.syncCampusCardIfNeeded(days);
     try {
       this.getUIContext().getPromptAction().showToast({ message: msg });
     } catch (_err) {

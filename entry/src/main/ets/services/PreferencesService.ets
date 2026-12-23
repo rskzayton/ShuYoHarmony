@@ -7,6 +7,10 @@ export class PreferencesService {
   private static prefs: preferences.Preferences | undefined = undefined;
   private static flushTimerId: number = -1;
 
+  static isInitialized(): boolean {
+    return PreferencesService.prefs !== undefined;
+  }
+
   static init(context: common.Context): void {
     try {
       PreferencesService.prefs = preferences.getPreferencesSync(context, {

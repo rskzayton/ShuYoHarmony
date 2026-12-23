@@ -1,5 +1,6 @@
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { http } from '@kit.NetworkKit';
+import { ShanghaiClock } from '../core/ShanghaiClock';
 import { ShuYoConstants } from '../core/ShuYoConstants';
 import {
   ShuYoCampusCardBill,
@@ -25,9 +26,25 @@ interface ShuYoCardSession {
   initialCard?: ShuYoCampusCardInfo;
 }
 
+export interface ShuYoBillDateWindow {
+  startDay: string;
+  endDay: string;
+}
+
+export interface ShuYoBillSyncPlan {
+  windows: ShuYoBillDateWindow[];
+  requestedStartDay: string;
+  nextCoveredStartDay: string;
+  isIncremental: boolean;
+  totalFetchDays: number;
+}
+
 export interface ShuYoCampusCardLiveResult {
   cardInfo: ShuYoCampusCardInfo;
   bills: ShuYoCampusCardBill[];
+  coveredStartDay: string;
+  isIncremental: boolean;
+  fetchedDaysCount: number;
 }
 
 export class CampusCardService {
@@ -35,6 +52,8 @@ export class CampusCardService {
   private static readonly authRequiredPrefix: string = 'AUTH_REQUIRED:';
   private static readonly tokenExpiredPrefix: string = 'TOKEN_EXPIRED:';
   private static readonly maxBillRangeDays: number = 90;
+  private static readonly maxRetainDays: number = 365;
+  private static readonly incrementalOverlapDays: number = 2;
   private static readonly dayMs: number = 86400000;
 
   private static readonly cardPath: string = '/api/Identity/SchoolCard/GetCardPersonInfo';
@@ -422,18 +441,193 @@ export class CampusCardService {
     };
   }
 
-  private static async fetchBillsWithToken(
+  static parseUtcDayMs(dayStr: string): number {
+    const trimmed = dayStr.trim();
+    const match = new RegExp('^(\\d{4})-(\\d{2})-(\\d{2})$').exec(trimmed);
+    if (match === null) {
+      return Number.NaN;
+    }
+    const y = parseInt(match[1], 10);
+    const m = parseInt(match[2], 10);
+    const d = parseInt(match[3], 10);
+    if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d) || m < 1 || m > 12 || d < 1 || d > 31) {
+      return Number.NaN;
+    }
+    return Date.UTC(y, m - 1, d);
+  }
+
+  static shiftUtcDay(dayStr: string, deltaDays: number): string {
+    const ms = CampusCardService.parseUtcDayMs(dayStr);
+    if (!Number.isFinite(ms)) {
+      return dayStr;
+    }
+    const dt = new Date(ms + deltaDays * CampusCardService.dayMs);
+    return CampusCardService.formatUtcDay(dt);
+  }
+
+  static countInclusiveDays(startDay: string, endDay: string): number {
+    const sMs = CampusCardService.parseUtcDayMs(startDay);
+    const eMs = CampusCardService.parseUtcDayMs(endDay);
+    if (!Number.isFinite(sMs) || !Number.isFinite(eMs) || eMs < sMs) {
+      return 0;
+    }
+    return Math.floor((eMs - sMs) / CampusCardService.dayMs) + 1;
+  }
+
+  static computeRangeStartDay(rangeDays: number, todayDay?: string): string {
+    const safeDays = rangeDays > 0 ? rangeDays : 90;
+    const base = todayDay !== undefined && todayDay.length >= 10
+      ? todayDay.substring(0, 10)
+      : ShanghaiClock.todayDateStr();
+    return CampusCardService.shiftUtcDay(base, -(safeDays - 1));
+  }
+
+  static findLatestBillDay(bills: ShuYoCampusCardBill[]): string {
+    let latest = '';
+    for (let i = 0; i < bills.length; i++) {
+      const trimmed = bills[i].payTime.trim();
+      if (trimmed.length < 10) {
+        continue;
+      }
+      const day = trimmed.substring(0, 10);
+      if (Number.isFinite(CampusCardService.parseUtcDayMs(day)) && (latest.length === 0 || day > latest)) {
+        latest = day;
+      }
+    }
+    return latest;
+  }
+
+  /**
+   * 规划增量账单同步窗口：
+   * - 默认带 2 天重叠回拉尾部窗口（覆盖延迟入账/时区边界）。
+   * - 扩大查询范围（如 90天 → 365天）时，仅额外补拉缺失的更早头部区间，跳过中间已缓存段。
+   */
+  static planBillFetchWindows(
+    todayDay: string,
+    requestedRangeDays: number,
+    existingCoveredStartDay: string,
+    existingLatestDay: string,
+    forceFull: boolean = false
+  ): ShuYoBillSyncPlan {
+    const safeDays = requestedRangeDays > 0 ? requestedRangeDays : 90;
+    const requestedStartDay = CampusCardService.computeRangeStartDay(safeDays, todayDay);
+    const hasCovered = Number.isFinite(CampusCardService.parseUtcDayMs(existingCoveredStartDay));
+    const hasLatest = Number.isFinite(CampusCardService.parseUtcDayMs(existingLatestDay));
+
+    if (forceFull || !hasCovered || !hasLatest || existingLatestDay < requestedStartDay || existingCoveredStartDay > todayDay) {
+      return {
+        windows: [{ startDay: requestedStartDay, endDay: todayDay }],
+        requestedStartDay: requestedStartDay,
+        nextCoveredStartDay: requestedStartDay,
+        isIncremental: false,
+        totalFetchDays: safeDays
+      };
+    }
+
+    const tailCandidate = CampusCardService.shiftUtcDay(existingLatestDay, -CampusCardService.incrementalOverlapDays);
+    let tailStart = tailCandidate > requestedStartDay ? tailCandidate : requestedStartDay;
+    if (tailStart > todayDay) {
+      tailStart = todayDay;
+    }
+
+    const windows: ShuYoBillDateWindow[] = [{ startDay: tailStart, endDay: todayDay }];
+    if (requestedStartDay < existingCoveredStartDay) {
+      const dayBeforeTail = CampusCardService.shiftUtcDay(tailStart, -1);
+      const headEnd = existingCoveredStartDay < dayBeforeTail ? existingCoveredStartDay : dayBeforeTail;
+      if (requestedStartDay <= headEnd) {
+        windows.push({ startDay: requestedStartDay, endDay: headEnd });
+      }
+    }
+
+    const nextCoveredStartDay = requestedStartDay < existingCoveredStartDay ? requestedStartDay : existingCoveredStartDay;
+    let totalFetchDays = 0;
+    for (let i = 0; i < windows.length; i++) {
+      totalFetchDays += CampusCardService.countInclusiveDays(windows[i].startDay, windows[i].endDay);
+    }
+
+    return {
+      windows: windows,
+      requestedStartDay: requestedStartDay,
+      nextCoveredStartDay: nextCoveredStartDay,
+      isIncremental: true,
+      totalFetchDays: totalFetchDays
+    };
+  }
+
+  private static isDayInsideAnyWindow(dayStr: string, windows: ShuYoBillDateWindow[]): boolean {
+    for (let i = 0; i < windows.length; i++) {
+      if (dayStr >= windows[i].startDay && dayStr <= windows[i].endDay) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * 按窗口无损合并账单：对本次已拉取日期窗口内的本地旧记录整体替换（消除重叠去重且保留同秒真实重复消费）。
+   */
+  static mergeIncrementalBills(
+    existingBills: ShuYoCampusCardBill[],
+    fetchedBills: ShuYoCampusCardBill[],
+    fetchedWindows: ShuYoBillDateWindow[],
+    retainFromDay: string
+  ): ShuYoCampusCardBill[] {
+    const merged: ShuYoCampusCardBill[] = [];
+    for (let i = 0; i < existingBills.length; i++) {
+      const b = existingBills[i];
+      const trimmed = b.payTime.trim();
+      const day = trimmed.length >= 10 ? trimmed.substring(0, 10) : '';
+      if (day.length < 10 || day < retainFromDay) {
+        continue;
+      }
+      if (CampusCardService.isDayInsideAnyWindow(day, fetchedWindows)) {
+        continue;
+      }
+      merged.push(b);
+    }
+
+    for (let i = 0; i < fetchedBills.length; i++) {
+      const b = fetchedBills[i];
+      const trimmed = b.payTime.trim();
+      const day = trimmed.length >= 10 ? trimmed.substring(0, 10) : '';
+      if (day.length >= 10 && day >= retainFromDay) {
+        merged.push(b);
+      }
+    }
+
+    merged.sort((a: ShuYoCampusCardBill, b: ShuYoCampusCardBill): number => {
+      if (b.payTime > a.payTime) {
+        return 1;
+      }
+      if (b.payTime < a.payTime) {
+        return -1;
+      }
+      if (a.id > b.id) {
+        return 1;
+      }
+      if (a.id < b.id) {
+        return -1;
+      }
+      return 0;
+    });
+    return merged;
+  }
+
+  private static async fetchBillsForDateRange(
     token: string,
-    rangeDays: number,
+    startDay: string,
+    endDay: string,
     useWebVpn: boolean = false
   ): Promise<ShuYoCampusCardBill[]> {
-    const safeDays = rangeDays > 0 ? rangeDays : 90;
+    const startUtcMs = CampusCardService.parseUtcDayMs(startDay);
+    const endUtcMs = CampusCardService.parseUtcDayMs(endDay);
+    if (!Number.isFinite(startUtcMs) || !Number.isFinite(endUtcMs) || endUtcMs < startUtcMs) {
+      return [];
+    }
     const d = new Date();
-    const endUtcMs = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
-    const startUtcMs = endUtcMs - (safeDays - 1) * CampusCardService.dayMs;
     const out: ShuYoCampusCardBill[] = [];
+    const seenCounts = new Map<string, number>();
     let chunkEndMs = endUtcMs;
-    let chunkIdx = 0;
 
     while (chunkEndMs >= startUtcMs) {
       const limitMs = chunkEndMs - (CampusCardService.maxBillRangeDays - 1) * CampusCardService.dayMs;
@@ -465,53 +659,90 @@ export class CampusCardService {
         if (merchant.length === 0 || payTime.length === 0 || !Number.isFinite(amount)) {
           continue;
         }
+        const amtKey = amount.toFixed(2);
+        const sig = `${payTime}|${merchant}|${amtKey}`;
+        const occ = seenCounts.get(sig) ?? 0;
+        seenCounts.set(sig, occ + 1);
         out.push({
-          id: `live-bill-${chunkIdx}-${i}-${payTime}`,
+          id: `bill:${payTime}:${merchant}:${amtKey}:${occ}`,
           merchantName: merchant,
           payTime: payTime,
           amount: amount
         });
       }
-      chunkIdx++;
       chunkEndMs = chunkStartMs - CampusCardService.dayMs;
     }
 
-    out.sort((a: ShuYoCampusCardBill, b: ShuYoCampusCardBill): number => {
-      if (b.payTime > a.payTime) {
-        return 1;
-      }
-      if (b.payTime < a.payTime) {
-        return -1;
-      }
-      return 0;
-    });
     return out;
   }
 
-  private static async executeLiveFetch(
+  private static async executeIncrementalFetch(
     expectedStudentId: string,
     rangeDays: number,
+    existingBills: ShuYoCampusCardBill[],
+    existingCoveredStartDay: string,
     forceReauth: boolean,
-    useWebVpn: boolean = false
+    useWebVpn: boolean,
+    forceFull: boolean
   ): Promise<ShuYoCampusCardLiveResult> {
+    const todayDay = ShanghaiClock.todayDateStr();
+    const latestDay = CampusCardService.findLatestBillDay(existingBills);
+    const plan = CampusCardService.planBillFetchWindows(
+      todayDay,
+      rangeDays,
+      existingCoveredStartDay,
+      latestDay,
+      forceFull
+    );
     const session = await CampusCardService.ensureSession(expectedStudentId, forceReauth, useWebVpn);
     const cardInfo = session.initialCard !== undefined
       ? session.initialCard
       : await CampusCardService.readCardWithToken(session.token, session.studentId, useWebVpn);
-    const bills = await CampusCardService.fetchBillsWithToken(session.token, rangeDays, useWebVpn);
+
+    const fetchedBills: ShuYoCampusCardBill[] = [];
+    for (let i = 0; i < plan.windows.length; i++) {
+      const w = plan.windows[i];
+      const part = await CampusCardService.fetchBillsForDateRange(session.token, w.startDay, w.endDay, useWebVpn);
+      for (let j = 0; j < part.length; j++) {
+        fetchedBills.push(part[j]);
+      }
+    }
+
+    const maxRetainStart = CampusCardService.shiftUtcDay(todayDay, -(CampusCardService.maxRetainDays - 1));
+    const retainFromDay = plan.nextCoveredStartDay > maxRetainStart ? plan.nextCoveredStartDay : maxRetainStart;
+    const merged = CampusCardService.mergeIncrementalBills(
+      plan.isIncremental ? existingBills : [],
+      fetchedBills,
+      plan.windows,
+      retainFromDay
+    );
     return {
       cardInfo: cardInfo,
-      bills: bills
+      bills: merged,
+      coveredStartDay: retainFromDay,
+      isIncremental: plan.isIncremental,
+      fetchedDaysCount: plan.totalFetchDays
     };
   }
 
-  static async fetchLiveCardAndBills(
+  static async fetchLiveCardAndBillsIncremental(
     expectedStudentId: string,
     rangeDays: number = 90,
-    useWebVpn: boolean = false
+    existingBills: ShuYoCampusCardBill[] = [],
+    existingCoveredStartDay: string = '',
+    useWebVpn: boolean = false,
+    forceFull: boolean = false
   ): Promise<ShuYoCampusCardLiveResult> {
     try {
-      return await CampusCardService.executeLiveFetch(expectedStudentId, rangeDays, false, useWebVpn);
+      return await CampusCardService.executeIncrementalFetch(
+        expectedStudentId,
+        rangeDays,
+        existingBills,
+        existingCoveredStartDay,
+        false,
+        useWebVpn,
+        forceFull
+      );
     } catch (firstErr) {
       const fe = firstErr as Error;
       if (!CampusCardService.isTokenExpiredError(fe.message)) {
@@ -519,7 +750,15 @@ export class CampusCardService {
       }
       try {
         CampusCardService.clearSession();
-        return await CampusCardService.executeLiveFetch(expectedStudentId, rangeDays, true, useWebVpn);
+        return await CampusCardService.executeIncrementalFetch(
+          expectedStudentId,
+          rangeDays,
+          existingBills,
+          existingCoveredStartDay,
+          true,
+          useWebVpn,
+          forceFull
+        );
       } catch (retryErr) {
         const re = retryErr as Error;
         if (CampusCardService.isTokenExpiredError(re.message)) {
@@ -528,6 +767,21 @@ export class CampusCardService {
         throw re;
       }
     }
+  }
+
+  static async fetchLiveCardAndBills(
+    expectedStudentId: string,
+    rangeDays: number = 90,
+    useWebVpn: boolean = false
+  ): Promise<ShuYoCampusCardLiveResult> {
+    return CampusCardService.fetchLiveCardAndBillsIncremental(
+      expectedStudentId,
+      rangeDays,
+      [],
+      '',
+      useWebVpn,
+      true
+    );
   }
 
   private static formatUtcDay(d: Date): string {

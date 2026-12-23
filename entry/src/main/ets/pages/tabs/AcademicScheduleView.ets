@@ -819,6 +819,29 @@ export struct AcademicScheduleView {
       }
 
       if (!this.store.isDemoMode &&
+        this.store.isHydratingSchedule &&
+        this.store.scheduleData.sessions.length === 0) {
+        Column() {
+          Column({ space: 12 }) {
+            LoadingProgress()
+              .width(36)
+              .height(36)
+              .color(this.store.colors.accent)
+            Text('正在读取本地加密课表...')
+              .fontSize(13)
+              .fontColor(this.store.colors.textSecondary)
+          }
+          .width('100%')
+          .padding({ top: 56, bottom: 56 })
+          .borderRadius(18)
+          .backgroundColor(this.store.colors.surface)
+          .border({ width: 1, color: this.store.colors.border })
+          .alignItems(HorizontalAlign.Center)
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .padding(16)
+      } else if (!this.store.isDemoMode &&
         !this.store.isSyncingSchedule &&
         this.store.scheduleData.sessions.length === 0) {
         Column() {

@@ -29,6 +29,12 @@ export interface ChaoxingCancelResult {
   message: string;
 }
 
+export interface ChaoxingMyBookingsResult {
+  ok: boolean;
+  records: ShuYoLibraryBookingRecord[];
+  message: string;
+}
+
 export interface ChaoxingParsedTime {
   day: string;
   timeHM: string;
@@ -895,18 +901,20 @@ export class ChaoxingBookingService {
   }
 
   /**
-   * 拉取超星图书馆我的预约列表：优先使用首页接口区分 curReserves 与 nearReserves，
-   * 若首页无数据则降级调用 reservelist 并使用同一套时间戳与状态解析逻辑。
+   * 拉取超星图书馆我的预约列表并附带同步成功状态：
+   * 先读取首页区分 curReserves 与 nearReserves，再始终补拉 reservelist 以获取其他端取消/退座的终态记录。
    */
-  static async fetchMyBookings(): Promise<ShuYoLibraryBookingRecord[]> {
+  static async fetchMyBookingsWithStatus(): Promise<ChaoxingMyBookingsResult> {
     const ok = await ChaoxingBookingService.ensureSession();
     if (!ok) {
-      return [];
+      return { ok: false, records: [], message: '超星图书馆会话未就绪' };
     }
     const indexUrl = ChaoxingBookingService.getIndexUrl();
     const out: ShuYoLibraryBookingRecord[] = [];
     const seenIds = new Set<string>();
     const nowMs = Date.now();
+    let homeOk = false;
+    let listOk = false;
 
     try {
       const homeUrl =
@@ -922,6 +930,7 @@ export class ChaoxingBookingService {
       if (resp.statusCode === 200) {
         const env = JsonHelpers.parseObject(resp.body);
         if (env !== undefined && JsonHelpers.bool(env, 'success', false)) {
+          homeOk = true;
           const data = JsonHelpers.asObject(env['data']);
           const curList = JsonHelpers.asArray(data !== undefined ? data['curReserves'] : undefined);
           for (let i = 0; i < curList.length; i++) {
@@ -950,11 +959,7 @@ export class ChaoxingBookingService {
         }
       }
     } catch (_err) {
-      // 首页接口异常时继续降级尝试 reservelist
-    }
-
-    if (out.length > 0) {
-      return out;
+      // 首页接口异常时继续尝试 reservelist
     }
 
     try {
@@ -966,30 +971,41 @@ export class ChaoxingBookingService {
         undefined,
         12000
       );
-      if (resp.statusCode !== 200) {
-        return [];
-      }
-      const env = JsonHelpers.parseObject(resp.body);
-      if (env === undefined || !JsonHelpers.bool(env, 'success', false)) {
-        return [];
-      }
-      const data = JsonHelpers.asObject(env['data']);
-      const list = JsonHelpers.asArray(data !== undefined ? data['reserveList'] : undefined);
-      for (let i = 0; i < list.length; i++) {
-        const obj = JsonHelpers.asObject(list[i]);
-        if (obj === undefined) {
-          continue;
+      if (resp.statusCode === 200) {
+        const env = JsonHelpers.parseObject(resp.body);
+        if (env !== undefined && JsonHelpers.bool(env, 'success', false)) {
+          listOk = true;
+          const data = JsonHelpers.asObject(env['data']);
+          const list = JsonHelpers.asArray(data !== undefined ? data['reserveList'] : undefined);
+          for (let i = 0; i < list.length; i++) {
+            const obj = JsonHelpers.asObject(list[i]);
+            if (obj === undefined) {
+              continue;
+            }
+            const parsed = ChaoxingBookingService.parseChaoxingBookingItem(obj, false, nowMs);
+            if (parsed !== undefined && !seenIds.has(parsed.id)) {
+              seenIds.add(parsed.id);
+              out.push(parsed);
+            }
+          }
         }
-        const parsed = ChaoxingBookingService.parseChaoxingBookingItem(obj, false, nowMs);
-        if (parsed !== undefined && !seenIds.has(parsed.id)) {
-          seenIds.add(parsed.id);
-          out.push(parsed);
-        }
       }
-      return out;
     } catch (_err) {
-      return [];
+      // reservelist 异常时保留首页结果
     }
+
+    if (homeOk || listOk) {
+      return { ok: true, records: out, message: '' };
+    }
+    return { ok: false, records: [], message: '超星图书馆预约记录拉取失败' };
+  }
+
+  /**
+   * 拉取超星图书馆我的预约列表：兼容旧调用方直接返回记录数组。
+   */
+  static async fetchMyBookings(): Promise<ShuYoLibraryBookingRecord[]> {
+    const res = await ChaoxingBookingService.fetchMyBookingsWithStatus();
+    return res.records;
   }
 
   private static bytesToHex(bytes: Uint8Array): string {

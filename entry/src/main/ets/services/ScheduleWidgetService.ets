@@ -271,8 +271,13 @@ export class ScheduleWidgetService {
     return ScheduleWidgetService.buildSnapshotFromPayload(payload, dimension);
   }
 
+  static resetPersistMemo(): void {
+    ScheduleWidgetService.lastPersistedPayloadJson = '';
+  }
+
   /**
    * 持久化原始精简课表载荷，以便桌面卡片跨零点后按当前东八区时间实时重算。
+   * 返回 true 表示载荷发生变更并已写入持久化存储，返回 false 表示内容未变化可跳过 IPC 刷新。
    */
   static persistSnapshot(
     schedule: ShuYoScheduleData,
@@ -280,7 +285,7 @@ export class ScheduleWidgetService {
     maxWeek: number,
     colors: ShuYoColorPalette,
     isDemoMode: boolean
-  ): void {
+  ): boolean {
     const rawSessions: ShuYoWidgetCourseRaw[] = [];
     for (let i = 0; i < schedule.sessions.length; i++) {
       const s: ShuYoCourseSession = schedule.sessions[i];
@@ -309,13 +314,15 @@ export class ScheduleWidgetService {
       ScheduleWidgetService.lastPersistedPayloadJson = PreferencesService.getString(ScheduleWidgetService.payloadKey, '');
     }
     const existingSnap = PreferencesService.getString(ScheduleWidgetService.snapshotKey, '');
-    if (payloadJson === ScheduleWidgetService.lastPersistedPayloadJson && existingSnap.length > 0) {
-      return;
+    if (payloadJson === ScheduleWidgetService.lastPersistedPayloadJson &&
+      (existingSnap.length > 0 || !PreferencesService.isInitialized())) {
+      return false;
     }
     ScheduleWidgetService.lastPersistedPayloadJson = payloadJson;
     PreferencesService.setString(ScheduleWidgetService.payloadKey, payloadJson);
     const snap = ScheduleWidgetService.buildSnapshotFromPayload(payload, 3);
     PreferencesService.setString(ScheduleWidgetService.snapshotKey, JSON.stringify(snap));
+    return true;
   }
 
   private static readPayload(): ShuYoWidgetPayload | undefined {

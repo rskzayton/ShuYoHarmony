@@ -1,4 +1,5 @@
 import { common } from '@kit.AbilityKit';
+import { ShuYoAsyncRequestGuard } from '../../core/PageLifecycleGuards';
 import { ShuYoThemeSpec, ShuYoThemes } from '../../core/ShuYoTheme';
 import { ShuYoTrivia } from '../../core/ShuYoTrivia';
 import { ShuYoCampusSystem } from '../../models/ShuYoModels';
@@ -9,7 +10,6 @@ import { CourseReviewService } from '../../services/CourseReviewService';
 import { ShuYoCookieJar } from '../../services/HttpClientService';
 import { NativeSystemService, ShuYoBundleMeta } from '../../services/NativeSystemService';
 import { PreferencesService } from '../../services/PreferencesService';
-import { ScheduleWidgetService } from '../../services/ScheduleWidgetService';
 import { SecureStorageService } from '../../services/SecureStorageService';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { ShuYoTopBar } from '../../components/ShuYoCommonViews';
@@ -34,13 +34,20 @@ export struct SettingsPage {
   @Local triviaInitialIndex: number = ShuYoTrivia.pickRandomIndex();
   @Local bundleMeta: ShuYoBundleMeta = NativeSystemService.getBundleMeta();
   private store: ShuYoAppStore = ShuYoAppStore.instance();
+  private updateGuard: ShuYoAsyncRequestGuard = new ShuYoAsyncRequestGuard();
   private readonly leadMinuteOptions: number[] = [10, 15, 20, 30];
   private versionTapCount: number = 0;
   private lastVersionTapMs: number = 0;
 
   aboutToAppear(): void {
+    this.updateGuard.activate();
     this.betaToggleVisual = this.store.betaLabEnabled;
     this.includeBetaUpdates = AppUpdateService.getIncludeBetaPreference(this.bundleMeta.versionName);
+  }
+
+  aboutToDisappear(): void {
+    this.updateGuard.deactivate();
+    this.isCheckingUpdate = false;
   }
 
   @Builder
@@ -72,12 +79,19 @@ export struct SettingsPage {
     if (val === this.includeBetaUpdates) {
       return;
     }
+    this.updateGuard.invalidate();
+    this.isCheckingUpdate = false;
     this.includeBetaUpdates = val;
     this.updateResult = undefined;
+    this.showUpdateSheet = false;
     AppUpdateService.setIncludeBetaPreference(val);
-    this.getUIContext().getPromptAction().showToast({
-      message: val ? '已开启接收 Beta 预发布更新' : '已切换为仅接收正式版更新'
-    });
+    try {
+      this.getUIContext().getPromptAction().showToast({
+        message: val ? '已开启接收 Beta 预发布更新' : '已切换为仅接收正式版更新'
+      });
+    } catch (_err) {
+      // 忽略页面退出后的提示异常
+    }
   }
 
   private hasFoundUpdate(): boolean {
@@ -140,20 +154,31 @@ export struct SettingsPage {
     if (this.isCheckingUpdate) {
       return;
     }
+    const gen = this.updateGuard.begin();
+    const requestedIncludeBeta = this.includeBetaUpdates;
     this.isCheckingUpdate = true;
     try {
       const res = await AppUpdateService.checkForUpdates(
         this.bundleMeta.versionName,
-        this.includeBetaUpdates
+        requestedIncludeBeta
       );
+      if (!this.updateGuard.isCurrent(gen) || requestedIncludeBeta !== this.includeBetaUpdates) {
+        return;
+      }
       this.updateResult = res;
       if (res.status === 'has_update' && res.latestRelease !== undefined) {
         this.showUpdateSheet = true;
       } else {
-        this.getUIContext().getPromptAction().showToast({ message: res.message });
+        try {
+          this.getUIContext().getPromptAction().showToast({ message: res.message });
+        } catch (_err) {
+          // 忽略页面退出后的提示异常
+        }
       }
     } finally {
-      this.isCheckingUpdate = false;
+      if (this.updateGuard.isCurrent(gen)) {
+        this.isCheckingUpdate = false;
+      }
     }
   }
 
@@ -423,12 +448,15 @@ export struct SettingsPage {
   }
 
   private async handleReloadWidgets(): Promise<void> {
-    this.store.refreshNativeIntegrations();
     const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    const count = await ScheduleWidgetService.reloadWidgets(ctx);
-    this.getUIContext().getPromptAction().showToast({
-      message: count > 0 ? `已刷新 ${count} 张桌面课表卡片` : '桌面卡片快照已更新，可从桌面添加“今日课表”'
-    });
+    const count = await this.store.refreshScheduleWidgets(true, ctx);
+    try {
+      this.getUIContext().getPromptAction().showToast({
+        message: count > 0 ? `已刷新 ${count} 张桌面课表卡片` : '桌面卡片快照已更新，可从桌面添加“今日课表”'
+      });
+    } catch (_err) {
+      // 忽略页面退出后的提示异常
+    }
   }
 
   build() {

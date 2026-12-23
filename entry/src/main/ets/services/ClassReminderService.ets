@@ -22,6 +22,7 @@ export class ClassReminderService {
   private static readonly keyEnabled: string = 'shuyo_reminder_enabled_v1';
   private static readonly keyLeadMinutes: string = 'shuyo_reminder_lead_min_v1';
   private static readonly keyPublishedIds: string = 'shuyo_reminder_ids_v1';
+  private static readonly keyFingerprint: string = 'shuyo_reminder_fingerprint_v1';
   private static readonly maxReminders: number = 20;
 
   static isEnabled(): boolean {
@@ -80,6 +81,7 @@ export class ClassReminderService {
       // Ignore if unavailable on Previewer
     }
     ClassReminderService.saveStoredIds([]);
+    PreferencesService.remove(ClassReminderService.keyFingerprint);
   }
 
   static async disableAll(): Promise<string> {
@@ -163,6 +165,38 @@ export class ClassReminderService {
     return out;
   }
 
+  static computeCandidatesFingerprint(
+    todayStr: string,
+    leadMinutes: number,
+    candidates: ShuYoReminderCandidate[]
+  ): string {
+    const parts: string[] = [`d=${todayStr}`, `lead=${leadMinutes}`];
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      parts.push(`${c.triggerMs}|${c.session.courseName}|${c.session.location}|${c.session.startSection}-${c.session.endSection}`);
+    }
+    return parts.join(';');
+  }
+
+  static buildScheduleFingerprint(
+    schedule: ShuYoScheduleData,
+    termStartDate: string,
+    maxWeek: number,
+    leadMinutes: number,
+    todayStr?: string
+  ): string {
+    const baseDay = todayStr !== undefined && todayStr.length >= 10
+      ? todayStr
+      : ScheduleService.getTodayDateStr();
+    const candidates = ClassReminderService.collectUpcomingCandidates(
+      schedule,
+      termStartDate,
+      maxWeek,
+      leadMinutes
+    );
+    return ClassReminderService.computeCandidatesFingerprint(baseDay, leadMinutes, candidates);
+  }
+
   private static syncChain: Promise<string> = Promise.resolve('');
 
   static async syncReminders(
@@ -170,7 +204,8 @@ export class ClassReminderService {
     schedule: ShuYoScheduleData,
     termStartDate: string,
     maxWeek: number,
-    requestPermissionIfNeeded: boolean
+    requestPermissionIfNeeded: boolean,
+    forceResync: boolean = false
   ): Promise<string> {
     // 串行化互斥队列：前序任务异常时吞掉错误再执行后续任务，避免同一轮任务被重复触发两次
     const nextTask = ClassReminderService.syncChain
@@ -181,7 +216,8 @@ export class ClassReminderService {
           schedule,
           termStartDate,
           maxWeek,
-          requestPermissionIfNeeded
+          requestPermissionIfNeeded,
+          forceResync
         )
       );
     ClassReminderService.syncChain = nextTask;
@@ -193,7 +229,8 @@ export class ClassReminderService {
     schedule: ShuYoScheduleData,
     termStartDate: string,
     maxWeek: number,
-    requestPermissionIfNeeded: boolean
+    requestPermissionIfNeeded: boolean,
+    forceResync: boolean
   ): Promise<string> {
     if (requestPermissionIfNeeded) {
       const granted = await ClassReminderService.ensureNotificationEnabled(context);
@@ -204,17 +241,30 @@ export class ClassReminderService {
     }
 
     PreferencesService.setBoolean(ClassReminderService.keyEnabled, true);
-    await ClassReminderService.cancelScheduledReminders();
-
     const leadMinutes = ClassReminderService.getLeadMinutes();
+    const todayStr = ScheduleService.getTodayDateStr();
     const candidates = ClassReminderService.collectUpcomingCandidates(
       schedule,
       termStartDate,
       maxWeek,
       leadMinutes
     );
+    const fingerprint = ClassReminderService.computeCandidatesFingerprint(todayStr, leadMinutes, candidates);
+
+    if (!forceResync && !requestPermissionIfNeeded) {
+      const prevFp = PreferencesService.getString(ClassReminderService.keyFingerprint, '');
+      const storedIds = ClassReminderService.loadStoredIds();
+      if (prevFp.length > 0 && prevFp === fingerprint && (candidates.length === 0 || storedIds.length > 0)) {
+        return candidates.length === 0
+          ? '未来 7 天暂无待提醒课程'
+          : `已同步 ${storedIds.length} 条课前提醒（未变更）`;
+      }
+    }
+
+    await ClassReminderService.cancelScheduledReminders();
 
     if (candidates.length === 0) {
+      PreferencesService.setString(ClassReminderService.keyFingerprint, fingerprint);
       return '未来 7 天暂无待提醒课程';
     }
 
@@ -261,6 +311,7 @@ export class ClassReminderService {
     }
 
     ClassReminderService.saveStoredIds(publishedIds);
+    PreferencesService.setString(ClassReminderService.keyFingerprint, fingerprint);
     return `已为未来 7 天设置 ${publishedIds.length} 条课前提醒`;
   }
 }

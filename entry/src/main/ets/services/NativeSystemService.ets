@@ -63,9 +63,10 @@ export class NativeSystemService {
       return;
     }
     NativeSystemService.appInForeground = inForeground;
-    for (let i = 0; i < NativeSystemService.foregroundListeners.length; i++) {
+    const listeners = NativeSystemService.foregroundListeners.slice();
+    for (let i = 0; i < listeners.length; i++) {
       try {
-        NativeSystemService.foregroundListeners[i](inForeground);
+        listeners[i](inForeground);
       } catch (_err) {
         // Ignore listener callback error
       }

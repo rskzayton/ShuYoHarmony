@@ -80,6 +80,9 @@ export struct HomeDashboardView {
     if (this.store.cardInfo.isLoaded) {
       return `¥${this.store.cardInfo.balance.toFixed(2)}`;
     }
+    if (this.store.isHydratingCampusCard) {
+      return '读取中...';
+    }
     if (this.store.isSyncingCampusCard) {
       return '同步中...';
     }
@@ -89,6 +92,9 @@ export struct HomeDashboardView {
   private getCardSubText(): string {
     if (this.store.cardInfo.isLoaded) {
       return `近30天累计消费 ${this.recentMonthSpendText}`;
+    }
+    if (this.store.isHydratingCampusCard) {
+      return '正在读取本地一卡通缓存';
     }
     if (this.store.isSyncingCampusCard) {
       return '正在查询校内一卡通余额与账单';
@@ -102,6 +108,9 @@ export struct HomeDashboardView {
   private getCardBadgeText(): string {
     if (this.store.cardInfo.isLoaded) {
       return this.store.cardInfo.cardStatus;
+    }
+    if (this.store.isHydratingCampusCard) {
+      return '加载中';
     }
     return this.store.isSyncingCampusCard ? '同步中' : '未同步';
   }
@@ -188,7 +197,21 @@ export struct HomeDashboardView {
         }
       })
 
-      if (this.todaySessions.length === 0) {
+      if (!this.store.isDemoMode &&
+        this.store.isHydratingSchedule &&
+        this.todaySessions.length === 0) {
+        Row({ space: 10 }) {
+          LoadingProgress()
+            .width(18)
+            .height(18)
+            .color(this.store.colors.accent)
+          Text('正在读取本地课表缓存...')
+            .fontSize(13)
+            .fontColor(this.store.colors.textTertiary)
+        }
+        .width('100%')
+        .padding({ top: 8, bottom: 8 })
+      } else if (this.todaySessions.length === 0) {
         Row({ space: 10 }) {
           SymbolGlyph($r('sys.symbol.calendar'))
             .fontSize(20)
