@@ -1,4 +1,7 @@
-# ShuYoHarmony（SHU友 原生鸿蒙版）
+# ShuYoHarmony Next（SHU友 Next 实验版）
+
+> [!NOTE]
+> 当前分支为 **`next`（实验版）**，包名 `com.rinzemorino.shuyo.next`，可与正式版（`main` 分支，`com.rinzemorino.shuyo`）同机并存。本分支包含上大 AI（DeepSeek R1/V3）与一卡通自定义金额充值等实验性功能。
 
 ![Language](https://img.shields.io/badge/Language-ArkTS-0080FF) ![Platform](https://img.shields.io/badge/Platform-HarmonyOS-0A59F7) ![License](https://img.shields.io/badge/License-GPL--3.0-green)
 
@@ -27,6 +30,7 @@
 5. **实现校园卡增量同步**：支持 2 天重叠尾部增量刷新与扩大查询范围头部补拉，按日期窗口无损合并并保留同秒真实多笔消费记录，内置 3 分钟软 TTL 与会话代次防护。
 6. **分离桌面卡片与课程提醒刷新**：将桌面课表卡片快照刷新与系统课前提醒同步解耦，新增载荷幂等判断与提醒指纹去重，减少无关设置切换触发的 IPC 开销。
 7. **新增回归测试**：补充页面生命周期状态机、异步代次保护、更新检查防误判、跨端预约对账、课表加载态、校园卡增量同步及卡片/提醒解耦单元测试。
+8. **Next 版修复与包名切换**：修复自定义金额充值页面因 `controller` 未挂载、校外直连、`http://` 重定向拦截、`mixedMode` 与 WebVPN 域名判断导致的无法加载问题；补齐 `CampusAiPageBuilder` 混淆保留；切换为 `SHU友 Next`（`com.rinzemorino.shuyo.next`）。
 
 > 历史版本更新记录请见 [Releases 页面](https://github.com/rskzayton/ShuYoHarmony/releases)。
 
@@ -48,8 +52,8 @@
 
 | 项目属性 | 说明 |
 |---|---|
-| 应用名称 | `SHU友` |
-| Bundle Name | `com.rsk2ayton.shuyo.harmony` |
+| 应用名称 | `SHU友 Next` |
+| Bundle Name | `com.rinzemorino.shuyo.next` |
 | 当前版本 | `v0.8.4`（`versionCode: 1000022`） |
 | 目标 / 兼容 SDK | `HarmonyOS 26.0.0`（Stage 模型 / ArkUI V2） |
 | 支持设备 | `phone` |

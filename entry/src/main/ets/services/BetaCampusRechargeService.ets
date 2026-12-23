@@ -1,7 +1,10 @@
+import { webview } from '@kit.ArkWeb';
 import { ShanghaiClock } from '../core/ShanghaiClock';
+import { ShuYoConstants } from '../core/ShuYoConstants';
 import { AuthService } from './AuthService';
-import { HttpClientService } from './HttpClientService';
+import { HttpClientService, ShuYoCookieJar } from './HttpClientService';
 import { SecureStorageService } from './SecureStorageService';
+import { ShuYoWebVpnFailure, WebVpnAuthService } from './WebVpnAuthService';
 
 export interface ShuYoRechargeAmountValidation {
   valid: boolean;
@@ -17,6 +20,7 @@ export interface ShuYoRechargeAmountValidation {
  */
 export class BetaCampusRechargeService {
   static readonly epayHost: string = 'pay.shu.edu.cn';
+  static readonly epayWebVpnHost: string = 'https-pay-shu-edu-cn-443.webvpn.shu.edu.cn';
   static readonly epayQueryUrlPrefix: string = 'https://pay.shu.edu.cn/EPAY/Home/Query';
   static readonly sppLoginUrl: string = 'https://pay.shu.edu.cn/SPPMain/Login/Home';
   static readonly weComCampusCardLink: string =
@@ -62,7 +66,7 @@ export class BetaCampusRechargeService {
 
   /**
    * 校验并规范化用户粘贴的个人 EPAY 充值查询链接。
-   * 仅接受 https/http://pay.shu.edu.cn/EPAY/Home/Query?code=... 且无 # 片段。
+   * 仅接受直连或 WebVPN 代理形式的 pay.shu.edu.cn/EPAY/Home/Query?code=... 且无 # 片段。
    */
   static validateAndNormalizeEpayUrl(rawUrl: string): string {
     const trimmed = rawUrl.trim();
@@ -78,7 +82,10 @@ export class BetaCampusRechargeService {
     }
     const host = HttpClientService.extractHost(upgraded).toLowerCase();
     const path = HttpClientService.extractPath(upgraded).toLowerCase();
-    if (host !== BetaCampusRechargeService.epayHost || path !== '/epay/home/query') {
+    const validHost = host === BetaCampusRechargeService.epayHost ||
+      host === BetaCampusRechargeService.epayWebVpnHost;
+    const validPath = path === '/epay/home/query' || path === '/epay/home/query/';
+    if (!validHost || !validPath) {
       return '';
     }
     const rawCode = BetaCampusRechargeService.extractRawQueryParam(upgraded, 'code');
@@ -93,6 +100,75 @@ export class BetaCampusRechargeService {
       return '';
     }
     return `${BetaCampusRechargeService.epayQueryUrlPrefix}?code=${encodeURIComponent(decodedCode)}`;
+  }
+
+  /**
+   * 根据当前通道（直连 / WebVPN）解析 WebView 实际加载地址。
+   */
+  static resolveLoadUrl(canonicalUrl: string, useWebVpn: boolean): string {
+    const trimmed = canonicalUrl.trim();
+    if (trimmed.length === 0) {
+      return '';
+    }
+    if (!useWebVpn) {
+      return trimmed;
+    }
+    const host = HttpClientService.extractHost(trimmed).toLowerCase();
+    if (host === 'shu.edu.cn' || host.endsWith('.shu.edu.cn')) {
+      return HttpClientService.toWebVpnUrl(trimmed);
+    }
+    return trimmed;
+  }
+
+  /**
+   * 同时识别直连与 WebVPN 代理形式的 pay.shu.edu.cn/EPAY 页面地址。
+   */
+  static isEpayPageUrl(rawUrl: string): boolean {
+    const trimmed = rawUrl.trim();
+    if (trimmed.length === 0) {
+      return false;
+    }
+    const host = HttpClientService.extractHost(trimmed).toLowerCase();
+    const path = HttpClientService.extractPath(trimmed).toLowerCase();
+    const validHost = host === BetaCampusRechargeService.epayHost ||
+      host === BetaCampusRechargeService.epayWebVpnHost ||
+      host === 'http-pay-shu-edu-cn-80.webvpn.shu.edu.cn';
+    return validHost && path.startsWith('/epay');
+  }
+
+  /**
+   * WebVPN 通道加载前握手网关并将 webvpn-token 同步至 ArkWeb Cookie 存储。
+   */
+  static async prepareWebViewSession(useWebVpn: boolean): Promise<boolean> {
+    if (!useWebVpn) {
+      return true;
+    }
+    if (!ShuYoCookieJar.hasCookie(ShuYoConstants.ssoBaseUrl, 'SHU_OAUTH2')) {
+      return false;
+    }
+    const vpnRes = await WebVpnAuthService.ensureSession();
+    if (vpnRes.failure !== ShuYoWebVpnFailure.NONE) {
+      return false;
+    }
+    try {
+      const token = ShuYoCookieJar.getCookieValue(ShuYoConstants.webVpnPortal, 'webvpn-token').trim();
+      if (token.length === 0 || new RegExp('[\\r\\n;]').test(token)) {
+        return false;
+      }
+      const cookieValue = `webvpn-token=${token}; Path=/; Secure`;
+      const targets: string[] = [
+        ShuYoConstants.webVpnPortal,
+        `https://${BetaCampusRechargeService.epayWebVpnHost}`,
+        `https://${ShuYoConstants.webVpnNewssoProxyHost}`
+      ];
+      for (let i = 0; i < targets.length; i++) {
+        webview.WebCookieManager.configCookieSync(targets[i], cookieValue, false, true);
+      }
+      await webview.WebCookieManager.saveCookieAsync();
+      return true;
+    } catch (_err) {
+      return false;
+    }
   }
 
   /**
@@ -211,7 +287,9 @@ export class BetaCampusRechargeService {
     const safeAmount = check.normalized;
     return `(function(){` +
       `try{` +
-      `if(window.location.hostname.toLowerCase()!=='pay.shu.edu.cn'||window.location.pathname.toLowerCase().indexOf('/epay/')!==0){return 'ERR:NOT_EPAY_PAGE';}` +
+      `var h=window.location.hostname.toLowerCase();` +
+      `var validHost=(h==='pay.shu.edu.cn'||h==='https-pay-shu-edu-cn-443.webvpn.shu.edu.cn');` +
+      `if(!validHost||window.location.pathname.toLowerCase().indexOf('/epay/')!==0){return 'ERR:NOT_EPAY_PAGE';}` +
       `if(typeof window.PlaceOrder!=='function'){return 'ERR:NO_PLACE_ORDER';}` +
       `var cardEl=document.getElementById('card');` +
       `var tokenEl=document.getElementById('token');` +

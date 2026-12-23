@@ -1,4 +1,6 @@
 import { webview } from '@kit.ArkWeb';
+import { ShuYoAsyncRequestGuard } from '../../core/PageLifecycleGuards';
+import { ShuYoConstants } from '../../core/ShuYoConstants';
 import { BetaCampusRechargeService } from '../../services/BetaCampusRechargeService';
 import { HttpClientService } from '../../services/HttpClientService';
 import { NativeSystemService } from '../../services/NativeSystemService';
@@ -16,21 +18,36 @@ export struct BetaCampusRechargePage {
   @Local epayUrlInput: string = '';
   @Local rememberLink: boolean = false;
   @Local showEntryPanel: boolean = true;
+  @Local useWebVpnMode: boolean = false;
   @Local customAmountInput: string = '';
   @Local isPageLoading: boolean = false;
   @Local isOnEpayPage: boolean = false;
   @Local currentWebUrl: string = '';
+  @Local lastTargetUrl: string = '';
+  @Local errorMessage: string = '';
   @Local statusText: string = '';
   private store: ShuYoAppStore = ShuYoAppStore.instance();
   private webController: webview.WebviewController = new webview.WebviewController();
+  private controllerAttached: boolean = false;
+  private pendingLoadUrl: string = '';
+  private loadGuard: ShuYoAsyncRequestGuard = new ShuYoAsyncRequestGuard();
   private readonly quickAmounts: string[] = ['1', '5', '15', '30', '50'];
 
   aboutToAppear(): void {
+    this.loadGuard.activate();
+    this.useWebVpnMode = this.store.useWebVpn;
     const saved = BetaCampusRechargeService.loadSavedEpayUrl();
     if (saved.length > 0) {
       this.epayUrlInput = saved;
       this.rememberLink = true;
     }
+  }
+
+  aboutToDisappear(): void {
+    this.loadGuard.deactivate();
+    this.controllerAttached = false;
+    this.pendingLoadUrl = '';
+    this.isPageLoading = false;
   }
 
   private showToast(msg: string): void {
@@ -41,20 +58,59 @@ export struct BetaCampusRechargePage {
     }
   }
 
-  private loadUrlInWeb(targetUrl: string): void {
-    if (!BetaCampusRechargeService.isAllowedWebViewUrl(targetUrl)) {
-      this.showToast('已拦截非受信任的充值页面地址');
+  private async loadUrlInWeb(targetUrl: string): Promise<void> {
+    const gen = this.loadGuard.begin();
+    this.lastTargetUrl = targetUrl;
+    this.errorMessage = '';
+    this.isPageLoading = true;
+    if (this.useWebVpnMode) {
+      this.statusText = '正在同步 WebVPN 会话...';
+      const vpnOk = await BetaCampusRechargeService.prepareWebViewSession(true);
+      if (!this.loadGuard.isCurrent(gen)) {
+        return;
+      }
+      if (!vpnOk) {
+        this.isPageLoading = false;
+        this.errorMessage = 'WebVPN 会话未就绪，请先登录统一身份认证或切换「直连」';
+        this.statusText = this.errorMessage;
+        this.showToast(this.errorMessage);
+        return;
+      }
+    }
+
+    const resolved = BetaCampusRechargeService.resolveLoadUrl(targetUrl, this.useWebVpnMode);
+    if (!BetaCampusRechargeService.isAllowedWebViewUrl(resolved)) {
+      this.isPageLoading = false;
+      this.errorMessage = '已拦截非受信任的充值页面地址';
+      this.statusText = this.errorMessage;
+      this.showToast(this.errorMessage);
       return;
     }
-    this.isPageLoading = true;
-    this.statusText = '正在加载官方充值页面...';
+
+    this.statusText = this.useWebVpnMode ? '正在通过 WebVPN 加载官方充值页面...' : '正在加载官方充值页面...';
+    this.showEntryPanel = false;
+    if (!this.controllerAttached) {
+      this.pendingLoadUrl = resolved;
+      return;
+    }
     try {
-      this.webController.loadUrl(targetUrl);
-      this.showEntryPanel = false;
+      this.webController.loadUrl(resolved);
     } catch (_err) {
       this.isPageLoading = false;
-      this.statusText = '页面加载失败，请稍后重试';
+      this.errorMessage = '页面加载失败，请点击重试或切换通道';
+      this.statusText = this.errorMessage;
       this.showToast('充值页面加载失败');
+    }
+  }
+
+  private switchNetworkMode(enableWebVpn: boolean): void {
+    if (this.useWebVpnMode === enableWebVpn) {
+      return;
+    }
+    this.useWebVpnMode = enableWebVpn;
+    this.errorMessage = '';
+    if (this.lastTargetUrl.length > 0) {
+      this.loadUrlInWeb(this.lastTargetUrl);
     }
   }
 
@@ -86,14 +142,21 @@ export struct BetaCampusRechargePage {
   }
 
   private handleClearSavedLink(): void {
+    this.loadGuard.invalidate();
     this.epayUrlInput = '';
+    this.lastTargetUrl = '';
+    this.pendingLoadUrl = '';
     this.rememberLink = false;
     this.isOnEpayPage = false;
+    this.isPageLoading = false;
+    this.errorMessage = '';
     this.currentWebUrl = '';
     this.showEntryPanel = true;
     BetaCampusRechargeService.clearSavedLink();
     try {
-      this.webController.loadUrl('about:blank');
+      if (this.controllerAttached) {
+        this.webController.loadUrl('about:blank');
+      }
     } catch (_err) {
       // Ignore reset failure
     }
@@ -160,9 +223,7 @@ export struct BetaCampusRechargePage {
   }
 
   private isEpayUrl(url: string): boolean {
-    const host = HttpClientService.extractHost(url).toLowerCase();
-    const path = HttpClientService.extractPath(url).toLowerCase();
-    return host === BetaCampusRechargeService.epayHost && path.startsWith('/epay');
+    return BetaCampusRechargeService.isEpayPageUrl(url);
   }
 
   build() {
@@ -255,6 +316,34 @@ export struct BetaCampusRechargePage {
                 .selectedColor(this.store.colors.accent)
                 .onChange((val: boolean) => {
                   this.handleRememberToggle(val);
+                })
+            }
+            .width('100%')
+
+            Row({ space: 8 }) {
+              Text('访问通道')
+                .fontSize(12)
+                .fontColor(this.store.colors.textSecondary)
+                .layoutWeight(1)
+              Button('直连')
+                .height(28)
+                .fontSize(11)
+                .fontColor(!this.useWebVpnMode ? this.store.colors.onSelectedFill : this.store.colors.textSecondary)
+                .backgroundColor(!this.useWebVpnMode ? this.store.colors.selectedFill : this.store.colors.chipFill)
+                .borderRadius(10)
+                .padding({ left: 10, right: 10 })
+                .onClick(() => {
+                  this.switchNetworkMode(false);
+                })
+              Button('WebVPN')
+                .height(28)
+                .fontSize(11)
+                .fontColor(this.useWebVpnMode ? this.store.colors.onSelectedFill : this.store.colors.textSecondary)
+                .backgroundColor(this.useWebVpnMode ? this.store.colors.selectedFill : this.store.colors.chipFill)
+                .borderRadius(10)
+                .padding({ left: 10, right: 10 })
+                .onClick(() => {
+                  this.switchNetworkMode(true);
                 })
             }
             .width('100%')
@@ -355,10 +444,22 @@ export struct BetaCampusRechargePage {
             }
             Text(this.statusText)
               .fontSize(11)
-              .fontColor(this.store.colors.textTertiary)
+              .fontColor(this.errorMessage.length > 0 ? this.store.colors.danger : this.store.colors.textTertiary)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
+            if (this.errorMessage.length > 0 && this.lastTargetUrl.length > 0) {
+              Text('重试')
+                .fontSize(11)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.store.colors.accent)
+                .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+                .borderRadius(8)
+                .backgroundColor(this.store.colors.accentSoft)
+                .onClick(() => {
+                  this.loadUrlInWeb(this.lastTargetUrl);
+                })
+            }
           }
           .width('100%')
           .padding({ left: 14, right: 14, top: 6, bottom: 6 })
@@ -368,14 +469,57 @@ export struct BetaCampusRechargePage {
         Web({ src: 'about:blank', controller: this.webController })
           .javaScriptAccess(true)
           .domStorageAccess(true)
+          .databaseAccess(true)
           .fileAccess(false)
           .geolocationAccess(false)
-          .mixedMode(MixedMode.None)
+          .mixedMode(MixedMode.Compatible)
+          .onControllerAttached(() => {
+            this.controllerAttached = true;
+            try {
+              this.webController.setCustomUserAgent(ShuYoConstants.userAgent);
+            } catch (_err) {
+              // 忽略自定义 UA 设置异常
+            }
+            if (this.pendingLoadUrl.length > 0) {
+              const nextUrl = this.pendingLoadUrl;
+              this.pendingLoadUrl = '';
+              try {
+                this.webController.loadUrl(nextUrl);
+              } catch (_err) {
+                this.isPageLoading = false;
+                this.errorMessage = '充值页面加载失败，请重试或切换通道';
+                this.statusText = this.errorMessage;
+              }
+            }
+          })
+          .onDisAppear(() => {
+            this.controllerAttached = false;
+          })
           .onLoadIntercept((event: OnLoadInterceptEvent): boolean => {
             const reqUrl = event.data.getRequestUrl().trim();
+            if (reqUrl.length === 0 ||
+              reqUrl === 'about:blank' ||
+              reqUrl.startsWith('blob:') ||
+              reqUrl.startsWith('data:')) {
+              return false;
+            }
             if (BetaCampusRechargeService.isPaymentDeepLink(reqUrl)) {
               NativeSystemService.openAppSchemeLink(reqUrl, this.getUIContext());
               return true;
+            }
+            if (reqUrl.toLowerCase().startsWith('http://')) {
+              const upgraded = HttpClientService.upgradeShuHttpUrl(reqUrl);
+              if (BetaCampusRechargeService.isAllowedWebViewUrl(upgraded)) {
+                const nextUrl = BetaCampusRechargeService.resolveLoadUrl(upgraded, this.useWebVpnMode);
+                try {
+                  this.webController.loadUrl(nextUrl);
+                } catch (_err) {
+                  this.isPageLoading = false;
+                  this.errorMessage = '升级安全链接失败，请切换通道重试';
+                  this.statusText = this.errorMessage;
+                }
+                return true;
+              }
             }
             if (BetaCampusRechargeService.isAllowedWebViewUrl(reqUrl)) {
               return false;
@@ -388,11 +532,32 @@ export struct BetaCampusRechargePage {
             this.currentWebUrl = event.url;
             this.isOnEpayPage = this.isEpayUrl(event.url);
             if (this.isOnEpayPage) {
+              this.errorMessage = '';
               this.statusText = '已加载官方 EPAY 充值页，可在上方输入自定义金额';
             } else if (event.url === 'about:blank') {
-              this.statusText = '';
-            } else {
+              if (this.errorMessage.length === 0) {
+                this.statusText = '';
+              }
+            } else if (this.errorMessage.length === 0) {
               this.statusText = '当前位于校方或收银台安全页面';
+            }
+          })
+          .onErrorReceive((event: OnErrorReceiveEvent) => {
+            if (event.request.isMainFrame()) {
+              this.isPageLoading = false;
+              const info = event.error.getErrorInfo();
+              this.errorMessage = `加载失败：${info.length > 0 ? info : '请切换 WebVPN / 直连重试'}`;
+              this.statusText = this.errorMessage;
+            }
+          })
+          .onHttpErrorReceive((event: OnHttpErrorReceiveEvent) => {
+            if (event.request.isMainFrame()) {
+              const code = event.response.getResponseCode();
+              if (code >= 400) {
+                this.isPageLoading = false;
+                this.errorMessage = `充值页面返回 HTTP ${code}，请确认链接有效或切换通道重试`;
+                this.statusText = this.errorMessage;
+              }
             }
           })
           .width('100%')

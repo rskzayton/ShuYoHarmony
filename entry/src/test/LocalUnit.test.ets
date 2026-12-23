@@ -1206,5 +1206,25 @@ export default function localUnitTest() {
       expect(store.campusCardCoveredStartDay).assertEqual('');
       expect(store.reminderEnabled).assertEqual(true);
     });
+
+    it('betaCampusRechargeWebVpnAndUrlNormalization', 0, () => {
+      const canonical = BetaCampusRechargeService.validateAndNormalizeEpayUrl(
+        'https://https-pay-shu-edu-cn-443.webvpn.shu.edu.cn/EPAY/Home/Query/?code=abc%2B1'
+      );
+      expect(canonical).assertEqual('https://pay.shu.edu.cn/EPAY/Home/Query?code=abc%2B1');
+
+      expect(BetaCampusRechargeService.resolveLoadUrl(canonical, false)).assertEqual(canonical);
+      expect(BetaCampusRechargeService.resolveLoadUrl(canonical, true))
+        .assertEqual('https://https-pay-shu-edu-cn-443.webvpn.shu.edu.cn/EPAY/Home/Query?code=abc%2B1');
+
+      expect(BetaCampusRechargeService.isEpayPageUrl('https://pay.shu.edu.cn/EPAY/Home/Query?code=x')).assertEqual(true);
+      expect(BetaCampusRechargeService.isEpayPageUrl('https://https-pay-shu-edu-cn-443.webvpn.shu.edu.cn/EPAY/Home/Query?code=x'))
+        .assertEqual(true);
+      expect(BetaCampusRechargeService.isEpayPageUrl('https://evil.example/EPAY/Home/Query')).assertEqual(false);
+
+      const script = BetaCampusRechargeService.buildInjectedCustomAmountScript('10.50');
+      expect(script.includes('pay.shu.edu.cn')).assertEqual(true);
+      expect(script.includes('https-pay-shu-edu-cn-443.webvpn.shu.edu.cn')).assertEqual(true);
+    });
   });
 }

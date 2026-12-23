@@ -44,6 +44,7 @@ CourseRecordingPlayerPageBuilder
 AvatarCropPageBuilder
 ExamSchedulePageBuilder
 BetaCampusRechargePageBuilder
+CampusAiPageBuilder
 
 -keep-property-name
 postMessage
