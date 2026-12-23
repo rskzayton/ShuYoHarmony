@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>隐私权利与数据删除 — SHU友（鸿蒙个人移植版）</title>
+  <meta name="description" content="SHU友 用户隐私权利行使、撤回同意与数据删除操作指南。" />
+  <link rel="icon" type="image/png" href="../assets/icon.png" />
+  <link rel="stylesheet" href="../assets/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="../">
+        <img src="../assets/icon.png" alt="SHU友 图标" />
+        <span>SHU友</span>
+      </a>
+      <nav class="nav" aria-label="主导航">
+        <a href="../">首页</a>
+        <a href="../privacy/">隐私政策</a>
+        <a href="../terms/">用户协议</a>
+        <a class="active" href="./">隐私权利</a>
+        <a href="../feedback/">意见反馈</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <article class="doc-card">
+      <h1>用户隐私权利与数据删除说明</h1>
+      <div class="meta-strip">
+        <span><strong>更新日期：</strong><code>2026-12-24</code></span>
+        <span><strong>适用包名：</strong><code>com.rinzemorino.shuyo</code></span>
+        <span><strong>配套政策：</strong><a href="../privacy/">SHU友 隐私政策</a></span>
+      </div>
+
+      <p>由于 <code>SHU友</code> 不运营存放用户学号、密码或课表账单的中心化后端服务器，您的绝大部分数据仅加密保存在您的设备本地。您随时可以通过以下方式行使查看、更正、撤回同意与删除数据的权利：</p>
+
+      <h2>一、查看与更正本地数据</h2>
+      <ul>
+        <li><strong>查看资料与缓存</strong>：登录或进入对应模块后，可直接查阅已缓存的课表、考试安排、学业进度、校园卡消费流水及图书馆预约记录。</li>
+        <li><strong>修改昵称与头像</strong>：在首页点击头像或前往「设置」即可修改或更换本地展示的昵称与头像（不会上传至任何服务器）。</li>
+      </ul>
+
+      <h2>二、一键撤回隐私同意并清空本地数据</h2>
+      <p>如果您希望立即撤销对《隐私政策》的同意并清除全部本地缓存数据，请按以下步骤操作：</p>
+      <ol>
+        <li>打开 <strong>SHU友</strong>，点击首页右上角 <strong>设置</strong> 图标；</li>
+        <li>进入 <strong>隐私政策</strong> 页面；</li>
+        <li>滑动到底部，点击 <strong>「撤回同意并退出登录」</strong> 并确认。</li>
+      </ol>
+      <div class="info-box">
+        <strong>执行后将立即清理：</strong>隐私同意记录、本地认证会话 Cookie、评课服务本地访问令牌与二次授权状态、加密业务缓存（课表合集、校园卡、学业进度、图书馆预约）、自定义头像、桌面服务卡片数据及已注册的课程代理提醒。应用将自动返回首次启动引导页。
+      </div>
+
+      <h2>三、撤销评课服务二次授权与删除已发布评价</h2>
+      <ul>
+        <li><strong>撤销本地授权</strong>：执行「退出登录」或「撤回同意并退出登录」后，本地存储的评课短期访问令牌（Bearer Token）与二次授权记录会同步清除。</li>
+        <li><strong>管理第三方评课数据</strong>：课程评价与标签托管于开源社区评课服务 <code>api.shuyo.work</code>。如需修改、撤回或删除已提交的评价内容，可在应用内评课详情页操作，或通过下方反馈渠道联系我们协助转达社区维护者。</li>
+      </ul>
+
+      <h2>四、通过卸载应用彻底删除数据</h2>
+      <p>直接从设备桌面卸载 <code>SHU友</code> 时，HarmonyOS 系统会自动销毁该应用沙箱内的全部本地文件、Preferences 偏好设置及加密缓存。</p>
+
+      <h2>五、系统权限管理</h2>
+      <p>您可以随时在 <strong>系统设置 → 应用和服务 → 应用管理 → SHU友 → 权限管理</strong> 中关闭定位、通知/提醒等系统权限。关闭后仅对应功能（如校园地图定位、课程上课提醒）不可用，不影响其他功能正常浏览。</p>
+
+      <h2>六、提交隐私与数据删除申请</h2>
+      <p>如果您对个人数据保护有任何疑问，或需要协助处理与本应用相关的开源社区数据删除请求，请通过 GitHub Issues 提交：</p>
+      <div class="notice-box">
+        <strong>安全提醒：</strong>GitHub Issues 为公开页面，提交时<strong>请勿粘贴</strong>真实学号、密码、身份证号、完整 Cookie 或校园卡账单截图。
+      </div>
+      <div class="cta-row" style="justify-content: flex-start; margin-top: 14px;">
+        <a class="btn btn-primary" href="https://github.com/rskzayton/ShuYoHarmony/issues/new?title=%5B%E9%9A%90%E7%A7%81%E4%B8%8E%E6%95%B0%E6%8D%AE%E5%88%A0%E9%99%A4%5D%20" target="_blank" rel="noopener noreferrer">提交隐私相关 Issue</a>
+        <a class="btn btn-secondary" href="../feedback/">查看意见反馈指南</a>
+      </div>
+    </article>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div>SHU友（鸿蒙个人移植版） · 包名 <code>com.rinzemorino.shuyo</code></div>
+      <div class="footer-links">
+        <a href="../">首页</a>
+        <a href="../privacy/">隐私政策</a>
+        <a href="../terms/">用户协议</a>
+        <a href="../feedback/">意见反馈</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
