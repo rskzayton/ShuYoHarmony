@@ -99,6 +99,11 @@
       "name": "ExamSchedulePage",
       "pageSourceFile": "src/main/ets/pages/subpages/ExamSchedulePage.ets",
       "buildFunction": "ExamSchedulePageBuilder"
+    },
+    {
+      "name": "PrivacyPolicyPage",
+      "pageSourceFile": "src/main/ets/pages/subpages/PrivacyPolicyPage.ets",
+      "buildFunction": "PrivacyPolicyPageBuilder"
     }
   ]
 }

@@ -1,3 +1,4 @@
+import { PerfTrace } from '../core/PerfTrace';
 import { ShuYoLibrarySeat } from '../models/ShuYoModels';
 import { JsonHelpers } from './JsonHelpers';
 import { RawFileService } from './RawFileService';
@@ -539,9 +540,14 @@ export class LibraryFloorPlanLayout {
     areaName: string,
     seats: ShuYoLibrarySeat[]
   ): ShuYoFloorPlanPoint[] {
-    if (LibraryFloorPlanLayout.hasRealFloorPlan(venueId, areaName, seats)) {
-      return LibraryFloorPlanLayout.buildRealFloorPlanPoints(venueId, areaName, seats);
+    const traceStarted = PerfTrace.startSync('ShuYo_FloorPlan_Build', `n=${seats.length}`);
+    try {
+      if (LibraryFloorPlanLayout.hasRealFloorPlan(venueId, areaName, seats)) {
+        return LibraryFloorPlanLayout.buildRealFloorPlanPoints(venueId, areaName, seats);
+      }
+      return LibraryFloorPlanLayout.buildSequentialMatrixPoints(areaName, seats);
+    } finally {
+      PerfTrace.finishSync(traceStarted);
     }
-    return LibraryFloorPlanLayout.buildSequentialMatrixPoints(areaName, seats);
   }
 }

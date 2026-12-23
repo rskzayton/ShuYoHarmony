@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, next ]
+  pull_request:
+    branches: [ main, next ]
+
+jobs:
+  static-compliance-gate:
+    name: Static Compliance Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Verify version, routes, obfuscation, privacy & signing hygiene
+        run: |
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import re
+          import subprocess
+          import sys
+
+          root = pathlib.Path('.').resolve()
+          app_json = (root / 'AppScope' / 'app.json5').read_text(encoding='utf-8')
+          oh_pkg = (root / 'entry' / 'oh-package.json5').read_text(encoding='utf-8')
+          consts = (root / 'entry' / 'src' / 'main' / 'ets' / 'core' / 'ShuYoConstants.ets').read_text(encoding='utf-8')
+
+          app_bundle = re.search(r'"bundleName"\s*:\s*"([^"]+)"', app_json).group(1)
+          app_ver = re.search(r'"versionName"\s*:\s*"([^"]+)"', app_json).group(1)
+          oh_ver = re.search(r'"version"\s*:\s*"([^"]+)"', oh_pkg).group(1)
+          const_bundle = re.search(r"bundleName:\s*string\s*=\s*'([^']+)'", consts).group(1)
+          const_ver = re.search(r"appVersion:\s*string\s*=\s*'([^']+)'", consts).group(1)
+
+          assert app_bundle == const_bundle, f"bundleName mismatch: {app_bundle} vs {const_bundle}"
+          assert app_ver == oh_ver == const_ver, f"version mismatch: {app_ver}, {oh_ver}, {const_ver}"
+          print(f"[PASS] version & bundleName synced: {app_bundle} v{app_ver}")
+
+          router_map = json.loads((root / 'entry' / 'src' / 'main' / 'resources' / 'base' / 'profile' / 'router_map.json').read_text(encoding='utf-8'))
+          obf_text = (root / 'entry' / 'obfuscation-rules.txt').read_text(encoding='utf-8')
+          obf_lines = {line.strip() for line in obf_text.splitlines()}
+          for item in router_map['routerMap']:
+              src = root / 'entry' / item['pageSourceFile']
+              assert src.is_file(), f"Missing route source: {src}"
+              bf = item['buildFunction']
+              assert bf in obf_lines, f"Missing buildFunction in obfuscation-rules.txt: {bf}"
+          print(f"[PASS] router_map ({len(router_map['routerMap'])} routes) synced with sources & obfuscation rules")
+
+          tracked = subprocess.check_output(['git', 'ls-files'], text=True).splitlines()
+          secret_re = re.compile(r'\.(p12|jks|keystore|cer|p7b|csr)$|^\.sign/')
+          bad = [f for f in tracked if secret_re.search(f)]
+          assert not bad, f"Tracked signing files forbidden: {bad}"
+          print("[PASS] no signing secrets tracked")
+
+          privacy_code = (root / 'entry' / 'src' / 'main' / 'ets' / 'core' / 'ShuYoPrivacyPolicy.ets').read_text(encoding='utf-8')
+          privacy_doc = (root / 'docs' / 'PRIVACY_POLICY.md').read_text(encoding='utf-8')
+          pv = re.search(r"policyVersion:\s*string\s*=\s*'([^']+)'", privacy_code).group(1)
+          assert pv in privacy_doc, f"docs/PRIVACY_POLICY.md missing policyVersion {pv}"
+          print(f"[PASS] privacy policy version synced: {pv}")
+
+          if app_bundle == 'com.rinzemorino.shuyo':
+              module_json = (root / 'entry' / 'src' / 'main' / 'module.json5').read_text(encoding='utf-8')
+              assert '"querySchemes"' not in module_json, "Official edition must not declare querySchemes"
+              assert 'CampusAiPageBuilder' not in obf_text and 'BetaCampusRechargePageBuilder' not in obf_text
+              assert not (root / 'entry' / 'src' / 'main' / 'ets' / 'pages' / 'subpages' / 'CampusAiPage.ets').exists()
+              assert not (root / 'entry' / 'src' / 'main' / 'ets' / 'pages' / 'subpages' / 'BetaCampusRechargePage.ets').exists()
+              print("[PASS] official edition feature isolation verified")
+          PY
+
+  harmonyos-build-and-test:
+    name: HarmonyOS Unit Test, Lint & Build (Self-Hosted)
+    runs-on: [self-hosted, harmonyos]
+    needs: static-compliance-gate
+    if: ${{ vars.HARMONYOS_SELF_HOSTED_CI == 'true' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run full CI verification script
+        shell: pwsh
+        run: ./scripts/ci-verify.ps1 -BuildMode debug

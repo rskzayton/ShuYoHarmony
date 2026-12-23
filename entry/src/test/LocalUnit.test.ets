@@ -3,6 +3,8 @@ import { ConfigurationConstant } from '@kit.AbilityKit';
 import { ShuYoAsyncRequestGuard } from '../main/ets/core/PageLifecycleGuards';
 import { RsaEncryptor } from '../main/ets/core/RsaEncryptor';
 import { ShanghaiClock } from '../main/ets/core/ShanghaiClock';
+import { PerfTrace } from '../main/ets/core/PerfTrace';
+import { ShuYoPrivacyPolicy } from '../main/ets/core/ShuYoPrivacyPolicy';
 import { ShuYoThemes } from '../main/ets/core/ShuYoTheme';
 import { ShuYoCampusCardBill, ShuYoScheduleData } from '../main/ets/models/ShuYoModels';
 import { AnnouncementService } from '../main/ets/services/AnnouncementService';
@@ -15,6 +17,8 @@ import { ExamQueryService } from '../main/ets/services/ExamQueryService';
 import { HttpClientService, ShuYoCookieJar } from '../main/ets/services/HttpClientService';
 import { JsonHelpers } from '../main/ets/services/JsonHelpers';
 import { LibraryBookingService } from '../main/ets/services/LibraryBookingService';
+import { LibraryBookingDemoGenerator } from '../main/ets/services/library/LibraryBookingDemoGenerator';
+import { LibraryBookingRecordParser } from '../main/ets/services/library/LibraryBookingRecordParser';
 import { LibraryFloorPlanLayout } from '../main/ets/services/LibraryFloorPlanLayout';
 import { NativeSystemService } from '../main/ets/services/NativeSystemService';
 import { OtpTokenService } from '../main/ets/services/OtpTokenService';
@@ -23,6 +27,7 @@ import { ScheduleWidgetService } from '../main/ets/services/ScheduleWidgetServic
 import { SecureStorageService } from '../main/ets/services/SecureStorageService';
 import { ShuYoConstants } from '../main/ets/core/ShuYoConstants';
 import { ShuYoAppStore } from '../main/ets/store/ShuYoAppStore';
+import { ShuYoStoreCacheCodec } from '../main/ets/store/ShuYoStoreCacheCodec';
 
 export default function localUnitTest() {
   describe('ShuYoCoreParsersAndClock', () => {
@@ -1036,6 +1041,75 @@ export default function localUnitTest() {
       expect(store.campusCardCachedAtMs).assertEqual(0);
       expect(store.campusCardCoveredStartDay).assertEqual('');
       expect(store.reminderEnabled).assertEqual(true);
+    });
+  });
+
+  describe('GovernanceAndReleaseSuite_v0_9_0', () => {
+    it('librarySubmodulesParseAndGenerateDemoCorrectly', 0, () => {
+      const range = LibraryBookingRecordParser.formatBookingTimeRange('2026-12-23 09:00:00', '2026-12-23 12:00:00');
+      expect(range).assertEqual('2026-12-23 09:00 至 12:00');
+      expect(LibraryBookingDemoGenerator.hasTimeOverlap('2026-12-23 09:00', '2026-12-23 12:00', '2026-12-23 11:00', '2026-12-23 14:00'))
+        .assertEqual(true);
+      expect(LibraryBookingDemoGenerator.hasTimeOverlap('2026-12-23 09:00', '2026-12-23 12:00', '2026-12-23 12:00', '2026-12-23 14:00'))
+        .assertEqual(false);
+
+      const studyVenue = LibraryBookingService.venues[0];
+      const areas = LibraryBookingDemoGenerator.buildAreasForSlot(studyVenue, '2026-12-23', '09:00', '12:00', []);
+      expect(areas.length).assertEqual(3);
+      const overview = LibraryBookingDemoGenerator.mergeStudySpaceOverviewArea(areas);
+      expect(overview.id).assertEqual('studySpace-all');
+      expect(overview.totalCount).assertEqual(18 + 171 + 109);
+    });
+
+    it('storeCacheCodecRoundtripsCardProgressAndLayout', 0, () => {
+      const cardJson = '{"studentId":"24120001","cardInfo":{"studentId":"24120001","holderName":"测试","cardStatus":"正常","balance":128.5,"validUntil":"2028-06-30"},"bills":[{"id":"b1","merchantName":"一食堂","payTime":"2026-12-23 12:00:00","amount":12.5}],"updatedAt":"12:01","rangeDays":30,"cachedAtMs":999,"coveredStartDay":"2026-11-24"}';
+      const parsedCard = ShuYoStoreCacheCodec.parseCampusCardCache(cardJson, '24120001');
+      expect(parsedCard !== undefined).assertEqual(true);
+      expect(parsedCard!.cardInfo.balance).assertEqual(128.5);
+      expect(parsedCard!.bills.length).assertEqual(1);
+      expect(parsedCard!.coveredStartDay).assertEqual('2026-11-24');
+      expect(ShuYoStoreCacheCodec.parseCampusCardCache(cardJson, '24129999') === undefined).assertEqual(true);
+
+      const progressJson = '{"studentId":"24120001","updatedAt":"12:05","summary":{"studentId":"24120001","gpa":"3.75","plannedCourses":10,"passedCourses":8,"ongoingCourses":1,"notTakenCourses":1,"isLoaded":true,"ranking":{"academicYear":"2026-2027","term":"秋季","collegeName":"计科","majorName":"软件","collegeRank":5,"collegeCount":100,"majorRank":2,"majorCount":40},"nodes":[{"id":"n1","parentId":"","name":"专业必修","requiredCredits":20,"earnedCredits":16,"passed":false,"courseKind":"1","isLeaf":true,"courses":[{"id":"c1","code":"CS101","name":"程序设计","status":"1","statusLabel":"已修","credits":"4","grade":"A","gradePoint":"4.0","academicYear":"2025-2026","term":"秋季","nature":"必修","hours":"64"}]}]}}';
+      const parsedProgress = ShuYoStoreCacheCodec.parseProgressCache(progressJson, '24120001');
+      expect(parsedProgress !== undefined).assertEqual(true);
+      expect(parsedProgress!.summary.gpa).assertEqual('3.75');
+      expect(parsedProgress!.summary.nodes.length).assertEqual(1);
+      expect(parsedProgress!.summary.nodes[0].name).assertEqual('专业必修');
+      expect(parsedProgress!.summary.nodes[0].courses[0].name).assertEqual('程序设计');
+      expect(parsedProgress!.summary.ranking.majorRank).assertEqual(2);
+
+      const fallbackLayout = ShuYoStoreCacheCodec.parseHomeLayout('invalid');
+      expect(fallbackLayout.length).assertEqual(4);
+    });
+
+    it('privacyConsentLifecycleAndPersonalPortNotice', 0, () => {
+      expect(ShuYoPrivacyPolicy.isAcceptedVersionValid(ShuYoPrivacyPolicy.policyVersion)).assertEqual(true);
+      expect(ShuYoPrivacyPolicy.isAcceptedVersionValid('2020-01-01')).assertEqual(false);
+      expect(ShuYoPrivacyPolicy.personalPortNotice.includes('个人移植版')).assertEqual(true);
+      expect(ShuYoPrivacyPolicy.personalPortNotice.includes('并非原项目的完全复刻')).assertEqual(true);
+
+      const store = new ShuYoAppStore();
+      store.acceptPrivacyPolicy();
+      expect(store.privacyPolicyAccepted).assertEqual(true);
+      expect(store.privacyAcceptedVersion).assertEqual(ShuYoPrivacyPolicy.policyVersion);
+
+      store.enterDemoMode();
+      store.revokePrivacyConsent();
+      expect(store.privacyPolicyAccepted).assertEqual(false);
+      expect(store.privacyAcceptedVersion).assertEqual('');
+      expect(store.hasCompletedOnboarding).assertEqual(false);
+      expect(store.isDemoMode).assertEqual(false);
+    });
+
+    it('perfTraceNoOpsSafelyInUnitTests', 0, () => {
+      const syncStarted = PerfTrace.startSync('ShuYo_Test_Sync', 'a=1|b=2');
+      PerfTrace.finishSync(syncStarted);
+      const asyncId = PerfTrace.startAsync('ShuYo_Test_Async', 'Test', 'k=v');
+      PerfTrace.finishAsync('ShuYo_Test_Async', asyncId);
+      PerfTrace.count('ShuYo_Test_Count', 3);
+      expect(typeof syncStarted === 'boolean').assertEqual(true);
+      expect(typeof asyncId === 'number').assertEqual(true);
     });
   });
 }

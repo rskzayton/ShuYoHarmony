@@ -1,8 +1,10 @@
-# ShuYoHarmony（SHU友 原生鸿蒙版）
+# ShuYoHarmony（SHU友 · 鸿蒙个人移植版）
 
 ![Language](https://img.shields.io/badge/Language-ArkTS-0080FF) ![Platform](https://img.shields.io/badge/Platform-HarmonyOS-0A59F7) ![License](https://img.shields.io/badge/License-GPL--3.0-green)
 
-专为上海大学师生设计的校园一站式服务原生 HarmonyOS 应用，基于 ArkTS 与 ArkUI 状态管理 V2 开发。
+基于开源项目 [shuosc/ShuYo](https://github.com/shuosc/ShuYo) 移植的上海大学校园一站式服务原生 HarmonyOS 应用，采用 ArkTS 与 ArkUI 状态管理 V2 开发。
+
+> **声明**：本应用为**个人移植版**，非上海大学官方出品，也**并非原开源项目的完全复刻**。
 
 <p align="center">
   <img src="assets/harmonyos-mode.jpg" alt="切换为鸿蒙模式" width="320" />
@@ -11,24 +13,28 @@
 ## 核心功能
 
 - **身份认证与网络**：支持本科生/研究生切换、统一身份认证登录、校园 WebVPN 校外访问与免登录演示模式。
-- **首页与桌面卡片**：今日课程、一卡通余额与近 30 天消费、通知公告图文预览，支持首页布局自定义与桌面课表卡片。
-- **课表、校历与考试**：周视图课表、自定义课程与合集分享；点击日程页「起始周」可在下方校历预设切换学期；内置本科考试信息查询（`N358105`）。
+- **首页与桌面卡片**：今日课程、一卡通余额与消费记录、通知公告图文预览，支持首页布局自定义与桌面课表卡片。
+- **课表、校历与考试**：周视图课表、自定义课程与合集分享；支持校历预设切换学期；内置本科考试信息查询（`N358105`）。
 - **成绩与评课**：历年成绩、GPA、培养方案修读进度、课程评价浏览与发布。
 - **图书馆选座与分布图**：支持在线预约与钱伟长图书馆 4/5 楼高清座位分布图预览。宝山校本部图书馆日常几乎不使用线上预约，惯例为「先到先得」。
-- **校园工具箱**：课程录播与回放、空教室查询、一卡通账单（近 90 天）、三校区矢量地图与动态口令（OTP）。
-- **外观与应用更新**：多套主题配色与深浅色切换；设置页内置 GitHub Releases 检查更新与 Beta 通道开关。
+- **校园工具箱**：课程录播与回放、空教室查询、一卡通账单（增量同步）、三校区矢量地图与动态口令（OTP）。
+- **隐私合规与更新**：内置中文隐私政策与同意/撤回流程；设置页内置 GitHub Releases 检查更新与 Beta 通道开关。
 
-## `v0.8.4` 更新要点
+## `v0.9.0` 更新要点（架构治理与正式发行准备）
 
-1. **拆分正式版与 Next 实验版**：正式版（`main` 分支，`com.rinzemorino.shuyo`）用于 AppTest 邀测分发，移除上大 AI、饭卡自定义充值与 Beta 实验室等实验性功能；如需体验实验性功能，请切换至 `next` 分支（`SHU友 Next` / `com.rinzemorino.shuyo.next`）。
-2. **修复更新检查结果误判**：严格校验 HTTP 状态、网络异常、本地 SemVer 版本号与 JSON 数组结构，切换 Beta 通道时作废在途请求并扩大 Releases 分页范围至 30 条。
-3. **完善图书馆预约跨端状态同步**：超星通道始终补拉 `reservelist` 获取终态记录，引入按场馆成功/失败元数据驱动的跨端状态对账，并在页面重新显示及回到前台时自动静默同步。
-4. **增加课表缓存加载状态**：为冷启动本地加密课表及一卡通缓存读取增加 `isHydratingSchedule` / `isHydratingCampusCard` 状态展示，避免首帧误显空课表。
-5. **实现校园卡增量同步**：支持 2 天重叠尾部增量刷新与扩大查询范围头部补拉，按日期窗口无损合并并保留同秒真实多笔消费记录，内置 3 分钟软 TTL 与会话代次防护。
-6. **分离桌面卡片与课程提醒刷新**：将桌面课表卡片快照刷新与系统课前提醒同步解耦，新增载荷幂等判断与提醒指纹去重，减少无关设置切换触发的 IPC 开销。
-7. **新增回归测试**：补充异步请求代次保护、前后台监听器安全性、更新检查防误判、跨端预约对账、课表加载态、校园卡增量同步及卡片/提醒解耦单元测试。
+1. **拆分大型业务模块**：将 `LibraryBookingService`、`ShuYoAppStore`、`LibraryBookingPage` 拆解为独立子模块（`LibraryBookingDemoGenerator`、`LibraryBookingRecordParser`、`LibraryThereSessionClient`、`ShuYoStoreCacheCodec`、`LibraryRulesAndMapsView`），保持原有对外 API 零破坏变更。
+2. **建立持续集成门禁**：新增 [ci-verify.ps1](scripts/ci-verify.ps1) 与 [.github/workflows/ci.yml](.github/workflows/ci.yml)，覆盖版本与包名一致性、路由与混淆规则校验、密钥泄露拦截、隐私政策版本同步、正式版功能隔离、单元测试、Lint 与构建。
+3. **完善隐私政策与合规**：新增应用内 `PrivacyPolicyPage`、首次启动勾选同意弹窗、设置页隐私入口与撤回同意流程，以及 [PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md) 与 [AGC_APPTEST_METADATA.md](docs/AGC_APPTEST_METADATA.md)，并统一显著标注“个人移植版 / 非完全复刻”。
+4. **建立真机性能基准**：接入轻量 `HiTraceMeter` 封装 `PerfTrace`（7 处关键埋点），更新真机采集脚本 [profiler-ab-compare.ps1](scripts/profiler-ab-compare.ps1) 与 [PERFORMANCE_BENCHMARK.md](docs/PERFORMANCE_BENCHMARK.md)。
+5. **完善签名及发行方案**：新增一键签名打包与 SHA-256 校验脚本 [release-package.ps1](scripts/release-package.ps1)、[SIGNING_AND_RELEASE.md](docs/SIGNING_AND_RELEASE.md)，并加固 `.gitignore` 防止签名密钥与产物误提交。
 
 > 历史版本更新记录请见 [Releases 页面](https://github.com/rskzayton/ShuYoHarmony/releases)。
+
+## 分支与工程文档
+
+- `main` 分支：`SHU友` 正式纯净版（`com.rinzemorino.shuyo`），用于 AppTest 邀测与正式发行准备。
+- `next` 分支：`SHU友 Next` 实验版（`com.rinzemorino.shuyo.next`），保留 AI 平台与实验性饭卡充值修复。
+- 文档索引：[隐私政策](docs/PRIVACY_POLICY.md) · [AGC 元数据清单](docs/AGC_APPTEST_METADATA.md) · [真机性能基准](docs/PERFORMANCE_BENCHMARK.md) · [签名与发行方案](docs/SIGNING_AND_RELEASE.md)
 
 ## 已知限制
 
@@ -48,18 +54,18 @@
 
 | 项目属性 | 说明 |
 |---|---|
-| 应用名称 | `SHU友` |
+| 应用名称 | `SHU友`（鸿蒙个人移植版） |
 | Bundle Name | `com.rinzemorino.shuyo` |
-| 当前版本 | `v0.8.4`（`versionCode: 1000022`） |
+| 当前版本 | `v0.9.0`（`versionCode: 1000023`） |
 | 目标 / 兼容 SDK | `HarmonyOS 26.0.0`（Stage 模型 / ArkUI V2） |
 | 支持设备 | `phone` |
 | 开源协议 | `GNU GPL v3.0`（见根目录 [LICENSE](LICENSE)） |
 
+- 一键 CI 校验：`powershell -ExecutionPolicy Bypass -File .\scripts\ci-verify.ps1`
+- 签名发行打包：`powershell -ExecutionPolicy Bypass -File .\scripts\release-package.ps1 -BuildMode release`
 - Debug 构建：`devecocli build`
-- Release 构建：`devecocli build --build-mode release`
 - 代码检查：`devecocli check lint`
-- 部署运行：`devecocli run`
 
 ## 开源许可与致谢
 
-本项目是 [shuosc/ShuYo](https://github.com/shuosc/ShuYo) 的鸿蒙原生移植版本，已获得原项目作者授权开发，并沿用其 [GNU General Public License v3.0（GPL-3.0）](LICENSE) 开源协议。感谢原作者与各位贡献者们的付出。
+本项目是 [shuosc/ShuYo](https://github.com/shuosc/ShuYo) 的鸿蒙原生**个人移植版本**（并非原项目的完全复刻），沿用其 [GNU General Public License v3.0（GPL-3.0）](LICENSE) 开源协议。感谢原作者与各位贡献者们的付出。

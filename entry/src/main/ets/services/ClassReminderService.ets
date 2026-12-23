@@ -1,6 +1,7 @@
 import { reminderAgentManager } from '@kit.BackgroundTasksKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { common } from '@kit.AbilityKit';
+import { PerfTrace } from '../core/PerfTrace';
 import { ShanghaiClock } from '../core/ShanghaiClock';
 import { ShuYoConstants } from '../core/ShuYoConstants';
 import { ShuYoCourseSession, ShuYoScheduleData } from '../models/ShuYoModels';
@@ -232,13 +233,19 @@ export class ClassReminderService {
     requestPermissionIfNeeded: boolean,
     forceResync: boolean
   ): Promise<string> {
-    if (requestPermissionIfNeeded) {
-      const granted = await ClassReminderService.ensureNotificationEnabled(context);
-      if (!granted) {
-        PreferencesService.setBoolean(ClassReminderService.keyEnabled, false);
-        return '未授予通知权限，无法开启课前提醒';
+    const syncTraceId = PerfTrace.startAsync(
+      'ShuYo_Reminder_Sync',
+      'IPC',
+      `force=${forceResync ? 1 : 0}`
+    );
+    try {
+      if (requestPermissionIfNeeded) {
+        const granted = await ClassReminderService.ensureNotificationEnabled(context);
+        if (!granted) {
+          PreferencesService.setBoolean(ClassReminderService.keyEnabled, false);
+          return '未授予通知权限，无法开启课前提醒';
+        }
       }
-    }
 
     PreferencesService.setBoolean(ClassReminderService.keyEnabled, true);
     const leadMinutes = ClassReminderService.getLeadMinutes();
@@ -313,5 +320,8 @@ export class ClassReminderService {
     ClassReminderService.saveStoredIds(publishedIds);
     PreferencesService.setString(ClassReminderService.keyFingerprint, fingerprint);
     return `已为未来 7 天设置 ${publishedIds.length} 条课前提醒`;
+    } finally {
+      PerfTrace.finishAsync('ShuYo_Reminder_Sync', syncTraceId);
+    }
   }
 }

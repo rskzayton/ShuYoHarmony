@@ -1,5 +1,6 @@
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { http } from '@kit.NetworkKit';
+import { PerfTrace } from '../core/PerfTrace';
 import { ShanghaiClock } from '../core/ShanghaiClock';
 import { ShuYoConstants } from '../core/ShuYoConstants';
 import {
@@ -733,39 +734,52 @@ export class CampusCardService {
     useWebVpn: boolean = false,
     forceFull: boolean = false
   ): Promise<ShuYoCampusCardLiveResult> {
+    const syncTraceId = PerfTrace.startAsync(
+      'ShuYo_CampusCard_Sync',
+      'Network',
+      `days=${rangeDays},force=${forceFull ? 1 : 0}`
+    );
     try {
-      return await CampusCardService.executeIncrementalFetch(
-        expectedStudentId,
-        rangeDays,
-        existingBills,
-        existingCoveredStartDay,
-        false,
-        useWebVpn,
-        forceFull
-      );
-    } catch (firstErr) {
-      const fe = firstErr as Error;
-      if (!CampusCardService.isTokenExpiredError(fe.message)) {
-        throw fe;
-      }
       try {
-        CampusCardService.clearSession();
-        return await CampusCardService.executeIncrementalFetch(
+        const res = await CampusCardService.executeIncrementalFetch(
           expectedStudentId,
           rangeDays,
           existingBills,
           existingCoveredStartDay,
-          true,
+          false,
           useWebVpn,
           forceFull
         );
-      } catch (retryErr) {
-        const re = retryErr as Error;
-        if (CampusCardService.isTokenExpiredError(re.message)) {
-          throw new Error(`${CampusCardService.authRequiredPrefix}校园卡查询需要重新验证校园账户`);
+        PerfTrace.count('ShuYo_CampusCard_FetchedDays', res.fetchedDaysCount);
+        return res;
+      } catch (firstErr) {
+        const fe = firstErr as Error;
+        if (!CampusCardService.isTokenExpiredError(fe.message)) {
+          throw fe;
         }
-        throw re;
+        try {
+          CampusCardService.clearSession();
+          const retryRes = await CampusCardService.executeIncrementalFetch(
+            expectedStudentId,
+            rangeDays,
+            existingBills,
+            existingCoveredStartDay,
+            true,
+            useWebVpn,
+            forceFull
+          );
+          PerfTrace.count('ShuYo_CampusCard_FetchedDays', retryRes.fetchedDaysCount);
+          return retryRes;
+        } catch (retryErr) {
+          const re = retryErr as Error;
+          if (CampusCardService.isTokenExpiredError(re.message)) {
+            throw new Error(`${CampusCardService.authRequiredPrefix}校园卡查询需要重新验证校园账户`);
+          }
+          throw re;
+        }
       }
+    } finally {
+      PerfTrace.finishAsync('ShuYo_CampusCard_Sync', syncTraceId);
     }
   }
 

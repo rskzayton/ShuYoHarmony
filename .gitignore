@@ -11,3 +11,11 @@
 **/.test
 /.appanalyzer
 /.sign
+/dist
+/profiler_results
+*.p12
+*.jks
+*.keystore
+*.cer
+*.p7b
+*.csr

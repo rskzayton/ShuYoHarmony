@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { ShuYoAsyncRequestGuard } from '../../core/PageLifecycleGuards';
+import { ShuYoPrivacyPolicy } from '../../core/ShuYoPrivacyPolicy';
 import { ShuYoThemeSpec, ShuYoThemes } from '../../core/ShuYoTheme';
 import { ShuYoTrivia } from '../../core/ShuYoTrivia';
 import { ShuYoCampusSystem } from '../../models/ShuYoModels';
@@ -910,16 +911,35 @@ export struct SettingsPage {
 
             // About & Logout
             Column({ space: 6 }) {
-              Text(`SHU友 HarmonyOS 原生版 v${this.bundleMeta.versionName} · Build ${this.bundleMeta.versionCode}`)
+              Text(`SHU友（鸿蒙个人移植版） v${this.bundleMeta.versionName} · Build ${this.bundleMeta.versionCode}`)
                 .fontSize(13)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.store.colors.textSecondary)
                 .onClick(() => {
                   this.handleVersionEasterEggTap();
                 })
-              Text(`改编自开源项目 shuosc/ShuYo · Bundle: ${this.bundleMeta.bundleName}`)
+              Text(`基于开源项目 shuosc/ShuYo 个人移植（非完全复刻，非学校官方）`)
+                .fontSize(11)
+                .fontColor(this.store.colors.textTertiary)
+                .textAlign(TextAlign.Center)
+              Text(`Bundle: ${this.bundleMeta.bundleName}`)
                 .fontSize(11)
                 .fontColor(this.store.colors.textMuted)
+              Row({ space: 14 }) {
+                Text('隐私政策')
+                  .fontSize(12)
+                  .fontColor(this.store.colors.accent)
+                  .onClick(() => {
+                    this.navStack.pushDestination({ name: 'PrivacyPolicyPage' }).catch(() => {});
+                  })
+                Text('在线完整版隐私政策')
+                  .fontSize(12)
+                  .fontColor(this.store.colors.accent)
+                  .onClick(() => {
+                    NativeSystemService.openExternalUrl(ShuYoPrivacyPolicy.onlinePolicyUrl, this.getUIContext());
+                  })
+              }
+              .margin({ top: 2 })
               Text('开源许可：GPL-3.0（源自 shuosc/ShuYo）')
                 .fontSize(11)
                 .fontColor(this.store.colors.accent)

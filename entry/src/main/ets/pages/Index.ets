@@ -5,6 +5,7 @@ import {
   ShuYoTabId
 } from '../models/ShuYoModels';
 import { ShuYoGlass, ShuYoMotion } from '../core/ShuYoMotionGlass';
+import { ShuYoPrivacyPolicy } from '../core/ShuYoPrivacyPolicy';
 import { NativeSystemService } from '../services/NativeSystemService';
 import { ShuYoAppStore } from '../store/ShuYoAppStore';
 import { HomeDashboardView } from './tabs/HomeDashboardView';
@@ -17,6 +18,7 @@ import lazy { AcademicScheduleView } from './tabs/AcademicScheduleView';
 struct Index {
   @Local navStack: NavPathStack = new NavPathStack();
   @Local selectedSystemOnboard: ShuYoCampusSystem = ShuYoCampusSystem.UNDERGRADUATE;
+  @Local onboardPrivacyChecked: boolean = false;
   @Local mountedHome: boolean = true;
   @Local mountedRate: boolean = false;
   @Local mountedProgress: boolean = false;
@@ -117,7 +119,38 @@ struct Index {
     return ShuYoTabId.HOME;
   }
 
+  private ensurePrivacyAcceptedOnboard(): boolean {
+    if (this.onboardPrivacyChecked || this.store.privacyPolicyAccepted) {
+      this.store.acceptPrivacyPolicy();
+      return true;
+    }
+    this.getUIContext().showAlertDialog({
+      title: '请先阅读并同意隐私政策',
+      message: `${ShuYoPrivacyPolicy.personalPortNotice}\n\n勾选同意《隐私政策》后，即可继续登录或进入演示模式。`,
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      primaryButton: {
+        value: '查看隐私政策',
+        action: () => {
+          this.navStack.pushDestination({ name: 'PrivacyPolicyPage' }).catch(() => {});
+        }
+      },
+      secondaryButton: {
+        value: '同意并继续',
+        fontColor: this.store.colors.accent,
+        action: () => {
+          this.onboardPrivacyChecked = true;
+          this.store.acceptPrivacyPolicy();
+        }
+      }
+    });
+    return false;
+  }
+
   private openLoginFromOnboard(): void {
+    if (!this.ensurePrivacyAcceptedOnboard()) {
+      return;
+    }
     this.store.setCampusSystem(this.selectedSystemOnboard);
     const param: ShuYoLoginPageParam = { sourceLabel: 'onboarding' };
     this.navStack.pushDestination({ name: 'NativeLoginPage', param: param }).catch(() => {});
@@ -149,8 +182,13 @@ struct Index {
             .fontSize(30)
             .fontWeight(FontWeight.Bold)
             .fontColor(this.store.colors.textPrimary)
-          Text('专为上海大学师生设计的校园一站式服务原生鸿蒙应用')
-            .fontSize(14)
+          Text('鸿蒙个人移植版 · 非学校官方，非原项目完全复刻')
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.store.colors.accent)
+            .textAlign(TextAlign.Center)
+          Text('基于开源社区 shuosc/ShuYo 移植的上海大学校园服务原生鸿蒙应用')
+            .fontSize(13)
             .fontColor(this.store.colors.textTertiary)
             .textAlign(TextAlign.Center)
         }
@@ -205,6 +243,38 @@ struct Index {
         .width('100%')
         .alignItems(HorizontalAlign.Start)
 
+        // Privacy consent checkbox
+        Row({ space: 8 }) {
+          Checkbox({ name: 'onboard_privacy_agree' })
+            .select(this.onboardPrivacyChecked || this.store.privacyPolicyAccepted)
+            .selectedColor(this.store.colors.accent)
+            .onChange((checked: boolean) => {
+              this.onboardPrivacyChecked = checked;
+              if (checked) {
+                this.store.acceptPrivacyPolicy();
+              }
+            })
+          Text() {
+            Span('我已阅读并同意 ')
+              .fontSize(12)
+              .fontColor(this.store.colors.textSecondary)
+            Span('《SHU友 隐私政策》')
+              .fontSize(12)
+              .fontColor(this.store.colors.accent)
+              .onClick(() => {
+                this.navStack.pushDestination({ name: 'PrivacyPolicyPage' }).catch(() => {});
+              })
+            Span('（知悉本应用为个人移植版，数据仅加密保存在本地）')
+              .fontSize(12)
+              .fontColor(this.store.colors.textTertiary)
+          }
+          .layoutWeight(1)
+          .lineHeight(18)
+        }
+        .width('100%')
+        .padding({ left: 4, right: 4 })
+        .alignItems(VerticalAlign.Center)
+
         Column({ space: 10 }) {
           Button('登录上海大学统一身份认证')
             .width('100%')
@@ -230,6 +300,9 @@ struct Index {
             .borderRadius(14)
             .clickEffect(ShuYoMotion.lightClick)
             .onClick(() => {
+              if (!this.ensurePrivacyAcceptedOnboard()) {
+                return;
+              }
               this.store.enterDemoMode(this.selectedSystemOnboard);
             })
         }

@@ -1,6 +1,7 @@
 import { preferences } from '@kit.ArkData';
 import { formBindingData, formProvider } from '@kit.FormKit';
 import { common } from '@kit.AbilityKit';
+import { PerfTrace } from '../core/PerfTrace';
 import { ShanghaiClock } from '../core/ShanghaiClock';
 import { ShuYoConstants } from '../core/ShuYoConstants';
 import { ShuYoColorPalette, ShuYoThemes } from '../core/ShuYoTheme';
@@ -458,11 +459,14 @@ export class ScheduleWidgetService {
     if (context === undefined) {
       return 0;
     }
+    const reloadTraceId = PerfTrace.startAsync('ShuYo_Widget_Reload', 'IPC');
     try {
       await PreferencesService.flushAsync();
       return await formProvider.reloadForms(context, 'entry', 'EntryFormAbility', 'schedule_widget');
     } catch (_err) {
       return 0;
+    } finally {
+      PerfTrace.finishAsync('ShuYo_Widget_Reload', reloadTraceId);
     }
   }
 }

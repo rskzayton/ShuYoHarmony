@@ -1,6 +1,7 @@
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
+import { PerfTrace } from '../core/PerfTrace';
 import { NativeSystemService } from '../services/NativeSystemService';
 import { PreferencesService } from '../services/PreferencesService';
 import { RawFileService } from '../services/RawFileService';
@@ -11,6 +12,7 @@ const DOMAIN = 0x0000;
 
 export default class EntryAbility extends UIAbility {
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    const createTrace = PerfTrace.startSync('ShuYo_Ability_OnCreate');
     PreferencesService.init(this.context);
     SecureStorageService.init(this.context);
     RawFileService.init(this.context);
@@ -24,6 +26,7 @@ export default class EntryAbility extends UIAbility {
     } catch (err) {
       hilog.error(DOMAIN, 'ShuYo', 'Failed to set colorMode. Cause: %{public}s', JSON.stringify(err));
     }
+    PerfTrace.finishSync(createTrace);
     hilog.info(DOMAIN, 'ShuYo', '%{public}s', 'Ability onCreate');
   }
 

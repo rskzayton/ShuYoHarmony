@@ -1,6 +1,8 @@
 import { AppStorageV2 } from '@kit.ArkUI';
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { fileIo, fileUri } from '@kit.CoreFileKit';
+import { PerfTrace } from '../core/PerfTrace';
+import { ShuYoPrivacyPolicy } from '../core/ShuYoPrivacyPolicy';
 import { ShuYoColorPalette, ShuYoThemeSpec, ShuYoThemes } from '../core/ShuYoTheme';
 import {
   ShuYoAnnouncementItem,
@@ -9,10 +11,7 @@ import {
   ShuYoCampusSystem,
   ShuYoCourseSession,
   ShuYoHomeLayoutItem,
-  ShuYoHomeModuleId,
   ShuYoLibraryBookingRecord,
-  ShuYoProgressCourse,
-  ShuYoProgressNode,
   ShuYoProgressSummary,
   ShuYoRateHomeData,
   ShuYoScheduleCollection,
@@ -37,26 +36,16 @@ import { ScheduleService, ShuYoCalendarPreset } from '../services/ScheduleServic
 import { ScheduleWidgetService } from '../services/ScheduleWidgetService';
 import { WebVpnAuthService } from '../services/WebVpnAuthService';
 import { JsonHelpers } from '../services/JsonHelpers';
-
-interface ShuYoCardCachePayload {
-  studentId: string;
-  cardInfo: ShuYoCampusCardInfo;
-  bills: ShuYoCampusCardBill[];
-  updatedAt: string;
-  rangeDays: number;
-  cachedAtMs?: number;
-  coveredStartDay?: string;
-}
-
-interface ShuYoProgressCachePayload {
-  studentId: string;
-  summary: ShuYoProgressSummary;
-  updatedAt: string;
-}
+import {
+  ShuYoCardCachePayload,
+  ShuYoProgressCachePayload,
+  ShuYoStoreCacheCodec
+} from './ShuYoStoreCacheCodec';
 
 @ObservedV2
 export class ShuYoAppStore {
   private static readonly keyInitialized: string = 'shuyo_onboarding_done';
+  private static readonly keyPrivacyAcceptedVersion: string = 'shuyo_privacy_accepted_version_v1';
   private static readonly keyDemoMode: string = 'shuyo_demo_mode';
   private static readonly keyStudentId: string = 'shuyo_student_id';
   private static readonly keyCampusSystem: string = 'shuyo_campus_system';
@@ -76,6 +65,8 @@ export class ShuYoAppStore {
 
   @Trace isInitialized: boolean = false;
   @Trace hasCompletedOnboarding: boolean = false;
+  @Trace privacyPolicyAccepted: boolean = false;
+  @Trace privacyAcceptedVersion: string = '';
   @Trace isDemoMode: boolean = false;
   @Trace isLoggedIn: boolean = false;
   @Trace studentId: string = '';
@@ -314,6 +305,7 @@ export class ShuYoAppStore {
     if (this.isInitialized) {
       return;
     }
+    const initTrace = PerfTrace.startSync('ShuYo_Store_InitIfNeeded');
     try {
       this.themeId = PreferencesService.getString(ShuYoAppStore.keyThemeId, ShuYoThemes.defaultId);
       this.followSystemTheme = PreferencesService.getBoolean(ShuYoAppStore.keyFollowSystem, false);
@@ -324,6 +316,14 @@ export class ShuYoAppStore {
         : ShuYoCampusSystem.UNDERGRADUATE;
 
       this.hasCompletedOnboarding = PreferencesService.getBoolean(ShuYoAppStore.keyInitialized, false);
+      const savedPrivacyVer = PreferencesService.getString(ShuYoAppStore.keyPrivacyAcceptedVersion, '').trim();
+      if (ShuYoPrivacyPolicy.isAcceptedVersionValid(savedPrivacyVer)) {
+        this.privacyAcceptedVersion = savedPrivacyVer;
+        this.privacyPolicyAccepted = true;
+      } else {
+        this.privacyAcceptedVersion = savedPrivacyVer;
+        this.privacyPolicyAccepted = false;
+      }
       this.isDemoMode = PreferencesService.getBoolean(ShuYoAppStore.keyDemoMode, false);
       this.studentId = PreferencesService.getString(ShuYoAppStore.keyStudentId, '');
       this.customTermStartDate = PreferencesService.getString(ShuYoAppStore.keyCustomTermStartDate, '');
@@ -331,6 +331,8 @@ export class ShuYoAppStore {
       this.themeId = ShuYoThemes.defaultId;
       this.campusSystem = ShuYoCampusSystem.UNDERGRADUATE;
       this.hasCompletedOnboarding = false;
+      this.privacyAcceptedVersion = '';
+      this.privacyPolicyAccepted = false;
       this.isDemoMode = false;
       this.studentId = '';
     }
@@ -414,6 +416,7 @@ export class ShuYoAppStore {
       }
       this.refreshScheduleWidgets(false).catch(() => {});
       this.bumpAllDomainRevisions();
+      PerfTrace.finishSync(initTrace);
       return;
     }
 
@@ -447,22 +450,28 @@ export class ShuYoAppStore {
         this.coldStartHydratePromise = undefined;
       }
     });
+    PerfTrace.finishSync(initTrace);
   }
 
   private async hydrateColdStartRealDataAsync(epoch: number): Promise<void> {
-    const schedTask = this.loadCollectionsAsync(epoch).finally(() => {
-      if (this.storeSessionEpoch === epoch) {
-        this.isHydratingSchedule = false;
-        this.scheduleRevision++;
-      }
-    });
-    const cardTask = this.loadCampusCardCacheAsync(epoch).finally(() => {
-      if (this.storeSessionEpoch === epoch) {
-        this.isHydratingCampusCard = false;
-        this.cardRevision++;
-      }
-    });
-    await Promise.all([schedTask, cardTask]);
+    const hydrateTraceId = PerfTrace.startAsync('ShuYo_ColdStart_Hydrate', 'Startup');
+    try {
+      const schedTask = this.loadCollectionsAsync(epoch).finally(() => {
+        if (this.storeSessionEpoch === epoch) {
+          this.isHydratingSchedule = false;
+          this.scheduleRevision++;
+        }
+      });
+      const cardTask = this.loadCampusCardCacheAsync(epoch).finally(() => {
+        if (this.storeSessionEpoch === epoch) {
+          this.isHydratingCampusCard = false;
+          this.cardRevision++;
+        }
+      });
+      await Promise.all([schedTask, cardTask]);
+    } finally {
+      PerfTrace.finishAsync('ShuYo_ColdStart_Hydrate', hydrateTraceId);
+    }
     if (this.storeSessionEpoch !== epoch || this.isDemoMode) {
       return;
     }
@@ -550,6 +559,19 @@ export class ShuYoAppStore {
         this.progressLoadPromise = undefined;
       }
     }
+  }
+
+  acceptPrivacyPolicy(): void {
+    this.privacyAcceptedVersion = ShuYoPrivacyPolicy.policyVersion;
+    this.privacyPolicyAccepted = true;
+    PreferencesService.setString(ShuYoAppStore.keyPrivacyAcceptedVersion, ShuYoPrivacyPolicy.policyVersion);
+  }
+
+  revokePrivacyConsent(): void {
+    this.privacyAcceptedVersion = '';
+    this.privacyPolicyAccepted = false;
+    PreferencesService.remove(ShuYoAppStore.keyPrivacyAcceptedVersion);
+    this.logout();
   }
 
   enterDemoMode(systemChoice?: ShuYoCampusSystem): void {
@@ -1447,13 +1469,7 @@ export class ShuYoAppStore {
    * 规范化预约去重键：将超星不同馆区前缀统一折叠为 cx:<reserveId>，避免本地与远端重复记录。
    */
   static bookingDedupeKey(id: string): string {
-    if (id.startsWith('cx:')) {
-      const parts = id.split(':');
-      if (parts.length >= 3 && parts[2].length > 0) {
-        return `cx:${parts[2]}`;
-      }
-    }
-    return id;
+    return ShuYoStoreCacheCodec.bookingDedupeKey(id);
   }
 
   addLibraryBooking(rec: ShuYoLibraryBookingRecord): void {
@@ -1541,70 +1557,16 @@ export class ShuYoAppStore {
     syncedVenueIds?: string[],
     nowMs: number = Date.now()
   ): boolean {
-    const prevSnapshot = this.libraryBookings
-      .map((b: ShuYoLibraryBookingRecord): string =>
-        `${b.id}|${b.status}|${b.statusLabel ?? ''}|${b.beginTime}|${b.endTime}|${b.canCancel === true ? 1 : 0}|${b.canFinish === true ? 1 : 0}`)
-      .join('\n');
-    const syncedSet = new Set<string>(syncedVenueIds ?? []);
-    const merged: ShuYoLibraryBookingRecord[] = [];
-    const seen = new Set<string>();
-    for (let i = 0; i < remoteRecords.length; i++) {
-      const r = LibraryBookingService.normalizeBookingRecord(remoteRecords[i], nowMs);
-      const key = ShuYoAppStore.bookingDedupeKey(r.id);
-      if (!seen.has(key)) {
-        seen.add(key);
-        merged.push(r);
-      }
-    }
-    for (let i = 0; i < this.libraryBookings.length; i++) {
-      const local = LibraryBookingService.normalizeBookingRecord(this.libraryBookings[i], nowMs);
-      const key = ShuYoAppStore.bookingDedupeKey(local.id);
-      if (seen.has(key)) {
-        continue;
-      }
-      seen.add(key);
-      const isActiveLocal = local.status === 'BOOKING' || local.status === 'IN_USE';
-      const isRemoteTracked = !local.id.startsWith('bk-') && syncedSet.has(local.venueId);
-      if (isActiveLocal && isRemoteTracked) {
-        merged.push({
-          id: local.id,
-          venueId: local.venueId,
-          venueName: local.venueName,
-          areaId: local.areaId,
-          areaName: local.areaName,
-          seatId: local.seatId,
-          seatLabel: local.seatLabel,
-          day: local.day,
-          beginTime: local.beginTime,
-          endTime: local.endTime,
-          status: local.status === 'IN_USE' ? 'FINISHED' : 'CANCEL',
-          statusLabel: local.status === 'IN_USE' ? '已在其他端退座' : '已在其他端取消',
-          canCancel: false,
-          canFinish: false
-        });
-      } else {
-        merged.push(local);
-      }
-    }
-    merged.sort((a: ShuYoLibraryBookingRecord, b: ShuYoLibraryBookingRecord): number => {
-      const aActive = (a.status === 'BOOKING' || a.status === 'IN_USE') ? 0 : 1;
-      const bActive = (b.status === 'BOOKING' || b.status === 'IN_USE') ? 0 : 1;
-      if (aActive !== bActive) {
-        return aActive - bActive;
-      }
-      if (b.beginTime !== a.beginTime) {
-        return b.beginTime > a.beginTime ? 1 : -1;
-      }
-      return 0;
-    });
-    const nextSnapshot = merged
-      .map((b: ShuYoLibraryBookingRecord): string =>
-        `${b.id}|${b.status}|${b.statusLabel ?? ''}|${b.beginTime}|${b.endTime}|${b.canCancel === true ? 1 : 0}|${b.canFinish === true ? 1 : 0}`)
-      .join('\n');
-    this.libraryBookings = merged;
-    SecureStorageService.setLargeStringAsync(ShuYoAppStore.keyBookings, JSON.stringify(merged)).catch(() => {});
+    const result = ShuYoStoreCacheCodec.reconcileRemoteBookings(
+      this.libraryBookings,
+      remoteRecords,
+      syncedVenueIds,
+      nowMs
+    );
+    this.libraryBookings = result.records;
+    SecureStorageService.setLargeStringAsync(ShuYoAppStore.keyBookings, JSON.stringify(result.records)).catch(() => {});
     this.bookingsRevision++;
-    return nextSnapshot !== prevSnapshot;
+    return result.changed;
   }
 
   sessionsForToday(): ShuYoCourseSession[] {
@@ -1628,38 +1590,12 @@ export class ShuYoAppStore {
   }
 
   private parseAndApplyCollections(raw: string): boolean {
-    if (raw.length > 0) {
-      const arr = JsonHelpers.parseArray(raw);
-      const loaded: ShuYoScheduleCollection[] = [];
-      for (let i = 0; i < arr.length; i++) {
-        const obj = JsonHelpers.asObject(arr[i]);
-        if (obj === undefined) {
-          continue;
-        }
-        const schedObj = JsonHelpers.asObject(obj['schedule']);
-        const sched = schedObj !== undefined
-          ? ScheduleService.parseScheduleObject(schedObj, true)
-          : undefined;
-        if (sched !== undefined) {
-          if (!this.isDemoMode &&
-            (sched.term.studentId === 'DEMO0001' || sched.term.studentName === '演示同学')) {
-            continue;
-          }
-          loaded.push({
-            id: JsonHelpers.str(obj, 'id', `col-${i}`),
-            title: JsonHelpers.str(obj, 'title', '课表'),
-            schedule: sched,
-            isPrimary: JsonHelpers.bool(obj, 'isPrimary', i === 0),
-            updatedAt: JsonHelpers.str(obj, 'updatedAt')
-          });
-        }
-      }
-      if (loaded.length > 0) {
-        this.scheduleCollections = loaded;
-        this.activeCollectionId = loaded[0].id;
-        this.scheduleData = loaded[0].schedule;
-        return true;
-      }
+    const loaded = ShuYoStoreCacheCodec.parseCollections(raw, this.isDemoMode);
+    if (loaded.length > 0) {
+      this.scheduleCollections = loaded;
+      this.activeCollectionId = loaded[0].id;
+      this.scheduleData = loaded[0].schedule;
+      return true;
     }
     return false;
   }
@@ -1712,69 +1648,20 @@ export class ShuYoAppStore {
   }
 
   private parseAndApplyCampusCardCache(raw: string): void {
-    if (raw.length === 0) {
+    const parsed = ShuYoStoreCacheCodec.parseCampusCardCache(raw, this.studentId);
+    if (parsed === undefined) {
       this.cardInfo = CampusCardService.emptyCardInfo(this.studentId);
       this.cardBills = [];
       this.campusCardUpdatedAt = '';
       return;
     }
-    const obj = JsonHelpers.parseObject(raw);
-    if (obj === undefined) {
-      this.cardInfo = CampusCardService.emptyCardInfo(this.studentId);
-      this.cardBills = [];
-      this.campusCardUpdatedAt = '';
-      return;
-    }
-    const savedId = JsonHelpers.str(obj, 'studentId').trim();
-    if (savedId !== this.studentId || savedId === 'DEMO0001') {
-      this.cardInfo = CampusCardService.emptyCardInfo(this.studentId);
-      this.cardBills = [];
-      this.campusCardUpdatedAt = '';
-      return;
-    }
-    const cObj = JsonHelpers.asObject(obj['cardInfo']);
-    const balance = JsonHelpers.num(cObj, 'balance', Number.NaN);
-    const cardStu = JsonHelpers.str(cObj, 'studentId').trim();
-    if (cObj === undefined || cardStu !== this.studentId || !Number.isFinite(balance)) {
-      this.cardInfo = CampusCardService.emptyCardInfo(this.studentId);
-      this.cardBills = [];
-      this.campusCardUpdatedAt = '';
-      return;
-    }
-    this.cardInfo = {
-      studentId: cardStu,
-      holderName: JsonHelpers.str(cObj, 'holderName', cardStu),
-      cardStatus: JsonHelpers.str(cObj, 'cardStatus', '正常'),
-      balance: balance,
-      validUntil: JsonHelpers.str(cObj, 'validUntil', ''),
-      isLoaded: true
-    };
-    const rawBills = JsonHelpers.asArray(obj['bills']);
-    const parsedBills: ShuYoCampusCardBill[] = [];
-    for (let i = 0; i < rawBills.length; i++) {
-      const bObj = JsonHelpers.asObject(rawBills[i]);
-      if (bObj === undefined) {
-        continue;
-      }
-      const merchant = JsonHelpers.str(bObj, 'merchantName').trim();
-      const payTime = JsonHelpers.str(bObj, 'payTime').trim();
-      const amount = JsonHelpers.num(bObj, 'amount', Number.NaN);
-      if (merchant.length > 0 && payTime.length > 0 && Number.isFinite(amount)) {
-        parsedBills.push({
-          id: JsonHelpers.str(bObj, 'id', `cached-bill-${i}`),
-          merchantName: merchant,
-          payTime: payTime,
-          amount: amount
-        });
-      }
-    }
-    this.cardBills = parsedBills;
-    this.campusCardUpdatedAt = JsonHelpers.str(obj, 'updatedAt', '');
-    this.campusCardCachedAtMs = JsonHelpers.num(obj, 'cachedAtMs', 0);
-    this.campusCardCoveredStartDay = JsonHelpers.str(obj, 'coveredStartDay', '').trim();
-    const savedRange = JsonHelpers.num(obj, 'rangeDays', 90);
-    if (savedRange > 0) {
-      this.campusCardRangeDays = savedRange;
+    this.cardInfo = parsed.cardInfo;
+    this.cardBills = parsed.bills;
+    this.campusCardUpdatedAt = parsed.updatedAt;
+    this.campusCardCachedAtMs = parsed.cachedAtMs;
+    this.campusCardCoveredStartDay = parsed.coveredStartDay;
+    if (parsed.rangeDays > 0) {
+      this.campusCardRangeDays = parsed.rangeDays;
     }
   }
 
@@ -1791,96 +1678,21 @@ export class ShuYoAppStore {
       cachedAtMs: this.campusCardCachedAtMs,
       coveredStartDay: this.campusCardCoveredStartDay
     };
-    SecureStorageService.setLargeStringAsync(ShuYoAppStore.keyCampusCardCache, JSON.stringify(payload)).catch(() => {});
+    SecureStorageService.setLargeStringAsync(
+      ShuYoAppStore.keyCampusCardCache,
+      ShuYoStoreCacheCodec.serializeCampusCardCache(payload)
+    ).catch(() => {});
   }
 
   private parseAndApplyProgressCache(raw: string): void {
-    if (raw.length === 0) {
+    const parsed = ShuYoStoreCacheCodec.parseProgressCache(raw, this.studentId);
+    if (parsed === undefined) {
       this.progressSummary = AcademicProgressService.emptyProgress(this.studentId);
       this.progressUpdatedAt = '';
       return;
     }
-    const obj = JsonHelpers.parseObject(raw);
-    if (obj === undefined) {
-      this.progressSummary = AcademicProgressService.emptyProgress(this.studentId);
-      this.progressUpdatedAt = '';
-      return;
-    }
-    const savedStu = JsonHelpers.str(obj, 'studentId', '').trim();
-    if (savedStu !== this.studentId || savedStu === 'DEMO0001') {
-      this.progressSummary = AcademicProgressService.emptyProgress(this.studentId);
-      this.progressUpdatedAt = '';
-      return;
-    }
-    const sumObj = JsonHelpers.asObject(obj['summary']);
-    if (sumObj === undefined || !JsonHelpers.bool(sumObj, 'isLoaded', false)) {
-      this.progressSummary = AcademicProgressService.emptyProgress(this.studentId);
-      this.progressUpdatedAt = '';
-      return;
-    }
-    const rObj = JsonHelpers.asObject(sumObj['ranking']);
-    const rawNodes = JsonHelpers.asArray(sumObj['nodes']);
-    const parsedNodes: ShuYoProgressNode[] = [];
-    for (let i = 0; i < rawNodes.length; i++) {
-      const nObj = JsonHelpers.asObject(rawNodes[i]);
-      if (nObj === undefined) {
-        continue;
-      }
-      const rawCourses = JsonHelpers.asArray(nObj['courses']);
-      const parsedCourses: ShuYoProgressCourse[] = [];
-      for (let j = 0; j < rawCourses.length; j++) {
-        const cObj = JsonHelpers.asObject(rawCourses[j]);
-        if (cObj === undefined) {
-          continue;
-        }
-        parsedCourses.push({
-          id: JsonHelpers.str(cObj, 'id', ''),
-          code: JsonHelpers.str(cObj, 'code', ''),
-          name: JsonHelpers.str(cObj, 'name', ''),
-          status: JsonHelpers.str(cObj, 'status', '3'),
-          statusLabel: JsonHelpers.str(cObj, 'statusLabel', '未修'),
-          credits: JsonHelpers.str(cObj, 'credits', '0'),
-          grade: JsonHelpers.str(cObj, 'grade', ''),
-          gradePoint: JsonHelpers.str(cObj, 'gradePoint', ''),
-          academicYear: JsonHelpers.str(cObj, 'academicYear', ''),
-          term: JsonHelpers.str(cObj, 'term', ''),
-          nature: JsonHelpers.str(cObj, 'nature', ''),
-          hours: JsonHelpers.str(cObj, 'hours', '')
-        });
-      }
-      parsedNodes.push({
-        id: JsonHelpers.str(nObj, 'id', `node-${i}`),
-        parentId: JsonHelpers.str(nObj, 'parentId', ''),
-        name: JsonHelpers.str(nObj, 'name', ''),
-        requiredCredits: JsonHelpers.num(nObj, 'requiredCredits', 0),
-        earnedCredits: JsonHelpers.num(nObj, 'earnedCredits', 0),
-        passed: JsonHelpers.bool(nObj, 'passed', false),
-        courseKind: JsonHelpers.str(nObj, 'courseKind', '1'),
-        isLeaf: JsonHelpers.bool(nObj, 'isLeaf', true),
-        courses: parsedCourses
-      });
-    }
-    this.progressSummary = {
-      studentId: JsonHelpers.str(sumObj, 'studentId', this.studentId),
-      gpa: JsonHelpers.str(sumObj, 'gpa', '--'),
-      plannedCourses: JsonHelpers.num(sumObj, 'plannedCourses', 0),
-      passedCourses: JsonHelpers.num(sumObj, 'passedCourses', 0),
-      ongoingCourses: JsonHelpers.num(sumObj, 'ongoingCourses', 0),
-      notTakenCourses: JsonHelpers.num(sumObj, 'notTakenCourses', 0),
-      nodes: parsedNodes,
-      ranking: {
-        academicYear: JsonHelpers.str(rObj, 'academicYear', ''),
-        term: JsonHelpers.str(rObj, 'term', ''),
-        collegeName: JsonHelpers.str(rObj, 'collegeName', ''),
-        majorName: JsonHelpers.str(rObj, 'majorName', ''),
-        collegeRank: JsonHelpers.num(rObj, 'collegeRank', 0),
-        collegeCount: JsonHelpers.num(rObj, 'collegeCount', 0),
-        majorRank: JsonHelpers.num(rObj, 'majorRank', 0),
-        majorCount: JsonHelpers.num(rObj, 'majorCount', 0)
-      },
-      isLoaded: true
-    };
-    this.progressUpdatedAt = JsonHelpers.str(obj, 'updatedAt', '');
+    this.progressSummary = parsed.summary;
+    this.progressUpdatedAt = parsed.updatedAt;
   }
 
   private persistProgressCache(): void {
@@ -1892,7 +1704,10 @@ export class ShuYoAppStore {
       summary: this.progressSummary,
       updatedAt: this.progressUpdatedAt
     };
-    SecureStorageService.setLargeStringAsync(ShuYoAppStore.keyProgressCache, JSON.stringify(payload)).catch(() => {});
+    SecureStorageService.setLargeStringAsync(
+      ShuYoAppStore.keyProgressCache,
+      ShuYoStoreCacheCodec.serializeProgressCache(payload)
+    ).catch(() => {});
   }
 
   private persistCollections(): void {
@@ -1900,97 +1715,15 @@ export class ShuYoAppStore {
   }
 
   private parseAndApplyBookings(raw: string): void {
-    if (raw.length === 0) {
-      this.libraryBookings = [];
-      return;
-    }
-    const arr = JsonHelpers.parseArray(raw);
-    const out: ShuYoLibraryBookingRecord[] = [];
-    const nowMs = Date.now();
-    for (let i = 0; i < arr.length; i++) {
-      const obj = JsonHelpers.asObject(arr[i]);
-      if (obj === undefined) {
-        continue;
-      }
-      const rawStatusLabel = JsonHelpers.str(obj, 'statusLabel', '');
-      const hasCanCancel = typeof obj['canCancel'] === 'boolean';
-      const hasCanFinish = typeof obj['canFinish'] === 'boolean';
-      const parsed: ShuYoLibraryBookingRecord = {
-        id: JsonHelpers.str(obj, 'id'),
-        venueId: JsonHelpers.str(obj, 'venueId'),
-        venueName: JsonHelpers.str(obj, 'venueName'),
-        areaId: JsonHelpers.str(obj, 'areaId'),
-        areaName: JsonHelpers.str(obj, 'areaName'),
-        seatId: JsonHelpers.str(obj, 'seatId'),
-        seatLabel: JsonHelpers.str(obj, 'seatLabel'),
-        day: JsonHelpers.str(obj, 'day'),
-        beginTime: JsonHelpers.str(obj, 'beginTime'),
-        endTime: JsonHelpers.str(obj, 'endTime'),
-        status: JsonHelpers.str(obj, 'status', 'BOOKING'),
-        statusLabel: rawStatusLabel.length > 0 ? rawStatusLabel : undefined,
-        canCancel: hasCanCancel ? JsonHelpers.bool(obj, 'canCancel', false) : undefined,
-        canFinish: hasCanFinish ? JsonHelpers.bool(obj, 'canFinish', false) : undefined
-      };
-      out.push(LibraryBookingService.normalizeBookingRecord(parsed, nowMs));
-    }
-    out.sort((a: ShuYoLibraryBookingRecord, b: ShuYoLibraryBookingRecord): number => {
-      const aActive = (a.status === 'BOOKING' || a.status === 'IN_USE') ? 0 : 1;
-      const bActive = (b.status === 'BOOKING' || b.status === 'IN_USE') ? 0 : 1;
-      if (aActive !== bActive) {
-        return aActive - bActive;
-      }
-      if (b.beginTime !== a.beginTime) {
-        return b.beginTime > a.beginTime ? 1 : -1;
-      }
-      return 0;
-    });
-    this.libraryBookings = out;
+    this.libraryBookings = ShuYoStoreCacheCodec.parseBookings(raw, Date.now());
   }
 
   private loadHomeLayout(): void {
     const raw = PreferencesService.getString(ShuYoAppStore.keyHomeLayout, '');
-    if (raw.length > 0) {
-      const arr = JsonHelpers.parseArray(raw);
-      const out: ShuYoHomeLayoutItem[] = [];
-      for (let i = 0; i < arr.length; i++) {
-        const obj = JsonHelpers.asObject(arr[i]);
-        if (obj === undefined) {
-          continue;
-        }
-        const idStr = JsonHelpers.str(obj, 'id');
-        let modId: ShuYoHomeModuleId | undefined = undefined;
-        if (idStr === ShuYoHomeModuleId.TODAY_COURSE) {
-          modId = ShuYoHomeModuleId.TODAY_COURSE;
-        } else if (idStr === ShuYoHomeModuleId.CAMPUS_CARD) {
-          modId = ShuYoHomeModuleId.CAMPUS_CARD;
-        } else if (idStr === ShuYoHomeModuleId.ANNOUNCEMENTS) {
-          modId = ShuYoHomeModuleId.ANNOUNCEMENTS;
-        } else if (idStr === ShuYoHomeModuleId.CAMPUS_TOOLS) {
-          modId = ShuYoHomeModuleId.CAMPUS_TOOLS;
-        }
-        if (modId !== undefined) {
-          out.push({
-            id: modId,
-            title: JsonHelpers.str(obj, 'title'),
-            subtitle: JsonHelpers.str(obj, 'subtitle'),
-            enabled: JsonHelpers.bool(obj, 'enabled', true)
-          });
-        }
-      }
-      if (out.length === 4) {
-        this.homeLayout = out;
-        return;
-      }
-    }
-    this.homeLayout = ShuYoAppStore.defaultHomeLayout();
+    this.homeLayout = ShuYoStoreCacheCodec.parseHomeLayout(raw);
   }
 
   static defaultHomeLayout(): ShuYoHomeLayoutItem[] {
-    return [
-      { id: ShuYoHomeModuleId.TODAY_COURSE, title: '今日课程', subtitle: '查看当日课程与上课时间', enabled: true },
-      { id: ShuYoHomeModuleId.CAMPUS_CARD, title: '校园卡', subtitle: '余额展示与消费记录', enabled: true },
-      { id: ShuYoHomeModuleId.ANNOUNCEMENTS, title: '通知公告', subtitle: '学校与教务重要通知', enabled: true },
-      { id: ShuYoHomeModuleId.CAMPUS_TOOLS, title: '校园服务', subtitle: '课程录播 / 空教室 / 图书馆 / 校园地图 / 动态口令', enabled: true }
-    ];
+    return ShuYoStoreCacheCodec.defaultHomeLayout();
   }
 }
