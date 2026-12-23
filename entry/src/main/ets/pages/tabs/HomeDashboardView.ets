@@ -433,62 +433,6 @@ export struct HomeDashboardView {
         onActionTap: () => {}
       })
 
-      // 校内大模型测试入口（WebVPN 持续访问）
-      Row({ space: 12 }) {
-        Column() {
-          SymbolGlyph($r('sys.symbol.star_fill'))
-            .fontSize(20)
-            .fontColor([this.store.colors.onAccent])
-        }
-        .width(40)
-        .height(40)
-        .borderRadius(12)
-        .backgroundColor(this.store.colors.accent)
-        .justifyContent(FlexAlign.Center)
-        .alignItems(HorizontalAlign.Center)
-
-        Column({ space: 3 }) {
-          Row({ space: 6 }) {
-            Text('上大 AI · DeepSeek R1/V3')
-              .fontSize(14)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.store.colors.textPrimary)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text('Beta')
-              .fontSize(10)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.store.colors.accent)
-              .padding({ left: 6, right: 6, top: 1, bottom: 1 })
-              .borderRadius(6)
-              .backgroundColor(this.store.colors.surface)
-          }
-          .alignItems(VerticalAlign.Center)
-
-          Text('校内大模型平台 · WebVPN 持续保活访问')
-            .fontSize(11)
-            .fontColor(this.store.colors.textTertiary)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-
-        SymbolGlyph($r('sys.symbol.chevron_right'))
-          .fontSize(16)
-          .fontColor([this.store.colors.textMuted])
-      }
-      .width('100%')
-      .padding(12)
-      .borderRadius(14)
-      .backgroundColor(this.store.colors.accentSoft)
-      .border({ width: 0.8, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
-      .alignItems(VerticalAlign.Center)
-      .clickEffect(ShuYoMotion.lightClick)
-      .onClick(() => {
-        this.navStack.pushDestination({ name: 'CampusAiPage' });
-      })
-
       Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
         ForEach(this.toolEntries, (tool: ShuYoToolEntry, idx: number) => {
           Column({ space: 6 }) {

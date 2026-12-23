@@ -25,7 +25,6 @@ export struct SettingsPage {
   @Local navStack: NavPathStack = new NavPathStack();
   @Local showNicknameSheet: boolean = false;
   @Local draftNickname: string = '';
-  @Local betaToggleVisual: boolean = false;
   @Local includeBetaUpdates: boolean = false;
   @Local isCheckingUpdate: boolean = false;
   @Local updateResult: ShuYoUpdateCheckResult | undefined = undefined;
@@ -41,7 +40,6 @@ export struct SettingsPage {
 
   aboutToAppear(): void {
     this.updateGuard.activate();
-    this.betaToggleVisual = this.store.betaLabEnabled;
     this.includeBetaUpdates = AppUpdateService.getIncludeBetaPreference(this.bundleMeta.versionName);
   }
 
@@ -272,42 +270,6 @@ export struct SettingsPage {
     .padding({ left: 20, right: 20, top: 8, bottom: 24 })
     .alignItems(HorizontalAlign.Start)
     .backgroundColor(this.store.colors.surface)
-  }
-
-  private handleBetaToggle(val: boolean): void {
-    if (val === this.store.betaLabEnabled) {
-      this.betaToggleVisual = val;
-      return;
-    }
-    if (!val) {
-      this.betaToggleVisual = false;
-      this.store.setBetaLabEnabled(false);
-      this.getUIContext().getPromptAction().showToast({
-        message: '已关闭 Beta 实验性功能并清除实验性充值链接'
-      });
-      return;
-    }
-    this.betaToggleVisual = true;
-    this.getUIContext().showAlertDialog({
-      title: '开启 Beta 实验性功能',
-      message: '这里有67级别的功能，但不建议使用。\n\n以下内容均为实验性功能且安全性未知，可能随时失效或存在未知风险，请谨慎使用。确定开启吗？',
-      primaryButton: {
-        value: '取消',
-        action: () => {
-          this.betaToggleVisual = false;
-        }
-      },
-      secondaryButton: {
-        value: '知晓风险并开启',
-        action: () => {
-          this.betaToggleVisual = true;
-          this.store.setBetaLabEnabled(true);
-          this.getUIContext().getPromptAction().showToast({
-            message: '已开启 Beta 实验性功能（谨慎使用）'
-          });
-        }
-      }
-    });
   }
 
   private openNicknameEditor(): void {
@@ -753,80 +715,6 @@ export struct SettingsPage {
                   )
               }
               .width('100%')
-            }
-            .width('100%')
-            .padding(16)
-            .borderRadius(16)
-            .backgroundColor(this.store.colors.surface)
-            .border({ width: 1, color: this.store.colors.border })
-            .alignItems(HorizontalAlign.Start)
-
-            // Beta Lab Card
-            Column({ space: 12 }) {
-              Row({ space: 8 }) {
-                Text('Beta 实验室')
-                  .fontSize(15)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(this.store.colors.textPrimary)
-                Text('实验性 · 谨慎使用')
-                  .fontSize(10)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.store.colors.warning)
-                  .padding({ left: 8, right: 8, top: 2, bottom: 2 })
-                  .borderRadius(8)
-                  .backgroundColor(this.store.colors.surfaceAlt)
-                  .border({ width: 1, color: this.store.colors.warning })
-              }
-              .width('100%')
-
-              Row() {
-                Column({ space: 2 }) {
-                  Text('开启 Beta 功能开关')
-                    .fontSize(14)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.store.colors.textPrimary)
-                  Text('这里有67级别的功能，但不建议使用')
-                    .fontSize(12)
-                    .fontColor(this.store.colors.warning)
-                }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1)
-                Toggle({ type: ToggleType.Switch, isOn: this.betaToggleVisual })
-                  .selectedColor(this.store.colors.warning)
-                  .onChange((val: boolean) => {
-                    this.handleBetaToggle(val);
-                  })
-              }
-              .width('100%')
-
-              if (this.store.betaLabEnabled) {
-                Divider().color(this.store.colors.border)
-
-                Text('声明：以下为实验性功能且安全性未知，谨慎使用')
-                  .fontSize(11)
-                  .fontColor(this.store.colors.textTertiary)
-                  .width('100%')
-
-                Row() {
-                  Column({ space: 2 }) {
-                    Text('校园卡自定义金额充值（实验性）')
-                      .fontSize(14)
-                      .fontColor(this.store.colors.textPrimary)
-                    Text('基于校方 EPAY 官方页面的实验性自定义金额入口')
-                      .fontSize(11)
-                      .fontColor(this.store.colors.textTertiary)
-                  }
-                  .alignItems(HorizontalAlign.Start)
-                  .layoutWeight(1)
-                  SymbolGlyph($r('sys.symbol.chevron_right'))
-                    .fontSize(16)
-                    .fontColor([this.store.colors.textMuted])
-                }
-                .width('100%')
-                .onClick(() => {
-                  this.navStack.pushDestination({ name: 'BetaCampusRechargePage' });
-                })
-              }
             }
             .width('100%')
             .padding(16)

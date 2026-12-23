@@ -1,9 +1,6 @@
 import { describe, expect, it } from '@ohos/hypium';
 import { ConfigurationConstant } from '@kit.AbilityKit';
-import {
-  ShuYoAsyncRequestGuard,
-  ShuYoCampusAiLifecycleState
-} from '../main/ets/core/PageLifecycleGuards';
+import { ShuYoAsyncRequestGuard } from '../main/ets/core/PageLifecycleGuards';
 import { RsaEncryptor } from '../main/ets/core/RsaEncryptor';
 import { ShanghaiClock } from '../main/ets/core/ShanghaiClock';
 import { ShuYoThemes } from '../main/ets/core/ShuYoTheme';
@@ -11,8 +8,6 @@ import { ShuYoCampusCardBill, ShuYoScheduleData } from '../main/ets/models/ShuYo
 import { AnnouncementService } from '../main/ets/services/AnnouncementService';
 import { AppUpdateService } from '../main/ets/services/AppUpdateService';
 import { AuthService } from '../main/ets/services/AuthService';
-import { BetaCampusRechargeService } from '../main/ets/services/BetaCampusRechargeService';
-import { CampusAiService } from '../main/ets/services/CampusAiService';
 import { CampusCardService } from '../main/ets/services/CampusCardService';
 import { ChaoxingBookingService } from '../main/ets/services/ChaoxingBookingService';
 import { ClassReminderService } from '../main/ets/services/ClassReminderService';
@@ -339,49 +334,6 @@ export default function localUnitTest() {
       expect(verifyCookie.includes('SESSION=step1-session-id')).assertEqual(false);
       expect(verifyCookie.includes('route=node-a')).assertEqual(true);
       ShuYoCookieJar.clearAll();
-    });
-
-    it('betaCampusRechargeValidatesUrlsAmountsAndSandbox', 0, () => {
-      const dummyUrl = 'http://pay.shu.edu.cn/EPAY/Home/Query?code=DUMMY_TEST_CODE%2B1%3D%3D';
-      const normalized = BetaCampusRechargeService.validateAndNormalizeEpayUrl(dummyUrl);
-      expect(normalized.startsWith('https://pay.shu.edu.cn/EPAY/Home/Query?code=')).assertEqual(true);
-      expect(normalized.includes('DUMMY_TEST_CODE')).assertEqual(true);
-
-      expect(BetaCampusRechargeService.validateAndNormalizeEpayUrl('https://evil.example/EPAY/Home/Query?code=DUMMY')).assertEqual('');
-      expect(BetaCampusRechargeService.validateAndNormalizeEpayUrl('https://pay.shu.edu.cn/EPAY/Home/Query')).assertEqual('');
-      expect(BetaCampusRechargeService.validateAndNormalizeEpayUrl('https://pay.shu.edu.cn/EPAY/Home/Query?code=DUMMY#frag')).assertEqual('');
-
-      const okInt = BetaCampusRechargeService.validateCustomAmount('15');
-      expect(okInt.valid).assertEqual(true);
-      expect(okInt.normalized).assertEqual('15');
-      const okDec = BetaCampusRechargeService.validateCustomAmount('0012.50');
-      expect(okDec.valid).assertEqual(true);
-      expect(okDec.normalized).assertEqual('12.50');
-      expect(BetaCampusRechargeService.validateCustomAmount('0').valid).assertEqual(false);
-      expect(BetaCampusRechargeService.validateCustomAmount('5000.01').valid).assertEqual(false);
-      expect(BetaCampusRechargeService.validateCustomAmount('1.234').valid).assertEqual(false);
-      expect(BetaCampusRechargeService.validateCustomAmount("1');alert(1);//").valid).assertEqual(false);
-
-      expect(BetaCampusRechargeService.isPaymentDeepLink('weixin://wxpay/bizpayurl?pr=test')).assertEqual(true);
-      expect(BetaCampusRechargeService.isPaymentDeepLink('alipays://platformapi/startapp')).assertEqual(true);
-      expect(BetaCampusRechargeService.isPaymentDeepLink('wxwork://jump?target=jump_to_third_app&businessid=1')).assertEqual(true);
-      expect(BetaCampusRechargeService.isPaymentDeepLink('javascript:alert(1)')).assertEqual(false);
-      expect(BetaCampusRechargeService.isPaymentDeepLink('tel:12345')).assertEqual(false);
-
-      expect(BetaCampusRechargeService.isAllowedWebViewUrl('about:blank')).assertEqual(true);
-      expect(BetaCampusRechargeService.isAllowedWebViewUrl('https://pay.shu.edu.cn/EPAY/Home/Query?code=DUMMY')).assertEqual(true);
-      expect(BetaCampusRechargeService.isAllowedWebViewUrl('https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb')).assertEqual(true);
-      expect(BetaCampusRechargeService.isAllowedWebViewUrl('https://mclient.alipay.com/cashier/main')).assertEqual(true);
-      expect(BetaCampusRechargeService.isAllowedWebViewUrl('http://pay.shu.edu.cn/EPAY/Home/Query')).assertEqual(false);
-      expect(BetaCampusRechargeService.isAllowedWebViewUrl('https://evil.example/phish')).assertEqual(false);
-
-      const script = BetaCampusRechargeService.buildInjectedCustomAmountScript('12.50');
-      expect(script.includes("window.PlaceOrder('12.50')")).assertEqual(true);
-      expect(BetaCampusRechargeService.buildInjectedCustomAmountScript("1');alert(1);//")).assertEqual('');
-
-      expect(BetaCampusRechargeService.isSettlementWindowNow(Date.UTC(2026, 11, 21, 15, 30, 0))).assertEqual(true);
-      expect(BetaCampusRechargeService.isSettlementWindowNow(Date.UTC(2026, 11, 21, 16, 30, 0))).assertEqual(true);
-      expect(BetaCampusRechargeService.isSettlementWindowNow(Date.UTC(2026, 11, 21, 4, 0, 0))).assertEqual(false);
     });
 
     it('otpTokenServiceMapsDoubleSlashAndRefreshTargets', 0, () => {
@@ -783,131 +735,10 @@ export default function localUnitTest() {
       expect(LibraryBookingService.extractThereCsrfToken('bad%0D%0Aheader')).assertEqual('');
       expect(LibraryBookingService.extractThereCsrfToken('   ')).assertEqual('');
     });
-
-    it('campusAiServiceBuildsUrlsAndValidatesHosts', 0, () => {
-      const r1Vpn = CampusAiService.buildModelEntryUrl('R1', 'code+123', true);
-      expect(r1Vpn)
-        .assertEqual('https://https-aiagent-shu-edu-cn-443.webvpn.shu.edu.cn/prod-api/oauth_redirect/rjla9q8p3w7rrmqj9b24cth6?code=code%2B123');
-      const v3Dir = CampusAiService.buildModelEntryUrl('V3', 'abc', false);
-      expect(v3Dir)
-        .assertEqual('https://aiagent.shu.edu.cn/prod-api/oauth_redirect/49imnzpquhvt2gnj8xqxmcch?code=abc');
-      expect(CampusAiService.buildAiAgentRedirectUri('R1'))
-        .assertEqual('https://aiagent.shu.edu.cn/prod-api/oauth_redirect/rjla9q8p3w7rrmqj9b24cth6');
-      expect(CampusAiService.normalizeAiAgentUrl('https://aiagent.shu.edu.cn/chat/share?shareId=x&accessToken=t', true))
-        .assertEqual('https://https-aiagent-shu-edu-cn-443.webvpn.shu.edu.cn/chat/share?shareId=x&accessToken=t');
-      expect(CampusAiService.normalizeAiAgentUrl('https://https-aiagent-shu-edu-cn-443.webvpn.shu.edu.cn/chat/share?shareId=x', false))
-        .assertEqual('https://aiagent.shu.edu.cn/chat/share?shareId=x');
-
-      expect(CampusAiService.isAllowedWebViewUrl('https://https-aiagent-shu-edu-cn-443.webvpn.shu.edu.cn/chat/share'))
-        .assertEqual(true);
-      expect(CampusAiService.isAllowedWebViewUrl('https://https-newsso-shu-edu-cn-443.webvpn.shu.edu.cn/oauth/authorize'))
-        .assertEqual(true);
-      expect(CampusAiService.isAllowedWebViewUrl('https://ds.shu.edu.cn/login')).assertEqual(true);
-      expect(CampusAiService.isAllowedWebViewUrl('https://evil.example/login')).assertEqual(false);
-      expect(CampusAiService.isAllowedWebViewUrl('http://aiagent.shu.edu.cn/')).assertEqual(false);
-      expect(CampusAiService.isAllowedWebViewUrl('about:blank')).assertEqual(true);
-
-      expect(CampusAiService.isWebVpnLoginRedirect('https://webvpn.shu.edu.cn?returnUrl=https%3A%2F%2Fhttps-aiagent-shu-edu-cn-443.webvpn.shu.edu.cn%2F'))
-        .assertEqual(true);
-      expect(CampusAiService.isWebVpnLoginRedirect('https://aiagent.shu.edu.cn/')).assertEqual(false);
-      expect(CampusAiService.isSsoAuthorizeRedirect('https://newsso.shu.edu.cn/oauth/authorize?client_id=test'))
-        .assertEqual(true);
-      expect(CampusAiService.isSsoAuthorizeRedirect('https://https-newsso-shu-edu-cn-443.webvpn.shu.edu.cn/oauth/authorize?client_id=test'))
-        .assertEqual(true);
-      expect(CampusAiService.isAiAgentPageUrl('https://https-aiagent-shu-edu-cn-443.webvpn.shu.edu.cn/chat/share'))
-        .assertEqual(true);
-    });
   });
 
   describe('StabilityAndLifecycleRegressionSuite_v0_8_4', () => {
-    it('campusAiLoginReturnRecoveryStateMachine', 0, () => {
-      const state = new ShuYoCampusAiLifecycleState();
-
-      // 1. 未登录进入 AI 页 -> 不启动保活，进入登录态
-      const appearNoAuth = state.onAppear(false, true);
-      expect(appearNoAuth.hasLoginRequired).assertEqual(true);
-      expect(appearNoAuth.shouldStopKeepAlive).assertEqual(true);
-      expect(appearNoAuth.shouldStartKeepAlive).assertEqual(false);
-
-      // 2. 点击去登录并取消返回 -> 维持未登录态，不触发加载或保活
-      state.onOpenLogin();
-      const cancelReturn = state.onPageShown(false, true, 1000);
-      expect(cancelReturn.hasLoginRequired).assertEqual(true);
-      expect(cancelReturn.recoveredFromLogin).assertEqual(false);
-      expect(cancelReturn.shouldLaunchSession).assertEqual(false);
-      expect(cancelReturn.shouldStartKeepAlive).assertEqual(false);
-
-      // 3. 登录成功返回 -> 清除登录需求，等待新挂载 Web 触发加载并开启保活
-      state.onOpenLogin();
-      const loginReturn = state.onPageShown(true, true, 2000);
-      expect(loginReturn.hasLoginRequired).assertEqual(false);
-      expect(loginReturn.recoveredFromLogin).assertEqual(true);
-      expect(loginReturn.shouldLaunchSession).assertEqual(false);
-      expect(loginReturn.shouldStartKeepAlive).assertEqual(true);
-      expect(state.shouldLoadWhenAttached).assertEqual(true);
-
-      const attached = state.onControllerAttached();
-      expect(attached.shouldLaunchSession).assertEqual(true);
-      expect(state.controllerAttached).assertEqual(true);
-      expect(state.shouldLoadWhenAttached).assertEqual(false);
-
-      // 4. 会话中途失效触发 LOGIN_REQUIRED -> 强制复位挂载标记与保活，重登后等待重新挂载
-      const ready = state.onPageReady(3000);
-      expect(ready.shouldStartKeepAlive).assertEqual(true);
-      const expired = state.onLoginRequiredFailure();
-      expect(expired.hasLoginRequired).assertEqual(true);
-      expect(expired.shouldStopKeepAlive).assertEqual(true);
-      expect(state.controllerAttached).assertEqual(false);
-      expect(state.webReady).assertEqual(false);
-
-      const reloginReturn = state.onPageShown(true, true, 4000);
-      expect(reloginReturn.recoveredFromLogin).assertEqual(true);
-      expect(reloginReturn.shouldLaunchSession).assertEqual(false);
-      expect(state.shouldLoadWhenAttached).assertEqual(true);
-      const reattached = state.onControllerAttached();
-      expect(reattached.shouldLaunchSession).assertEqual(true);
-    });
-
-    it('campusAiForegroundBackgroundLifecycleAndGuards', 0, () => {
-      const state = new ShuYoCampusAiLifecycleState();
-      state.onAppear(true, true);
-      state.onControllerAttached();
-      state.onPageReady(10000);
-
-      // 切后台停止保活并通知 Web onInactive
-      const bg = state.onAppForegroundChanged(false, true, 15000);
-      expect(bg.shouldStopKeepAlive).assertEqual(true);
-      expect(bg.shouldNotifyWebInactive).assertEqual(true);
-
-      // 短时间（10s）回前台 -> 重启保活，不立即额外发保活请求
-      const fgShort = state.onAppForegroundChanged(true, true, 25000);
-      expect(fgShort.shouldStartKeepAlive).assertEqual(true);
-      expect(fgShort.shouldNotifyWebActive).assertEqual(true);
-      expect(fgShort.shouldRunKeepAliveNow).assertEqual(false);
-
-      // 长时间（90s）回前台 -> 重启保活并立即触发一次保活续期
-      state.onAppForegroundChanged(false, true, 30000);
-      const fgLong = state.onAppForegroundChanged(true, true, 120000);
-      expect(fgLong.shouldStartKeepAlive).assertEqual(true);
-      expect(fgLong.shouldRunKeepAliveNow).assertEqual(true);
-
-      // 页面隐藏时应用回前台 -> 不启动定时器、不通知 Web
-      state.onPageHidden(125000);
-      const fgWhileHidden = state.onAppForegroundChanged(true, true, 250000);
-      expect(fgWhileHidden.shouldStartKeepAlive).assertEqual(false);
-      expect(fgWhileHidden.shouldRunKeepAliveNow).assertEqual(false);
-      expect(fgWhileHidden.shouldNotifyWebActive).assertEqual(false);
-
-      // 切换为直连模式 -> 停止保活，回前台不再启动
-      state.onPageShown(true, true, 260000);
-      const directMode = state.onSwitchNetworkMode(false);
-      expect(directMode.shouldStopKeepAlive).assertEqual(true);
-      expect(directMode.shouldStartKeepAlive).assertEqual(false);
-      state.onAppForegroundChanged(false, true, 270000);
-      const fgDirect = state.onAppForegroundChanged(true, true, 400000);
-      expect(fgDirect.shouldStartKeepAlive).assertEqual(false);
-      expect(fgDirect.shouldRunKeepAliveNow).assertEqual(false);
-
+    it('asyncRequestGuardAndForegroundListenerSafety', 0, () => {
       // AsyncRequestGuard 代次保护
       const guard = new ShuYoAsyncRequestGuard();
       const g1 = guard.begin();

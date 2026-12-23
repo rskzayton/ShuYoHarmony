@@ -22,7 +22,6 @@ import {
 import { AcademicProgressService } from '../services/AcademicProgressService';
 import { AnnouncementService } from '../services/AnnouncementService';
 import lazy { AuthService } from '../services/AuthService';
-import lazy { BetaCampusRechargeService } from '../services/BetaCampusRechargeService';
 import { CampusCardService } from '../services/CampusCardService';
 import lazy { ChaoxingBookingService } from '../services/ChaoxingBookingService';
 import { ClassReminderService } from '../services/ClassReminderService';
@@ -73,7 +72,6 @@ export class ShuYoAppStore {
   private static readonly keySelectedTermOverride: string = 'shuyo_selected_term_override_v1';
   private static readonly keyCustomNickname: string = 'shuyo_custom_nickname_v1';
   private static readonly keyCustomAvatarUri: string = 'shuyo_custom_avatar_uri_v1';
-  private static readonly keyBetaLabEnabled: string = 'shuyo_beta_lab_enabled_v1';
   private static readonly campusCardSoftTtlMs: number = 180000;
 
   @Trace isInitialized: boolean = false;
@@ -154,7 +152,6 @@ export class ShuYoAppStore {
   @Trace reminderEnabled: boolean = false;
   @Trace reminderLeadMinutes: number = 15;
   @Trace reminderStatusText: string = '';
-  @Trace betaLabEnabled: boolean = false;
   private isApplyingColorMode: boolean = false;
   private lastAppliedColorMode: ConfigurationConstant.ColorMode | undefined = undefined;
 
@@ -321,7 +318,6 @@ export class ShuYoAppStore {
       this.themeId = PreferencesService.getString(ShuYoAppStore.keyThemeId, ShuYoThemes.defaultId);
       this.followSystemTheme = PreferencesService.getBoolean(ShuYoAppStore.keyFollowSystem, false);
       this.useWebVpn = PreferencesService.getBoolean(ShuYoAppStore.keyUseWebVpn, false);
-      this.betaLabEnabled = PreferencesService.getBoolean(ShuYoAppStore.keyBetaLabEnabled, false);
       const sysRaw = PreferencesService.getString(ShuYoAppStore.keyCampusSystem, ShuYoCampusSystem.UNDERGRADUATE);
       this.campusSystem = sysRaw === ShuYoCampusSystem.GRADUATE
         ? ShuYoCampusSystem.GRADUATE
@@ -733,9 +729,6 @@ export class ShuYoAppStore {
     this.libraryBookings = [];
     this.reminderEnabled = false;
     this.reminderStatusText = '未开启';
-    this.betaLabEnabled = false;
-    PreferencesService.remove(ShuYoAppStore.keyBetaLabEnabled);
-    BetaCampusRechargeService.clearSavedLink();
     ClassReminderService.disableAll().catch(() => {});
     PreferencesService.setBoolean(ShuYoAppStore.keyInitialized, false);
     PreferencesService.setBoolean(ShuYoAppStore.keyDemoMode, false);
@@ -771,14 +764,6 @@ export class ShuYoAppStore {
     if (enabled && this.isLoggedIn && !this.isDemoMode) {
       // 开启 WebVPN 后后台预热网关会话，降低首个请求的等待时间
       WebVpnAuthService.ensureSession().catch(() => {});
-    }
-  }
-
-  setBetaLabEnabled(enabled: boolean): void {
-    this.betaLabEnabled = enabled;
-    PreferencesService.setBoolean(ShuYoAppStore.keyBetaLabEnabled, enabled);
-    if (!enabled) {
-      BetaCampusRechargeService.clearSavedLink();
     }
   }
 

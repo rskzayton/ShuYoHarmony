@@ -176,44 +176,6 @@ export class NativeSystemService {
     return false;
   }
 
-  private static isAllowedAppScheme(url: string): boolean {
-    if (new RegExp('[\\r\\n\\x00\\s]').test(url)) {
-      return false;
-    }
-    const lower = url.toLowerCase();
-    return lower.startsWith('wxwork://') ||
-      lower.startsWith('weixin://') ||
-      lower.startsWith('alipays://') ||
-      lower.startsWith('alipay://') ||
-      lower.startsWith('upwrp://');
-  }
-
-  static async openAppSchemeLink(url: string, uiContext?: UIContext): Promise<boolean> {
-    const trimmed = url.trim();
-    if (!NativeSystemService.isAllowedAppScheme(trimmed)) {
-      if (uiContext !== undefined) {
-        uiContext.getPromptAction().showToast({ message: '已拦截不支持的应用跳转协议' });
-      }
-      return false;
-    }
-    const ctx = NativeSystemService.resolveAbilityContext(uiContext);
-    if (ctx !== undefined) {
-      try {
-        const opts: OpenLinkOptions = { appLinkingOnly: false };
-        await ctx.openLink(trimmed, opts);
-        return true;
-      } catch (_err) {
-        // 目标应用未安装或系统拒绝拉起
-      }
-    }
-    if (uiContext !== undefined) {
-      uiContext.getPromptAction().showToast({
-        message: '未能拉起目标应用，请确认已安装微信 / 支付宝 / 企业微信'
-      });
-    }
-    return false;
-  }
-
   static async shareText(
     title: string,
     content: string,

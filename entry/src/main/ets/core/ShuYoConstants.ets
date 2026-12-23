@@ -18,7 +18,7 @@ export interface ShuYoWeComOAuthTarget {
 export class ShuYoConstants {
   static readonly appVersion: string = '0.8.4';
   static readonly buildNumber: number = 43;
-  static readonly bundleName: string = 'com.rsk2ayton.shuyo.harmony';
+  static readonly bundleName: string = 'com.rinzemorino.shuyo';
   static readonly userAgent: string =
     'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
 
@@ -81,19 +81,6 @@ export class ShuYoConstants {
   static readonly thereHost: string = 'there.shu.edu.cn';
   static readonly thereBaseUrl: string = 'https://there.shu.edu.cn';
   static readonly thereWebVpnBaseUrl: string = 'https://https-there-shu-edu-cn-443.webvpn.shu.edu.cn';
-  static readonly dsDirectHost: string = 'ds.shu.edu.cn';
-  static readonly dsDirectBase: string = 'https://ds.shu.edu.cn';
-  static readonly dsWebVpnHost: string = 'https-ds-shu-edu-cn-443.webvpn.shu.edu.cn';
-  static readonly dsWebVpnBase: string = 'https://https-ds-shu-edu-cn-443.webvpn.shu.edu.cn';
-  static readonly aiAgentDirectHost: string = 'aiagent.shu.edu.cn';
-  static readonly aiAgentDirectBase: string = 'https://aiagent.shu.edu.cn';
-  static readonly aiAgentWebVpnHost: string = 'https-aiagent-shu-edu-cn-443.webvpn.shu.edu.cn';
-  static readonly aiAgentWebVpnBase: string = 'https://https-aiagent-shu-edu-cn-443.webvpn.shu.edu.cn';
-  static readonly dsOAuthClientId: string = 're0owG1g776ng2eix7x3o8sa20W6OdA2';
-  static readonly dsOAuthRedirectUri: string = 'https://ds.shu.edu.cn/login';
-  static readonly aiAgentOAuthClientId: string = '8x7Cd65F6o2463A2g31026ho7Pmz26A2';
-  static readonly dsShareIdR1: string = 'rjla9q8p3w7rrmqj9b24cth6';
-  static readonly dsShareIdV3: string = '49imnzpquhvt2gnj8xqxmcch';
   static readonly chaoxingBaseUrl: string = 'https://office.chaoxing.com';
   static readonly chaoxingFidEnc: string = '00bae7f2bdea485a';
   static readonly clientBackendBaseUrl: string = 'https://api.shuyo.work';
