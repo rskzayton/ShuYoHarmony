@@ -20,7 +20,9 @@
 - **校园工具箱**：课程录播与回放、空教室查询、一卡通账单（增量同步）、三校区矢量地图与动态口令（OTP）。
 - **隐私合规与更新**：内置中文隐私政策与同意/撤回流程；设置页内置 GitHub Releases 检查更新与 Beta 通道开关。
 
-## `v0.9.0` 更新要点（架构治理与正式发行准备）
+## `v0.8.5-beta.1` 更新要点（`v0.9.0` 正式版前预发布）
+
+> 当前为真机实测前的 Beta 预发布版本，完成真机回归与性能基准测试后再升级为 `v0.9.0` 正式版。
 
 1. **拆分大型业务模块**：将 `LibraryBookingService`、`ShuYoAppStore`、`LibraryBookingPage` 拆解为独立子模块（`LibraryBookingDemoGenerator`、`LibraryBookingRecordParser`、`LibraryThereSessionClient`、`ShuYoStoreCacheCodec`、`LibraryRulesAndMapsView`），保持原有对外 API 零破坏变更。
 2. **建立持续集成门禁**：新增 [ci-verify.ps1](scripts/ci-verify.ps1) 与 [.github/workflows/ci.yml](.github/workflows/ci.yml)，覆盖版本与包名一致性、路由与混淆规则校验、密钥泄露拦截、隐私政策版本同步、正式版功能隔离、单元测试、Lint 与构建。
@@ -56,7 +58,7 @@
 |---|---|
 | 应用名称 | `SHU友`（鸿蒙个人移植版） |
 | Bundle Name | `com.rinzemorino.shuyo` |
-| 当前版本 | `v0.9.0`（`versionCode: 1000023`） |
+| 当前版本 | `v0.8.5-beta.1`（`versionCode: 1000023`） |
 | 目标 / 兼容 SDK | `HarmonyOS 26.0.0`（Stage 模型 / ArkUI V2） |
 | 支持设备 | `phone` |
 | 开源协议 | `GNU GPL v3.0`（见根目录 [LICENSE](LICENSE)） |
