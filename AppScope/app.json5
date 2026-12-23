@@ -3,7 +3,7 @@
     "bundleName": "com.rinzemorino.shuyo",
     "vendor": "shuosc",
     "versionCode": 1000022,
-    "versionName": "0.8.4",
+    "versionName": "0.8.4-beta.1",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

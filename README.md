@@ -18,7 +18,7 @@
 - **校园工具箱**：课程录播与回放、空教室查询、一卡通账单（近 90 天）、三校区矢量地图与动态口令（OTP）。
 - **外观与应用更新**：多套主题配色与深浅色切换；设置页内置 GitHub Releases 检查更新与 Beta 通道开关。
 
-## `v0.8.4` 更新要点
+## `v0.8.4-beta.1` 更新要点
 
 1. **拆分正式版与 Next 实验版**：正式版（`main` 分支，`com.rinzemorino.shuyo`）用于 AppTest 邀测分发，移除上大 AI、饭卡自定义充值与 Beta 实验室等实验性功能；如需体验实验性功能，请切换至 `next` 分支（`SHU友 Next` / `com.rinzemorino.shuyo.next`）。
 2. **修复更新检查结果误判**：严格校验 HTTP 状态、网络异常、本地 SemVer 版本号与 JSON 数组结构，切换 Beta 通道时作废在途请求并扩大 Releases 分页范围至 30 条。
@@ -50,7 +50,7 @@
 |---|---|
 | 应用名称 | `SHU友` |
 | Bundle Name | `com.rinzemorino.shuyo` |
-| 当前版本 | `v0.8.4`（`versionCode: 1000022`） |
+| 当前版本 | `v0.8.4-beta.1`（`versionCode: 1000022`） |
 | 目标 / 兼容 SDK | `HarmonyOS 26.0.0`（Stage 模型 / ArkUI V2） |
 | 支持设备 | `phone` |
 | 开源协议 | `GNU GPL v3.0`（见根目录 [LICENSE](LICENSE)） |
