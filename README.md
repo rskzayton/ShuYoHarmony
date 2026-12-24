@@ -4,6 +4,9 @@
 
 专为上海大学师生设计的校园一站式服务原生 HarmonyOS 应用，基于 ArkTS 与 ArkUI 状态管理 V2 开发。
 
+> [!IMPORTANT]
+> **包名变更声明**：由于近期准备上架 AppTest 邀测，应用包名已由 `com.rsk2ayton.shuyo.harmony` 更改为 `com.rinzemorino.shuyo`。旧版本用户升级时需卸载原包后重新安装，请注意提前备份数据。
+
 <p align="center">
   <img src="assets/harmonyos-mode.jpg" alt="切换为鸿蒙模式" width="320" />
 </p>
@@ -44,7 +47,7 @@
 | 项目属性 | 说明 |
 |---|---|
 | 应用名称 | `SHU友` |
-| Bundle Name | `com.rsk2ayton.shuyo.harmony` |
+| Bundle Name | `com.rinzemorino.shuyo`（原 `com.rsk2ayton.shuyo.harmony`） |
 | 当前版本 | `v0.8.3`（`versionCode: 1000021`） |
 | 目标 / 兼容 SDK | `HarmonyOS 26.0.0`（Stage 模型 / ArkUI V2） |
 | 支持设备 | `phone` |
