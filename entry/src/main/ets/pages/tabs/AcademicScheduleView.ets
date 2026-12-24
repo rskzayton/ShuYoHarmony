@@ -949,7 +949,7 @@ export struct AcademicScheduleView {
                     .fontSize(15)
                     .fontWeight(FontWeight.Bold)
                     .fontColor(this.store.colors.textPrimary)
-                  Text(`第${s.startSection}-${s.endSection}节 · ${s.location} · ${s.teacherName}`)
+                  Text(`第${s.startSection}-${s.endSection}节 (${ShuYoConstants.getPeriodTimeText(s.startSection, s.endSection)}) · ${s.location} · ${s.teacherName}`)
                     .fontSize(12)
                     .fontColor(this.store.colors.textTertiary)
                 }
@@ -1005,12 +1005,21 @@ export struct AcademicScheduleView {
                 ForEach(this.sectionNumbers, (sec: number) => {
                   Column({ space: 1 }) {
                     Text(String(sec))
-                      .fontSize(12)
+                      .fontSize(11)
                       .fontWeight(FontWeight.Bold)
                       .fontColor(this.store.colors.textSecondary)
+                      .lineHeight(13)
+                      .maxLines(1)
                     Text(ShuYoConstants.classPeriods[sec - 1].startTime)
                       .fontSize(8)
+                      .fontColor(this.store.colors.textTertiary)
+                      .lineHeight(10)
+                      .maxLines(1)
+                    Text(ShuYoConstants.classPeriods[sec - 1].endTime)
+                      .fontSize(8)
                       .fontColor(this.store.colors.textMuted)
+                      .lineHeight(10)
+                      .maxLines(1)
                   }
                   .width(34)
                   .height(this.rowHeight)
