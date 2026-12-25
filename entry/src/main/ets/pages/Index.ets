@@ -253,6 +253,9 @@ struct Index {
     Row({ space: 12 }) {
       SymbolGlyph($r('sys.symbol.checkmark_circle'))
         .fontSize(20)
+        .minFontScale(1)
+        .constraintSize({ minWidth: 20, minHeight: 20 })
+        .flexShrink(0)
         .fontColor([this.store.colors.accent])
       Column({ space: 2 }) {
         Text(titleText)
@@ -360,7 +363,9 @@ struct Index {
                 ForEach(this.store.supportedTabs, (tabId: ShuYoTabId, idx: number) => {
                   Column({ space: 2 }) {
                     SymbolGlyph(this.getTabSymbolResource(tabId, this.store.activeTabIndex === idx))
-                      .fontSize(21)
+                      .fontSize(22)
+                      .minFontScale(1)
+                      .constraintSize({ minWidth: 22, minHeight: 22 })
                       .fontColor([this.getTabColor(idx)])
                       .scale({
                         x: this.store.activeTabIndex === idx ? 1.08 : 1.0,

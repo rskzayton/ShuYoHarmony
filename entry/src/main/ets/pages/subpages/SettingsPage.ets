@@ -464,6 +464,8 @@ export struct SettingsPage {
                   Column() {
                     SymbolGlyph($r('sys.symbol.person'))
                       .fontSize(22)
+                      .minFontScale(1)
+                      .constraintSize({ minWidth: 22, minHeight: 22 })
                       .fontColor([this.store.colors.accent])
                   }
                   .width(46)
@@ -791,7 +793,10 @@ export struct SettingsPage {
                   .alignItems(HorizontalAlign.Start)
                   .layoutWeight(1)
                   SymbolGlyph($r('sys.symbol.chevron_right'))
-                    .fontSize(16)
+                    .fontSize(18)
+                    .minFontScale(1)
+                    .constraintSize({ minWidth: 18, minHeight: 18 })
+                    .flexShrink(0)
                     .fontColor([this.store.colors.textMuted])
                 }
                 .width('100%')
@@ -837,7 +842,10 @@ export struct SettingsPage {
                   .fontColor(this.store.colors.textPrimary)
                 Blank()
                 SymbolGlyph($r('sys.symbol.chevron_right'))
-                  .fontSize(16)
+                  .fontSize(18)
+                  .minFontScale(1)
+                  .constraintSize({ minWidth: 18, minHeight: 18 })
+                  .flexShrink(0)
                   .fontColor([this.store.colors.textMuted])
               }
               .width('100%')
@@ -854,7 +862,10 @@ export struct SettingsPage {
                   .fontColor(this.store.colors.textPrimary)
                 Blank()
                 SymbolGlyph($r('sys.symbol.chevron_right'))
-                  .fontSize(16)
+                  .fontSize(18)
+                  .minFontScale(1)
+                  .constraintSize({ minWidth: 18, minHeight: 18 })
+                  .flexShrink(0)
                   .fontColor([this.store.colors.textMuted])
               }
               .width('100%')
@@ -871,7 +882,10 @@ export struct SettingsPage {
                   .fontColor(this.store.colors.warning)
                 Blank()
                 SymbolGlyph($r('sys.symbol.trash'))
-                  .fontSize(16)
+                  .fontSize(18)
+                  .minFontScale(1)
+                  .constraintSize({ minWidth: 18, minHeight: 18 })
+                  .flexShrink(0)
                   .fontColor([this.store.colors.warning])
               }
               .width('100%')

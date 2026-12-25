@@ -155,6 +155,7 @@ export struct WeComScanPage {
             } else {
               SymbolGlyph($r('sys.symbol.qrcode'))
                 .fontSize(64)
+                .minFontScale(1)
                 .fontColor([this.store.colors.textMuted])
             }
 

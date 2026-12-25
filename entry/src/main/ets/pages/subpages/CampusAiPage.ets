@@ -296,6 +296,7 @@ export struct CampusAiPage {
           Column({ space: 14 }) {
             SymbolGlyph($r('sys.symbol.info_circle'))
               .fontSize(42)
+              .minFontScale(1)
               .fontColor([this.store.colors.accent])
             Text('需要先登录校园账号')
               .fontSize(17)

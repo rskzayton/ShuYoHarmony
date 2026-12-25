@@ -384,6 +384,7 @@ export struct ExamSchedulePage {
             Column({ space: 12 }) {
               SymbolGlyph($r('sys.symbol.info_circle'))
                 .fontSize(42)
+                .minFontScale(1)
                 .fontColor([this.store.colors.accent])
               Text('暂仅支持本科生考试查询')
                 .fontSize(17)
@@ -419,6 +420,7 @@ export struct ExamSchedulePage {
             Column({ space: 14 }) {
               SymbolGlyph($r('sys.symbol.doc_text'))
                 .fontSize(42)
+                .minFontScale(1)
                 .fontColor([this.store.colors.accent])
               Text(this.store.isLoggedIn ? '教务登录会话已失效' : '登录后查询考试安排')
                 .fontSize(17)
@@ -681,6 +683,7 @@ export struct ExamSchedulePage {
             Column({ space: 10 }) {
               SymbolGlyph($r('sys.symbol.checkmark_circle'))
                 .fontSize(40)
+                .minFontScale(1)
                 .fontColor([this.store.colors.textMuted])
               Text(this.exams.length === 0 ? '当前所选学期暂无已发布的考试安排' : '没有符合筛选条件的考试')
                 .fontSize(14)
@@ -751,7 +754,10 @@ export struct ExamSchedulePage {
                         Column({ space: 6 }) {
                           Row({ space: 6 }) {
                             SymbolGlyph($r('sys.symbol.calendar'))
-                              .fontSize(13)
+                              .fontSize(16)
+                              .minFontScale(1)
+                              .constraintSize({ minWidth: 16, minHeight: 16 })
+                              .flexShrink(0)
                               .fontColor([this.store.colors.accent])
                             Text(ri.item.examTime.length > 0 ? ri.item.examTime : '考试时间待定')
                               .fontSize(13)
@@ -765,7 +771,10 @@ export struct ExamSchedulePage {
 
                           Row({ space: 6 }) {
                             SymbolGlyph($r('sys.symbol.building'))
-                              .fontSize(13)
+                              .fontSize(16)
+                              .minFontScale(1)
+                              .constraintSize({ minWidth: 16, minHeight: 16 })
+                              .flexShrink(0)
                               .fontColor([this.store.colors.textTertiary])
                             Text(`${ri.item.campus} ${ri.item.location}`.trim().length > 0
                               ? `${ri.item.campus} ${ri.item.location}`.trim()
@@ -820,7 +829,10 @@ export struct ExamSchedulePage {
                           Blank().layoutWeight(1)
                         }
                         SymbolGlyph($r('sys.symbol.chevron_right'))
-                          .fontSize(13)
+                          .fontSize(18)
+                          .minFontScale(1)
+                          .constraintSize({ minWidth: 18, minHeight: 18 })
+                          .flexShrink(0)
                           .fontColor([this.store.colors.textMuted])
                       }
                       .width('100%')

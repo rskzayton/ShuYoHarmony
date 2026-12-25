@@ -371,6 +371,8 @@ export struct AnnouncementsPage {
         Button({ type: ButtonType.Circle }) {
           SymbolGlyph($r('sys.symbol.xmark'))
             .fontSize(16)
+            .minFontScale(1)
+            .constraintSize({ minWidth: 16, minHeight: 16 })
             .fontColor([this.store.colors.textPrimary])
         }
         .width(32)
@@ -535,6 +537,9 @@ export struct AnnouncementsPage {
                 Row({ space: 8 }) {
                   SymbolGlyph($r('sys.symbol.paperclip'))
                     .fontSize(16)
+                    .minFontScale(1)
+                    .constraintSize({ minWidth: 16, minHeight: 16 })
+                    .flexShrink(0)
                     .fontColor([this.store.colors.accent])
                   Column({ space: 2 }) {
                     Text(this.getLinkLabel(blk))
@@ -636,6 +641,9 @@ export struct AnnouncementsPage {
         Row({ space: 8 }) {
           SymbolGlyph($r('sys.symbol.magnifyingglass'))
             .fontSize(16)
+            .minFontScale(1)
+            .constraintSize({ minWidth: 16, minHeight: 16 })
+            .flexShrink(0)
             .fontColor([this.store.colors.textMuted])
           TextInput({ placeholder: '搜索通知标题或发布部门', text: this.searchKeyword })
             .layoutWeight(1)

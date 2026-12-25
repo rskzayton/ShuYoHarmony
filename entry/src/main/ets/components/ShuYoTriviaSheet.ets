@@ -26,6 +26,9 @@ export struct ShuYoTriviaSheetContent {
       Row({ space: 8 }) {
         SymbolGlyph($r('sys.symbol.star_fill'))
           .fontSize(18)
+          .minFontScale(1)
+          .constraintSize({ minWidth: 18, minHeight: 18 })
+          .flexShrink(0)
           .fontColor([this.store.colors.accent])
         Text('上大冷知识 · 校史小彩蛋')
           .fontSize(18)
@@ -75,7 +78,10 @@ export struct ShuYoTriviaSheetContent {
         Button() {
           Row({ space: 4 }) {
             SymbolGlyph($r('sys.symbol.chevron_left'))
-              .fontSize(14)
+              .fontSize(18)
+              .minFontScale(1)
+              .constraintSize({ minWidth: 18, minHeight: 18 })
+              .flexShrink(0)
               .fontColor([this.store.colors.textPrimary])
             Text('上一条')
               .fontSize(13)
@@ -95,7 +101,10 @@ export struct ShuYoTriviaSheetContent {
         Button() {
           Row({ space: 4 }) {
             SymbolGlyph($r('sys.symbol.arrow_clockwise'))
-              .fontSize(14)
+              .fontSize(16)
+              .minFontScale(1)
+              .constraintSize({ minWidth: 16, minHeight: 16 })
+              .flexShrink(0)
               .fontColor([this.store.colors.accent])
             Text('手气不错')
               .fontSize(13)
@@ -117,7 +126,10 @@ export struct ShuYoTriviaSheetContent {
               .fontSize(13)
               .fontColor(this.store.colors.onAccent)
             SymbolGlyph($r('sys.symbol.chevron_right'))
-              .fontSize(14)
+              .fontSize(18)
+              .minFontScale(1)
+              .constraintSize({ minWidth: 18, minHeight: 18 })
+              .flexShrink(0)
               .fontColor([this.store.colors.onAccent])
           }
         }
@@ -166,7 +178,10 @@ export struct ShuYoTriviaSheetContent {
               .layoutWeight(1)
 
               SymbolGlyph($r('sys.symbol.chevron_right'))
-                .fontSize(14)
+                .fontSize(18)
+                .minFontScale(1)
+                .constraintSize({ minWidth: 18, minHeight: 18 })
+                .flexShrink(0)
                 .fontColor([this.store.colors.textMuted])
             }
             .width('100%')
