@@ -718,6 +718,9 @@ export struct CourseRecordingsPage {
                 Row({ space: 6 }) {
                   SymbolGlyph($r('sys.symbol.play_circle'))
                     .fontSize(16)
+                    .minFontScale(1)
+                    .constraintSize({ minWidth: 16, minHeight: 16 })
+                    .flexShrink(0)
                     .fontColor([this.store.colors.danger])
                   Text(`正在直播 (${this.liveLessons.length})`)
                     .fontSize(13)

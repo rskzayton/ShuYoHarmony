@@ -238,7 +238,10 @@ export struct CampusCardPage {
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1)
                 SymbolGlyph($r('sys.symbol.chevron_right'))
-                  .fontSize(16)
+                  .fontSize(18)
+                  .minFontScale(1)
+                  .constraintSize({ minWidth: 18, minHeight: 18 })
+                  .flexShrink(0)
                   .fontColor([this.store.colors.textMuted])
               }
               .width('100%')

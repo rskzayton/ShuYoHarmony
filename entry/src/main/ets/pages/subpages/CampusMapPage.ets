@@ -430,6 +430,9 @@ export struct CampusMapPage {
         Row({ space: 8 }) {
           SymbolGlyph($r('sys.symbol.magnifyingglass'))
             .fontSize(16)
+            .minFontScale(1)
+            .constraintSize({ minWidth: 16, minHeight: 16 })
+            .flexShrink(0)
             .fontColor([this.store.colors.textMuted])
           TextInput({ placeholder: '搜索教学楼、食堂、图书馆、校门...', text: this.searchQuery })
             .layoutWeight(1)
@@ -444,13 +447,19 @@ export struct CampusMapPage {
               }
             })
           if (this.searchQuery.length > 0) {
-            SymbolGlyph($r('sys.symbol.xmark'))
-              .fontSize(15)
-              .fontColor([this.store.colors.textMuted])
-              .onClick(() => {
-                this.searchQuery = '';
-                this.showPlaceList = false;
-              })
+            Row() {
+              SymbolGlyph($r('sys.symbol.xmark'))
+                .fontSize(16)
+                .minFontScale(1)
+                .constraintSize({ minWidth: 16, minHeight: 16 })
+                .flexShrink(0)
+                .fontColor([this.store.colors.textMuted])
+            }
+            .padding(6)
+            .onClick(() => {
+              this.searchQuery = '';
+              this.showPlaceList = false;
+            })
           }
         }
         .height(42)
@@ -499,6 +508,9 @@ export struct CampusMapPage {
                 } else {
                   SymbolGlyph($r('sys.symbol.map'))
                     .fontSize(16)
+                    .minFontScale(1)
+                    .constraintSize({ minWidth: 16, minHeight: 16 })
+                    .flexShrink(0)
                     .fontColor([this.hasDeviceLocation ? this.store.colors.onAccent : this.store.colors.accent])
                 }
                 Text(this.isLocating ? '定位中' : '定位')

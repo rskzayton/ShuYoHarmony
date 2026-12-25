@@ -392,6 +392,7 @@ export struct CourseRecordingPlayerPage {
               Column({ space: 8 }) {
                 SymbolGlyph($r('sys.symbol.play_circle'))
                   .fontSize(42)
+                  .minFontScale(1)
                   .fontColor(['#FFFFFF'])
                 Text(this.playback !== undefined ? this.playback.title : this.courseName)
                   .fontSize(14)

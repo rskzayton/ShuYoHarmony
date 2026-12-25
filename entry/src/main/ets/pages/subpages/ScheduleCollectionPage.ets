@@ -63,6 +63,8 @@ export struct ScheduleCollectionPage {
                   Button({ type: ButtonType.Circle }) {
                     SymbolGlyph($r('sys.symbol.trash'))
                       .fontSize(16)
+                      .minFontScale(1)
+                      .constraintSize({ minWidth: 16, minHeight: 16 })
                       .fontColor([this.store.colors.danger])
                   }
                   .width(34)

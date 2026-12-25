@@ -639,11 +639,13 @@ export struct AcademicScheduleView {
 
         Button({ type: ButtonType.Circle }) {
           SymbolGlyph($r('sys.symbol.upload'))
-            .fontSize(15)
+            .fontSize(16)
+            .minFontScale(1)
+            .constraintSize({ minWidth: 16, minHeight: 16 })
             .fontColor([this.store.colors.textPrimary])
         }
-        .width(30)
-        .height(30)
+        .width(32)
+        .height(32)
         .backgroundColor(Color.Transparent)
         .systemMaterial(ShuYoGlass.interactiveButtonMaterial(this.store.colors.isDark))
         .clickEffect(ShuYoMotion.snappyClick)
@@ -653,11 +655,13 @@ export struct AcademicScheduleView {
 
         Button({ type: ButtonType.Circle }) {
           SymbolGlyph($r('sys.symbol.arrow_clockwise'))
-            .fontSize(15)
+            .fontSize(16)
+            .minFontScale(1)
+            .constraintSize({ minWidth: 16, minHeight: 16 })
             .fontColor([this.store.colors.textPrimary])
         }
-        .width(30)
-        .height(30)
+        .width(32)
+        .height(32)
         .backgroundColor(Color.Transparent)
         .systemMaterial(ShuYoGlass.interactiveButtonMaterial(this.store.colors.isDark))
         .clickEffect(ShuYoMotion.snappyClick)
@@ -667,11 +671,13 @@ export struct AcademicScheduleView {
 
         Button({ type: ButtonType.Circle }) {
           SymbolGlyph($r('sys.symbol.plus'))
-            .fontSize(15)
+            .fontSize(16)
+            .minFontScale(1)
+            .constraintSize({ minWidth: 16, minHeight: 16 })
             .fontColor([this.store.colors.onAccent])
         }
-        .width(30)
-        .height(30)
+        .width(32)
+        .height(32)
         .backgroundColor(this.store.colors.accent)
         .clickEffect(ShuYoMotion.snappyClick)
         .onClick(() => {
@@ -715,7 +721,10 @@ export struct AcademicScheduleView {
         Button() {
           Row({ space: 4 }) {
             SymbolGlyph($r('sys.symbol.doc_text'))
-              .fontSize(12)
+              .fontSize(16)
+              .minFontScale(1)
+              .constraintSize({ minWidth: 16, minHeight: 16 })
+              .flexShrink(0)
               .fontColor([this.store.colors.accent])
             Text('考试查询')
               .fontSize(11)
@@ -743,7 +752,10 @@ export struct AcademicScheduleView {
           Row({ space: 8 }) {
             Row({ space: 6 }) {
               SymbolGlyph($r('sys.symbol.info_circle'))
-                .fontSize(14)
+                .fontSize(16)
+                .minFontScale(1)
+                .constraintSize({ minWidth: 16, minHeight: 16 })
+                .flexShrink(0)
                 .fontColor([this.store.colors.accent])
               Text('如何切换学期课表？点击「起始周」按钮，在下方校历预设切换')
                 .fontSize(11)
@@ -760,11 +772,13 @@ export struct AcademicScheduleView {
 
             Button({ type: ButtonType.Circle }) {
               SymbolGlyph($r('sys.symbol.xmark'))
-                .fontSize(11)
+                .fontSize(16)
+                .minFontScale(1)
+                .constraintSize({ minWidth: 16, minHeight: 16 })
                 .fontColor([this.store.colors.textTertiary])
             }
-            .width(22)
-            .height(22)
+            .width(26)
+            .height(26)
             .backgroundColor(Color.Transparent)
             .onClick(() => {
               this.showTermSwitchTip = false;
@@ -848,6 +862,7 @@ export struct AcademicScheduleView {
           Column({ space: 14 }) {
             SymbolGlyph($r('sys.symbol.calendar'))
               .fontSize(44)
+              .minFontScale(1)
               .fontColor([this.store.colors.accent])
             Text(this.getEmptyTitle())
               .fontSize(17)

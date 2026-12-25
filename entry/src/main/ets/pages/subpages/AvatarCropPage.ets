@@ -586,6 +586,7 @@ export struct AvatarCropPage {
               Column() {
                 SymbolGlyph($r('sys.symbol.person'))
                   .fontSize(44)
+                  .minFontScale(1)
                   .fontColor([this.store.colors.accent])
               }
               .width(96)

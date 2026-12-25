@@ -735,11 +735,12 @@ export struct LibraryFloorPlanView {
 
   @Builder
   private legendDot(dotColor: string, label: string, haloColor: string = '') {
-    Row({ space: 4 }) {
+    Row({ space: 3 }) {
       Column()
-        .width(9)
-        .height(9)
-        .borderRadius(4.5)
+        .width(12)
+        .height(12)
+        .borderRadius(6)
+        .flexShrink(0)
         .backgroundColor(dotColor)
         .border(haloColor.length > 0 ? { width: 1.5, color: haloColor } : { width: 0 })
       Text(label)
@@ -751,8 +752,8 @@ export struct LibraryFloorPlanView {
   build() {
     Column({ space: 8 }) {
       // Legend row + zoom toolbar row (never squeezed on narrow phones)
-      Row({ space: 8 }) {
-        Row({ space: 8 }) {
+      Row({ space: 6 }) {
+        Row({ space: 6 }) {
           this.legendDot(LibraryFloorPlanView.colorFree, '空闲')
           this.legendDot(LibraryFloorPlanView.colorQuiet, '清静', LibraryFloorPlanView.colorQuietHalo)
           this.legendDot(LibraryFloorPlanView.colorBusy, '占用')
