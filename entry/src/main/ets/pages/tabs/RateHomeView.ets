@@ -693,6 +693,9 @@ export struct RateHomeView {
       Row({ space: 8 }) {
         SymbolGlyph($r('sys.symbol.magnifyingglass'))
           .fontSize(16)
+          .minFontScale(1)
+          .constraintSize({ minWidth: 16, minHeight: 16 })
+          .flexShrink(0)
           .fontColor([this.store.colors.textMuted])
         TextInput({ placeholder: '搜索学院名称', text: this.collegeSearchKeyword })
           .layoutWeight(1)
@@ -705,12 +708,18 @@ export struct RateHomeView {
             this.collegeSearchKeyword = val;
           })
         if (this.collegeSearchKeyword.length > 0) {
-          SymbolGlyph($r('sys.symbol.xmark'))
-            .fontSize(14)
-            .fontColor([this.store.colors.textMuted])
-            .onClick(() => {
-              this.collegeSearchKeyword = '';
-            })
+          Row() {
+            SymbolGlyph($r('sys.symbol.xmark'))
+              .fontSize(16)
+              .minFontScale(1)
+              .constraintSize({ minWidth: 16, minHeight: 16 })
+              .flexShrink(0)
+              .fontColor([this.store.colors.textMuted])
+          }
+          .padding(6)
+          .onClick(() => {
+            this.collegeSearchKeyword = '';
+          })
         }
       }
       .width('100%')
@@ -739,6 +748,9 @@ export struct RateHomeView {
               if (this.selectedCollege === collegeName) {
                 SymbolGlyph($r('sys.symbol.checkmark'))
                   .fontSize(16)
+                  .minFontScale(1)
+                  .constraintSize({ minWidth: 16, minHeight: 16 })
+                  .flexShrink(0)
                   .fontColor([this.store.colors.accent])
               }
             }
@@ -821,7 +833,10 @@ export struct RateHomeView {
               Column({ space: 2 }) {
                 Row({ space: 4 }) {
                   SymbolGlyph($r('sys.symbol.star_fill'))
-                    .fontSize(14)
+                    .fontSize(16)
+                    .minFontScale(1)
+                    .constraintSize({ minWidth: 16, minHeight: 16 })
+                    .flexShrink(0)
                     .fontColor([tu.reviewCount > 0 && tu.average > 0
                       ? this.store.colors.warning
                       : this.store.colors.textMuted])
@@ -882,6 +897,8 @@ export struct RateHomeView {
         Button({ type: ButtonType.Circle }) {
           SymbolGlyph($r('sys.symbol.arrow_clockwise'))
             .fontSize(16)
+            .minFontScale(1)
+            .constraintSize({ minWidth: 16, minHeight: 16 })
             .fontColor([this.store.colors.textPrimary])
         }
         .width(34)
@@ -919,6 +936,9 @@ export struct RateHomeView {
         Row({ space: 8 }) {
           SymbolGlyph($r('sys.symbol.magnifyingglass'))
             .fontSize(18)
+            .minFontScale(1)
+            .constraintSize({ minWidth: 18, minHeight: 18 })
+            .flexShrink(0)
             .fontColor([this.store.colors.textMuted])
           TextInput({ placeholder: '搜索课程名、课程号或教师姓名', text: this.searchKeyword })
             .layoutWeight(1)
@@ -939,12 +959,18 @@ export struct RateHomeView {
               this.runRemoteSearch();
             })
           if (this.searchKeyword.length > 0) {
-            SymbolGlyph($r('sys.symbol.xmark'))
-              .fontSize(16)
-              .fontColor([this.store.colors.textMuted])
-              .onClick(() => {
-                this.clearSearch();
-              })
+            Row() {
+              SymbolGlyph($r('sys.symbol.xmark'))
+                .fontSize(16)
+                .minFontScale(1)
+                .constraintSize({ minWidth: 16, minHeight: 16 })
+                .flexShrink(0)
+                .fontColor([this.store.colors.textMuted])
+            }
+            .padding(6)
+            .onClick(() => {
+              this.clearSearch();
+            })
           }
           if (!this.store.isDemoMode && this.searchKeyword.trim().length > 0) {
             Button('搜索')
@@ -1037,7 +1063,10 @@ export struct RateHomeView {
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
                   .constraintSize({ maxWidth: 140 })
                 SymbolGlyph($r('sys.symbol.chevron_down'))
-                  .fontSize(12)
+                  .fontSize(14)
+                  .minFontScale(1)
+                  .constraintSize({ minWidth: 14, minHeight: 14 })
+                  .flexShrink(0)
                   .fontColor([this.store.colors.accent])
               }
             }
@@ -1230,7 +1259,10 @@ export struct RateHomeView {
                     Column({ space: 2 }) {
                       Row({ space: 4 }) {
                         SymbolGlyph($r('sys.symbol.star_fill'))
-                          .fontSize(15)
+                          .fontSize(16)
+                          .minFontScale(1)
+                          .constraintSize({ minWidth: 16, minHeight: 16 })
+                          .flexShrink(0)
                           .fontColor([ri.item.reviewCount > 0 && ri.item.average > 0
                             ? this.store.colors.warning
                             : this.store.colors.textMuted])

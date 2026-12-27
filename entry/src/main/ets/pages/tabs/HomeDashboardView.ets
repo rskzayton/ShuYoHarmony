@@ -164,26 +164,38 @@ export struct HomeDashboardView {
     if (kind === 'video') {
       SymbolGlyph($r('sys.symbol.play_circle'))
         .fontSize(this.win.toolIconSize)
+        .minFontScale(1)
+        .constraintSize({ minWidth: this.win.toolIconSize, minHeight: this.win.toolIconSize })
         .fontColor([this.store.colors.accent])
     } else if (kind === 'building') {
       SymbolGlyph($r('sys.symbol.building'))
         .fontSize(this.win.toolIconSize)
+        .minFontScale(1)
+        .constraintSize({ minWidth: this.win.toolIconSize, minHeight: this.win.toolIconSize })
         .fontColor([this.store.colors.accent])
     } else if (kind === 'doc') {
       SymbolGlyph($r('sys.symbol.doc_text'))
         .fontSize(this.win.toolIconSize)
+        .minFontScale(1)
+        .constraintSize({ minWidth: this.win.toolIconSize, minHeight: this.win.toolIconSize })
         .fontColor([this.store.colors.accent])
     } else if (kind === 'map') {
       SymbolGlyph($r('sys.symbol.map'))
         .fontSize(this.win.toolIconSize)
+        .minFontScale(1)
+        .constraintSize({ minWidth: this.win.toolIconSize, minHeight: this.win.toolIconSize })
         .fontColor([this.store.colors.accent])
     } else if (kind === 'exam') {
       SymbolGlyph($r('sys.symbol.calendar_fill'))
         .fontSize(this.win.toolIconSize)
+        .minFontScale(1)
+        .constraintSize({ minWidth: this.win.toolIconSize, minHeight: this.win.toolIconSize })
         .fontColor([this.store.colors.accent])
     } else {
       SymbolGlyph($r('sys.symbol.key'))
         .fontSize(this.win.toolIconSize)
+        .minFontScale(1)
+        .constraintSize({ minWidth: this.win.toolIconSize, minHeight: this.win.toolIconSize })
         .fontColor([this.store.colors.accent])
     }
   }
@@ -217,6 +229,9 @@ export struct HomeDashboardView {
         Row({ space: 10 }) {
           SymbolGlyph($r('sys.symbol.calendar'))
             .fontSize(20)
+            .minFontScale(1)
+            .constraintSize({ minWidth: 20, minHeight: 20 })
+            .flexShrink(0)
             .fontColor([this.store.colors.textMuted])
           Text('今天没有排课，祝学习生活愉快')
             .fontSize(14)
@@ -289,6 +304,9 @@ export struct HomeDashboardView {
         Row({ space: 6 }) {
           SymbolGlyph($r('sys.symbol.creditcard'))
             .fontSize(16)
+            .minFontScale(1)
+            .constraintSize({ minWidth: 16, minHeight: 16 })
+            .flexShrink(0)
             .fontColor([this.store.colors.accent])
           Text('校园一卡通')
             .fontSize(14)
@@ -318,12 +336,16 @@ export struct HomeDashboardView {
           .backgroundColor(this.store.colors.surfaceAlt)
         Row({ space: 4 }) {
           Text('明细')
-            .fontSize(12)
+            .fontSize(13)
             .fontColor(this.store.colors.accent)
           SymbolGlyph($r('sys.symbol.chevron_right'))
-            .fontSize(14)
+            .fontSize(18)
+            .minFontScale(1)
+            .constraintSize({ minWidth: 18, minHeight: 18 })
+            .flexShrink(0)
             .fontColor([this.store.colors.accent])
         }
+        .alignItems(VerticalAlign.Center)
         .margin({ top: 6 })
       }
       .alignItems(HorizontalAlign.End)
@@ -370,6 +392,9 @@ export struct HomeDashboardView {
           Row({ space: 10 }) {
             SymbolGlyph($r('sys.symbol.bell'))
               .fontSize(16)
+              .minFontScale(1)
+              .constraintSize({ minWidth: 16, minHeight: 16 })
+              .flexShrink(0)
               .fontColor([this.store.colors.textMuted])
             Text(this.store.announcementsError.length > 0 ? this.store.announcementsError : '暂无通知公告，点击查看全部')
               .fontSize(13)
@@ -392,6 +417,9 @@ export struct HomeDashboardView {
           Row({ space: 10 }) {
             SymbolGlyph($r('sys.symbol.bell'))
               .fontSize(16)
+              .minFontScale(1)
+              .constraintSize({ minWidth: 16, minHeight: 16 })
+              .flexShrink(0)
               .fontColor([this.store.colors.accent])
             Column({ space: 2 }) {
               Text(item.title)
@@ -516,6 +544,8 @@ export struct HomeDashboardView {
           Button({ type: ButtonType.Circle }) {
             SymbolGlyph($r('sys.symbol.slider_horizontal_2'))
               .fontSize(18)
+              .minFontScale(1)
+              .constraintSize({ minWidth: 18, minHeight: 18 })
               .fontColor([this.store.colors.textPrimary])
           }
           .width(36)
@@ -530,6 +560,8 @@ export struct HomeDashboardView {
           Button({ type: ButtonType.Circle }) {
             SymbolGlyph($r('sys.symbol.gearshape'))
               .fontSize(18)
+              .minFontScale(1)
+              .constraintSize({ minWidth: 18, minHeight: 18 })
               .fontColor([this.store.colors.textPrimary])
           }
           .width(36)
@@ -548,6 +580,9 @@ export struct HomeDashboardView {
           Row({ space: 10 }) {
             SymbolGlyph($r('sys.symbol.info_circle'))
               .fontSize(18)
+              .minFontScale(1)
+              .constraintSize({ minWidth: 18, minHeight: 18 })
+              .flexShrink(0)
               .fontColor([this.store.colors.accent])
             Text('当前为演示模式，部分数据为本地示例。')
               .fontSize(13)
@@ -615,7 +650,10 @@ export struct HomeDashboardView {
         Column({ space: 6 }) {
           Row({ space: 6 }) {
             SymbolGlyph($r('sys.symbol.star_fill'))
-              .fontSize(13)
+              .fontSize(16)
+              .minFontScale(1)
+              .constraintSize({ minWidth: 16, minHeight: 16 })
+              .flexShrink(0)
               .fontColor([this.store.colors.accent])
             Text('你知道吗 · 上大冷知识')
               .fontSize(12)

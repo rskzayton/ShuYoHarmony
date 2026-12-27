@@ -370,6 +370,9 @@ struct Index {
     Row({ space: 12 }) {
       SymbolGlyph($r('sys.symbol.checkmark_circle'))
         .fontSize(20)
+        .minFontScale(1)
+        .constraintSize({ minWidth: 20, minHeight: 20 })
+        .flexShrink(0)
         .fontColor([this.store.colors.accent])
       Column({ space: 2 }) {
         Text(titleText)
@@ -400,6 +403,8 @@ struct Index {
         Column({ space: 4 }) {
           SymbolGlyph(this.getTabSymbolResource(tabId, this.store.activeTabIndex === idx))
             .fontSize(this.win.navIconSize)
+            .minFontScale(1)
+            .constraintSize({ minWidth: this.win.navIconSize, minHeight: this.win.navIconSize })
             .fontColor([this.getTabColor(idx)])
           Text(this.getTabLabel(tabId))
             .fontSize(11)
@@ -476,6 +481,8 @@ struct Index {
               Row({ space: 4 }) {
                 SymbolGlyph(this.getTabSymbolResource(tabId, this.store.activeTabIndex === idx))
                   .fontSize(17)
+                  .minFontScale(1)
+                  .constraintSize({ minWidth: 17, minHeight: 17 })
                   .fontColor([this.getTabColor(idx)])
                 Text(this.getTabLabel(tabId))
                   .fontSize(11)
@@ -495,6 +502,8 @@ struct Index {
               Column({ space: 2 }) {
                 SymbolGlyph(this.getTabSymbolResource(tabId, this.store.activeTabIndex === idx))
                   .fontSize(this.win.navIconSize)
+                  .minFontScale(1)
+                  .constraintSize({ minWidth: this.win.navIconSize, minHeight: this.win.navIconSize })
                   .fontColor([this.getTabColor(idx)])
                   .scale({
                     x: this.store.activeTabIndex === idx ? 1.08 : 1.0,

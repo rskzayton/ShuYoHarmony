@@ -35,6 +35,9 @@ export struct LibraryRulesTabContent {
           Row({ space: 6 }) {
             SymbolGlyph($r('sys.symbol.info_circle'))
               .fontSize(17)
+              .minFontScale(1)
+              .constraintSize({ minWidth: 17, minHeight: 17 })
+              .flexShrink(0)
               .fontColor([this.colors.accent])
             Text('各馆就座方式与校本部惯例')
               .fontSize(15)
@@ -340,6 +343,8 @@ export struct LibraryRawMapPreviewCover {
         Button({ type: ButtonType.Circle }) {
           SymbolGlyph($r('sys.symbol.xmark'))
             .fontSize(16)
+            .minFontScale(1)
+            .constraintSize({ minWidth: 16, minHeight: 16 })
             .fontColor(['#FFFFFF'])
         }
         .width(34)

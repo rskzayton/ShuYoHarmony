@@ -212,6 +212,8 @@ export struct AcademicProgressView {
             Button({ type: ButtonType.Circle }) {
               SymbolGlyph($r('sys.symbol.arrow_clockwise'))
                 .fontSize(16)
+                .minFontScale(1)
+                .constraintSize({ minWidth: 16, minHeight: 16 })
                 .fontColor([this.store.colors.textPrimary])
             }
             .width(34)
@@ -243,6 +245,7 @@ export struct AcademicProgressView {
             Column({ space: 14 }) {
               SymbolGlyph($r('sys.symbol.doc_text'))
                 .fontSize(42)
+                .minFontScale(1)
                 .fontColor([this.store.colors.accent])
               Text(this.store.isLoggedIn ? '尚未同步学业修读数据' : '请先登录校园账号')
                 .fontSize(17)
@@ -598,7 +601,10 @@ export struct AcademicProgressView {
                       .fontWeight(FontWeight.Medium)
                       .fontColor(ri.item.node.passed ? this.store.colors.success : this.store.colors.accent)
                     SymbolGlyph($r(ri.item.collapsed ? 'sys.symbol.chevron_down' : 'sys.symbol.chevron_up'))
-                      .fontSize(14)
+                      .fontSize(18)
+                      .minFontScale(1)
+                      .constraintSize({ minWidth: 18, minHeight: 18 })
+                      .flexShrink(0)
                       .fontColor([this.store.colors.textMuted])
                   }
                   .width('100%')
@@ -678,7 +684,10 @@ export struct AcademicProgressView {
                       .fontWeight(FontWeight.Medium)
                       .fontColor(ri.item.node.passed ? this.store.colors.success : this.store.colors.accent)
                     SymbolGlyph($r(ri.item.collapsed ? 'sys.symbol.chevron_down' : 'sys.symbol.chevron_up'))
-                      .fontSize(14)
+                      .fontSize(18)
+                      .minFontScale(1)
+                      .constraintSize({ minWidth: 18, minHeight: 18 })
+                      .flexShrink(0)
                       .fontColor([this.store.colors.textMuted])
                   }
                   .width('100%')

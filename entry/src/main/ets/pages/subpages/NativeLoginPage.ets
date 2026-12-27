@@ -437,6 +437,9 @@ export struct NativeLoginPage {
                 Row({ space: 8 }) {
                   SymbolGlyph($r('sys.symbol.qrcode'))
                     .fontSize(18)
+                    .minFontScale(1)
+                    .constraintSize({ minWidth: 18, minHeight: 18 })
+                    .flexShrink(0)
                     .fontColor([this.store.colors.textPrimary])
                   Text('使用企业微信扫码登录')
                     .fontSize(14)

@@ -20,6 +20,8 @@ export struct ShuYoTopBar {
         Button({ type: ButtonType.Circle }) {
           SymbolGlyph($r('sys.symbol.chevron_left'))
             .fontSize(20)
+            .minFontScale(1)
+            .constraintSize({ minWidth: 20, minHeight: 20 })
             .fontColor([this.store.colors.textPrimary])
         }
         .width(36)
@@ -67,6 +69,8 @@ export struct ShuYoTopBar {
         Button({ type: ButtonType.Circle }) {
           SymbolGlyph($r('sys.symbol.arrow_clockwise'))
             .fontSize(18)
+            .minFontScale(1)
+            .constraintSize({ minWidth: 18, minHeight: 18 })
             .fontColor([this.store.colors.textPrimary])
         }
         .width(36)
@@ -81,6 +85,8 @@ export struct ShuYoTopBar {
         Button({ type: ButtonType.Circle }) {
           SymbolGlyph($r('sys.symbol.plus'))
             .fontSize(18)
+            .minFontScale(1)
+            .constraintSize({ minWidth: 18, minHeight: 18 })
             .fontColor([this.store.colors.accent])
         }
         .width(36)
@@ -122,6 +128,7 @@ export struct ShuYoEmptyState {
     Column({ space: 10 }) {
       SymbolGlyph($r('sys.symbol.info_circle'))
         .fontSize(36)
+        .minFontScale(1)
         .fontColor([this.store.colors.textMuted])
       Text(this.emptyTitle)
         .fontSize(15)
