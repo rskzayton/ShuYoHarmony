@@ -329,6 +329,20 @@ export interface ShuYoRateQuestionStat {
   options: ShuYoRateOptionStat[];
 }
 
+export enum ShuYoRateSortMode {
+  DEFAULT = 'default',
+  SCORE = 'score',
+  REVIEW_COUNT = 'review_count'
+}
+
+export enum ShuYoRateCourseCategory {
+  MAJOR = 'major',
+  MAJOR_ELECTIVE = 'major_elective',
+  GENERAL = 'general',
+  PUBLIC = 'public',
+  OTHER = 'other'
+}
+
 export interface ShuYoRateUnitItem {
   id: string;
   courseId: string;
@@ -341,6 +355,37 @@ export interface ShuYoRateUnitItem {
   average: number;
   lastReviewedText: string;
   tags: string[];
+  isCourseSummary?: boolean;
+  teacherCount?: number;
+}
+
+export interface ShuYoRateCourseSummary {
+  id: string;
+  name: string;
+  college: string;
+  credits: string;
+  teacherCount: number;
+  reviewCount: number;
+  average: number;
+}
+
+export interface ShuYoRateRankingPage {
+  key: string;
+  title: string;
+  subcategories: string[];
+  total: number;
+  page: number;
+  pageSize: number;
+  items: ShuYoRateUnitItem[];
+}
+
+export interface ShuYoRateCourseDetail {
+  courseId: string;
+  courseName: string;
+  college: string;
+  credits: string;
+  natures: string[];
+  units: ShuYoRateUnitItem[];
 }
 
 export interface ShuYoRateReviewRecord {

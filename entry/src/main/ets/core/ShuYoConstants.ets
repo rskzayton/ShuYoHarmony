@@ -16,8 +16,8 @@ export interface ShuYoWeComOAuthTarget {
 }
 
 export class ShuYoConstants {
-  static readonly appVersion: string = '0.9.0';
-  static readonly buildNumber: number = 44;
+  static readonly appVersion: string = '0.9.1';
+  static readonly buildNumber: number = 45;
   static readonly bundleName: string = 'com.rinzemorino.shuyo';
   static readonly userAgent: string =
     'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';

@@ -1,4 +1,5 @@
 import { ShuYoGlass, ShuYoMotion } from '../core/ShuYoMotionGlass';
+import { ShuYoWindowState } from '../core/WindowAdaptiveState';
 import { ShuYoAppStore } from '../store/ShuYoAppStore';
 
 @ComponentV2
@@ -11,6 +12,7 @@ export struct ShuYoTopBar {
   @Event onBackTap: () => void = () => {};
   @Event onRightTap: () => void = () => {};
   private store: ShuYoAppStore = ShuYoAppStore.instance();
+  private win: ShuYoWindowState = ShuYoWindowState.instance();
 
   build() {
     Row({ space: 8 }) {
@@ -32,7 +34,7 @@ export struct ShuYoTopBar {
 
       Column({ space: 2 }) {
         Text(this.headerTitle)
-          .fontSize(18)
+          .fontSize(this.win.isSmallSquareScreen ? 16 : 18)
           .fontWeight(FontWeight.Bold)
           .fontColor(this.store.colors.textPrimary)
           .maxLines(1)
@@ -92,8 +94,8 @@ export struct ShuYoTopBar {
       }
     }
     .width('100%')
-    .height(54)
-    .padding({ left: 16, right: 16 })
+    .height(this.win.isSmallSquareScreen ? 44 : 54)
+    .padding({ left: this.win.pagePaddingH, right: this.win.pagePaddingH })
     .alignItems(VerticalAlign.Center)
     .backgroundColor(Color.Transparent)
     .backgroundBlurStyle(BlurStyle.COMPONENT_THIN, {
@@ -165,7 +167,10 @@ export struct ShuYoSectionHeader {
         .fontSize(16)
         .fontWeight(FontWeight.Bold)
         .fontColor(this.store.colors.textPrimary)
-      Blank()
+        .layoutWeight(1)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .margin({ right: 8 })
       if (this.actionLabel.length > 0) {
         Text(this.actionLabel)
           .fontSize(13)

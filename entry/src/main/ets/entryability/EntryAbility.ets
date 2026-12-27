@@ -2,6 +2,7 @@ import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want 
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { PerfTrace } from '../core/PerfTrace';
+import { ShuYoWindowState } from '../core/WindowAdaptiveState';
 import { NativeSystemService } from '../services/NativeSystemService';
 import { PreferencesService } from '../services/PreferencesService';
 import { RawFileService } from '../services/RawFileService';
@@ -11,6 +12,8 @@ import { ShuYoAppStore } from '../store/ShuYoAppStore';
 const DOMAIN = 0x0000;
 
 export default class EntryAbility extends UIAbility {
+  private mainWindow: window.Window | undefined = undefined;
+
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     const createTrace = PerfTrace.startSync('ShuYo_Ability_OnCreate');
     PreferencesService.init(this.context);
@@ -52,11 +55,19 @@ export default class EntryAbility extends UIAbility {
         hilog.error(DOMAIN, 'ShuYo', 'Failed to load content. Cause: %{public}s', JSON.stringify(err));
         return;
       }
+      try {
+        this.mainWindow = windowStage.getMainWindowSync();
+        ShuYoWindowState.instance().attachWindow(this.mainWindow);
+      } catch (winErr) {
+        hilog.error(DOMAIN, 'ShuYo', 'Failed to attach window state. Cause: %{public}s', JSON.stringify(winErr));
+      }
       hilog.info(DOMAIN, 'ShuYo', 'Succeeded in loading ShuYo content.');
     });
   }
 
   onWindowStageDestroy(): void {
+    ShuYoWindowState.instance().detachWindow();
+    this.mainWindow = undefined;
     hilog.info(DOMAIN, 'ShuYo', '%{public}s', 'Ability onWindowStageDestroy');
   }
 

@@ -35,13 +35,42 @@ if (-not (Test-Path $signConfigPath)) {
   throw "Missing signing config: $signConfigPath (see docs/SIGNING_AND_RELEASE.md)"
 }
 $signRaw = Get-Content $signConfigPath -Raw -Encoding UTF8
-if ($signRaw -notmatch [regex]::Escape($bundleName)) {
-  throw "Signing config .sign/sign-config.json5 does not appear to match bundleName '$bundleName'."
+$expectedProfileType = if ($BuildMode -eq 'release') { 'release' } else { 'debug' }
+$matchedProfile = $false
+foreach ($pm in [regex]::Matches($signRaw, '"profile"\s*:\s*"([^"]+)"')) {
+  $p7bPath = $pm.Groups[1].Value -replace '\\\\', '\'
+  if (Test-Path $p7bPath) {
+    $p7bRaw = [System.IO.File]::ReadAllText($p7bPath, [System.Text.Encoding]::GetEncoding(28591))
+    $p7bBundle = [regex]::Match($p7bRaw, '"bundle-name"\s*:\s*"([^"]+)"').Groups[1].Value
+    $p7bType = [regex]::Match($p7bRaw, '"type"\s*:\s*"([^"]+)"').Groups[1].Value
+    if ($p7bBundle -eq $bundleName -and $p7bType -eq $expectedProfileType) {
+      $matchedProfile = $true
+      Write-Host ("  [SIGN] Verified profile: $(Split-Path $p7bPath -Leaf) (type=$p7bType, bundle=$p7bBundle)") -ForegroundColor Green
+      break
+    }
+  }
+}
+if (-not $matchedProfile) {
+  throw "No profile referenced in .sign/sign-config.json5 matches bundleName='$bundleName' and type='$expectedProfileType'."
+}
+
+if (-not $env:JAVA_HOME -or -not (Test-Path $env:JAVA_HOME)) {
+  $defaultJbr = 'D:\Huawei\DevEco Studio\jbr'
+  if (Test-Path $defaultJbr) {
+    $env:JAVA_HOME = $defaultJbr
+  }
+}
+if ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME 'bin'))) {
+  $javaBin = Join-Path $env:JAVA_HOME 'bin'
+  if ($env:PATH -notmatch [regex]::Escape($javaBin)) {
+    $env:PATH = "$javaBin;$env:PATH"
+  }
 }
 
 Write-Host ("=== Building signed $BuildMode package for $bundleName v$versionName ===") -ForegroundColor Cyan
+$productName = if ($BuildMode -eq 'release') { 'release' } else { 'default' }
 if ($BuildMode -eq 'release') {
-  & devecocli build --build-mode release
+  & devecocli build --product release --build-mode release
 } else {
   & devecocli build
 }
@@ -55,11 +84,11 @@ if (-not (Test-Path $outDir)) {
 }
 
 $candidates = @()
-$hapDir = Join-Path $RepoRoot 'entry\build\default\outputs\default'
+$hapDir = Join-Path $RepoRoot ("entry\build\default\outputs\$productName")
 if (Test-Path $hapDir) {
   $candidates += Get-ChildItem -Path $hapDir -Filter '*-signed.hap' -File
 }
-$appDir = Join-Path $RepoRoot 'build\outputs\default'
+$appDir = Join-Path $RepoRoot ("build\outputs\$productName")
 if (Test-Path $appDir) {
   $candidates += Get-ChildItem -Path $appDir -Filter '*-signed.app' -File
 }

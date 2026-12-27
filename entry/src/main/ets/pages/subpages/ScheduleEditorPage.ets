@@ -265,6 +265,10 @@ export struct ScheduleEditorPage {
               }
               .width('100%')
 
+              Text(`上下课时间：${ShuYoConstants.getPeriodTimeText(this.startSecValue, this.endSecValue)}（每节 45 分钟）`)
+                .fontSize(12)
+                .fontColor(this.store.colors.accent)
+
               Text('周次（支持 1-16周、1-15周(单)、2,4,6周）')
                 .fontSize(13)
                 .fontColor(this.store.colors.textSecondary)

@@ -1,5 +1,6 @@
 import { ShuYoAsyncRequestGuard } from '../../core/PageLifecycleGuards';
 import { ShuYoGlass } from '../../core/ShuYoMotionGlass';
+import { ShuYoWindowState } from '../../core/WindowAdaptiveState';
 import {
   ShuYoLibraryArea,
   ShuYoLibraryBookingRecord,
@@ -54,6 +55,7 @@ export struct LibraryBookingPage {
   @Local previewMapKey: string = 'qwc_4f';
 
   private store: ShuYoAppStore = ShuYoAppStore.instance();
+  private win: ShuYoWindowState = ShuYoWindowState.instance();
   private seatLoadGuard: ShuYoAsyncRequestGuard = new ShuYoAsyncRequestGuard();
   private bookingSyncGuard: ShuYoAsyncRequestGuard = new ShuYoAsyncRequestGuard();
   private isPageVisible: boolean = false;
@@ -1528,6 +1530,7 @@ export struct LibraryBookingPage {
       })
       .bindSheet($$this.showFullScreenMapSheet, this.fullScreenMapSheetBuilder(), {
         height: SheetSize.LARGE,
+        preferType: this.win.preferredSheetType,
         dragBar: true,
         showClose: true,
         backgroundColor: Color.Transparent,

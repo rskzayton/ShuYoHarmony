@@ -13,6 +13,7 @@ import {
 import { CampusLocationService } from '../../services/CampusLocationService';
 import { CampusMapService } from '../../services/CampusMapService';
 import { JsonHelpers } from '../../services/JsonHelpers';
+import { ShuYoWindowState } from '../../core/WindowAdaptiveState';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { ShuYoTopBar } from '../../components/ShuYoCommonViews';
 
@@ -75,6 +76,7 @@ export struct CampusMapPage {
   @Local isLocating: boolean = false;
   @Local hasDeviceLocation: boolean = false;
   private store: ShuYoAppStore = ShuYoAppStore.instance();
+  private win: ShuYoWindowState = ShuYoWindowState.instance();
   private webController: webview.WebviewController = new webview.WebviewController();
   private loadedCampusInWeb: string = '';
   private lastWgsLng: number = 0;
@@ -582,6 +584,7 @@ export struct CampusMapPage {
       .backgroundColor(this.store.colors.background)
       .bindSheet($$this.showPlaceSheet, this.placeSheetBuilder(), {
         height: SheetSize.MEDIUM,
+        preferType: this.win.preferredSheetType,
         dragBar: true,
         showClose: true
       })

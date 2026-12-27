@@ -1,6 +1,7 @@
 import { ShuYoConstants } from '../../core/ShuYoConstants';
 import { ShuYoGlass, ShuYoMotion } from '../../core/ShuYoMotionGlass';
 import { ShuYoThemes } from '../../core/ShuYoTheme';
+import { ShuYoWindowState } from '../../core/WindowAdaptiveState';
 import {
   ShuYoCourseSession,
   ShuYoScheduleEditorParam,
@@ -30,6 +31,7 @@ export struct AcademicScheduleView {
   @Local draftPickerDateStr: string = '2026-09-14';
   @Local draftPickerDate: Date = ScheduleService.makeDate('2026-09-14');
   private store: ShuYoAppStore = ShuYoAppStore.instance();
+  private win: ShuYoWindowState = ShuYoWindowState.instance();
   private readonly sectionNumbers: number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
   private readonly weekdayNumbers: number[] = [1, 2, 3, 4, 5, 6, 7];
   private readonly rowHeight: number = 52;
@@ -679,9 +681,10 @@ export struct AcademicScheduleView {
         })
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 12 })
+      .padding({ left: this.win.pagePaddingH, right: this.win.pagePaddingH, top: 12 })
       .bindSheet($$this.showStartWeekSheet, this.startWeekSheetBuilder(), {
         height: SheetSize.LARGE,
+        preferType: this.win.preferredSheetType,
         dragBar: true,
         showClose: true,
         backgroundColor: Color.Transparent,
@@ -949,12 +952,25 @@ export struct AcademicScheduleView {
                     .fontSize(15)
                     .fontWeight(FontWeight.Bold)
                     .fontColor(this.store.colors.textPrimary)
-                  Text(`第${s.startSection}-${s.endSection}节 · ${s.location} · ${s.teacherName}`)
+                  Text(`${s.location.length > 0 ? s.location : '待定教室'} · ${s.teacherName}`)
                     .fontSize(12)
                     .fontColor(this.store.colors.textTertiary)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
                 }
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1)
+
+                Column({ space: 2 }) {
+                  Text(`第${s.startSection}-${s.endSection}节`)
+                    .fontSize(12)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.store.colors.accent)
+                  Text(ShuYoConstants.getPeriodTimeText(s.startSection, s.endSection))
+                    .fontSize(11)
+                    .fontColor(this.store.colors.textMuted)
+                }
+                .alignItems(HorizontalAlign.End)
               }
               .width('100%')
               .padding(14)
@@ -975,7 +991,7 @@ export struct AcademicScheduleView {
         // 7-day Timetable Grid Header with actual calendar dates
         Row() {
           Text('节')
-            .width(34)
+            .width(38)
             .fontSize(11)
             .textAlign(TextAlign.Center)
             .fontColor(this.store.colors.textMuted)
@@ -1011,14 +1027,18 @@ export struct AcademicScheduleView {
                     Text(ShuYoConstants.classPeriods[sec - 1].startTime)
                       .fontSize(8)
                       .fontColor(this.store.colors.textMuted)
+                    Text(ShuYoConstants.classPeriods[sec - 1].endTime)
+                      .fontSize(8)
+                      .fontColor(this.store.colors.textMuted)
+                      .opacity(0.78)
                   }
-                  .width(34)
+                  .width(38)
                   .height(this.rowHeight)
                   .justifyContent(FlexAlign.Center)
                   .alignItems(HorizontalAlign.Center)
                 }, (sec: number): string => `sec-${sec}`)
               }
-              .width(34)
+              .width(38)
 
               // 7 Day Columns
               ForEach(this.weekdayNumbers, (dayNum: number) => {
@@ -1038,14 +1058,14 @@ export struct AcademicScheduleView {
                   ForEach(this.getSessionsForDay(dayNum), (session: ShuYoCourseSession) => {
                     Column({ space: 2 }) {
                       Text(session.courseName)
-                        .fontSize(10)
+                        .fontSize(this.win.isWideScreen ? 12 : 10)
                         .fontWeight(FontWeight.Bold)
                         .fontColor('#FFFFFF')
                         .maxLines(3)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
                       if (session.location.length > 0) {
                         Text(session.location)
-                          .fontSize(9)
+                          .fontSize(this.win.isWideScreen ? 10 : 9)
                           .fontColor('#FFFFFF')
                           .opacity(0.92)
                           .maxLines(2)
@@ -1111,7 +1131,7 @@ export struct AcademicScheduleView {
             }
           }
           .width('100%')
-          .padding({ bottom: 94 })
+          .padding({ bottom: this.win.useSideNav ? 24 : (this.win.isSmallSquareScreen ? 72 : 94) })
         }
         .layoutWeight(1)
         .width('100%')
@@ -1123,6 +1143,7 @@ export struct AcademicScheduleView {
     .backgroundColor(Color.Transparent)
     .bindSheet($$this.showDetailSheet, this.courseDetailSheetBuilder(), {
       height: SheetSize.MEDIUM,
+      preferType: this.win.preferredSheetType,
       dragBar: true,
       showClose: true,
       backgroundColor: Color.Transparent,

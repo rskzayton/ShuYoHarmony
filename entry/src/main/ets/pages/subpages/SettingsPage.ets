@@ -12,6 +12,7 @@ import { ShuYoCookieJar } from '../../services/HttpClientService';
 import { NativeSystemService, ShuYoBundleMeta } from '../../services/NativeSystemService';
 import { PreferencesService } from '../../services/PreferencesService';
 import { SecureStorageService } from '../../services/SecureStorageService';
+import { ShuYoWindowState } from '../../core/WindowAdaptiveState';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { ShuYoTopBar } from '../../components/ShuYoCommonViews';
 import { ShuYoTriviaSheetContent } from '../../components/ShuYoTriviaSheet';
@@ -34,6 +35,7 @@ export struct SettingsPage {
   @Local triviaInitialIndex: number = ShuYoTrivia.pickRandomIndex();
   @Local bundleMeta: ShuYoBundleMeta = NativeSystemService.getBundleMeta();
   private store: ShuYoAppStore = ShuYoAppStore.instance();
+  private win: ShuYoWindowState = ShuYoWindowState.instance();
   private updateGuard: ShuYoAsyncRequestGuard = new ShuYoAsyncRequestGuard();
   private readonly leadMinuteOptions: number[] = [10, 15, 20, 30];
   private versionTapCount: number = 0;
@@ -553,6 +555,7 @@ export struct SettingsPage {
             .border({ width: 1, color: this.store.colors.border })
             .bindSheet($$this.showNicknameSheet, this.nicknameSheetBuilder(), {
               height: SheetSize.FIT_CONTENT,
+              preferType: this.win.preferredSheetType,
               dragBar: true,
               showClose: true
             })
@@ -905,6 +908,7 @@ export struct SettingsPage {
             .alignItems(HorizontalAlign.Start)
             .bindSheet($$this.showUpdateSheet, this.updateSheetBuilder(), {
               height: SheetSize.MEDIUM,
+              preferType: this.win.preferredSheetType,
               dragBar: true,
               showClose: true
             })
@@ -958,6 +962,7 @@ export struct SettingsPage {
             .alignItems(HorizontalAlign.Center)
             .bindSheet($$this.showTriviaSheet, this.triviaSheetBuilder(), {
               height: SheetSize.LARGE,
+              preferType: this.win.preferredSheetType,
               dragBar: true,
               showClose: true
             })

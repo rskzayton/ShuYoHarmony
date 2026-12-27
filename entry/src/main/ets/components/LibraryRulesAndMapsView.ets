@@ -1,5 +1,6 @@
 import { ShuYoGlass } from '../core/ShuYoMotionGlass';
 import { ShuYoColorPalette, ShuYoThemes } from '../core/ShuYoTheme';
+import { ShuYoWindowState } from '../core/WindowAdaptiveState';
 import { LibraryBookingService } from '../services/LibraryBookingService';
 
 // ArkTS 要求 $rawfile() 参数必须为编译期字符串字面量，此处静态映射原图资源
@@ -24,6 +25,7 @@ export struct LibraryRulesTabContent {
   @Param colors: ShuYoColorPalette = ShuYoThemes.all[0].colors;
   @Event onSwitchToFloorPlan: () => void = () => {};
   @Event onOpenMapPreview: (mapKey: string) => void = (_mapKey: string) => {};
+  private win: ShuYoWindowState = ShuYoWindowState.instance();
 
   build() {
     Scroll() {
@@ -81,59 +83,150 @@ export struct LibraryRulesTabContent {
           }
           .width('100%')
 
-          Text('钱伟长图书馆 · 四楼座位分布图（外圈 248 / 内圈 56）')
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.colors.textSecondary)
-          Image($rawfile('library_booking/qianweichang_4f.jpg'))
-            .width('100%')
-            .height(190)
-            .objectFit(ImageFit.Contain)
-            .borderRadius(12)
-            .backgroundColor('#DFEEFA')
-            .onClick(() => {
-              this.onOpenMapPreview('qwc_4f');
-            })
+          if (this.win.isWideScreen) {
+            GridRow({ columns: { sm: 4, md: 8, lg: 8 }, gutter: { x: 12, y: 12 } }) {
+              GridCol({ span: { sm: 4, md: 4, lg: 4 } }) {
+                Column({ space: 6 }) {
+                  Text('钱伟长图书馆 · 四楼座位分布图（外圈 248 / 内圈 56）')
+                    .fontSize(12)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.colors.textSecondary)
+                  Image($rawfile('library_booking/qianweichang_4f.jpg'))
+                    .width('100%')
+                    .height(190)
+                    .constraintSize({ maxHeight: this.win.maxSingleImageHeightVp })
+                    .objectFit(ImageFit.Contain)
+                    .borderRadius(12)
+                    .backgroundColor('#DFEEFA')
+                    .onClick(() => {
+                      this.onOpenMapPreview('qwc_4f');
+                    })
+                }
+                .width('100%')
+                .alignItems(HorizontalAlign.Start)
+              }
 
-          Text('钱伟长图书馆 · 五楼座位分布图（外圈 123 / 内圈 58）')
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.colors.textSecondary)
-          Image($rawfile('library_booking/qianweichang_5f.jpg'))
-            .width('100%')
-            .height(190)
-            .objectFit(ImageFit.Contain)
-            .borderRadius(12)
-            .backgroundColor('#DFEEFA')
-            .onClick(() => {
-              this.onOpenMapPreview('qwc_5f');
-            })
+              GridCol({ span: { sm: 4, md: 4, lg: 4 } }) {
+                Column({ space: 6 }) {
+                  Text('钱伟长图书馆 · 五楼座位分布图（外圈 123 / 内圈 58）')
+                    .fontSize(12)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.colors.textSecondary)
+                  Image($rawfile('library_booking/qianweichang_5f.jpg'))
+                    .width('100%')
+                    .height(190)
+                    .constraintSize({ maxHeight: this.win.maxSingleImageHeightVp })
+                    .objectFit(ImageFit.Contain)
+                    .borderRadius(12)
+                    .backgroundColor('#DFEEFA')
+                    .onClick(() => {
+                      this.onOpenMapPreview('qwc_5f');
+                    })
+                }
+                .width('100%')
+                .alignItems(HorizontalAlign.Start)
+              }
 
-          Text('宝山 24H 学习空间 · 区域分布图')
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.colors.textSecondary)
-          Image($rawfile('library_booking/lib_map.jpg'))
-            .width('100%')
-            .height(190)
-            .objectFit(ImageFit.Contain)
-            .borderRadius(12)
-            .onClick(() => {
-              this.onOpenMapPreview('lib_map');
-            })
+              GridCol({ span: { sm: 4, md: 4, lg: 4 } }) {
+                Column({ space: 6 }) {
+                  Text('宝山 24H 学习空间 · 区域分布图')
+                    .fontSize(12)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.colors.textSecondary)
+                  Image($rawfile('library_booking/lib_map.jpg'))
+                    .width('100%')
+                    .height(190)
+                    .constraintSize({ maxHeight: this.win.maxSingleImageHeightVp })
+                    .objectFit(ImageFit.Contain)
+                    .borderRadius(12)
+                    .onClick(() => {
+                      this.onOpenMapPreview('lib_map');
+                    })
+                }
+                .width('100%')
+                .alignItems(HorizontalAlign.Start)
+              }
 
-          Text('宝山 24H 学习空间 · 座位编号图')
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.colors.textSecondary)
-          Image($rawfile('library_booking/seats.jpg'))
+              GridCol({ span: { sm: 4, md: 4, lg: 4 } }) {
+                Column({ space: 6 }) {
+                  Text('宝山 24H 学习空间 · 座位编号图')
+                    .fontSize(12)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.colors.textSecondary)
+                  Image($rawfile('library_booking/seats.jpg'))
+                    .width('100%')
+                    .height(190)
+                    .constraintSize({ maxHeight: this.win.maxSingleImageHeightVp })
+                    .objectFit(ImageFit.Contain)
+                    .borderRadius(12)
+                    .onClick(() => {
+                      this.onOpenMapPreview('study_seats');
+                    })
+                }
+                .width('100%')
+                .alignItems(HorizontalAlign.Start)
+              }
+            }
             .width('100%')
-            .height(190)
-            .objectFit(ImageFit.Contain)
-            .borderRadius(12)
-            .onClick(() => {
-              this.onOpenMapPreview('study_seats');
-            })
+          } else {
+            Text('钱伟长图书馆 · 四楼座位分布图（外圈 248 / 内圈 56）')
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.colors.textSecondary)
+            Image($rawfile('library_booking/qianweichang_4f.jpg'))
+              .width('100%')
+              .height(190)
+              .constraintSize({ maxHeight: this.win.maxSingleImageHeightVp })
+              .objectFit(ImageFit.Contain)
+              .borderRadius(12)
+              .backgroundColor('#DFEEFA')
+              .onClick(() => {
+                this.onOpenMapPreview('qwc_4f');
+              })
+
+            Text('钱伟长图书馆 · 五楼座位分布图（外圈 123 / 内圈 58）')
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.colors.textSecondary)
+            Image($rawfile('library_booking/qianweichang_5f.jpg'))
+              .width('100%')
+              .height(190)
+              .constraintSize({ maxHeight: this.win.maxSingleImageHeightVp })
+              .objectFit(ImageFit.Contain)
+              .borderRadius(12)
+              .backgroundColor('#DFEEFA')
+              .onClick(() => {
+                this.onOpenMapPreview('qwc_5f');
+              })
+
+            Text('宝山 24H 学习空间 · 区域分布图')
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.colors.textSecondary)
+            Image($rawfile('library_booking/lib_map.jpg'))
+              .width('100%')
+              .height(190)
+              .constraintSize({ maxHeight: this.win.maxSingleImageHeightVp })
+              .objectFit(ImageFit.Contain)
+              .borderRadius(12)
+              .onClick(() => {
+                this.onOpenMapPreview('lib_map');
+              })
+
+            Text('宝山 24H 学习空间 · 座位编号图')
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.colors.textSecondary)
+            Image($rawfile('library_booking/seats.jpg'))
+              .width('100%')
+              .height(190)
+              .constraintSize({ maxHeight: this.win.maxSingleImageHeightVp })
+              .objectFit(ImageFit.Contain)
+              .borderRadius(12)
+              .onClick(() => {
+                this.onOpenMapPreview('study_seats');
+              })
+          }
         }
         .width('100%')
         .padding(14)
@@ -177,7 +270,7 @@ export struct LibraryRulesTabContent {
         .alignItems(HorizontalAlign.Start)
       }
       .width('100%')
-      .padding({ left: 16, right: 16, bottom: 24 })
+      .padding({ left: this.win.pagePaddingH, right: this.win.pagePaddingH, bottom: 24 })
     }
     .layoutWeight(1)
     .scrollBar(BarState.Off)

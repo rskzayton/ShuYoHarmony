@@ -2,6 +2,7 @@ import { ShuYoAnnouncementBlock, ShuYoAnnouncementItem } from '../../models/ShuY
 import { ShuYoGlass, ShuYoMotion } from '../../core/ShuYoMotionGlass';
 import { AnnouncementService } from '../../services/AnnouncementService';
 import { NativeSystemService } from '../../services/NativeSystemService';
+import { ShuYoWindowState } from '../../core/WindowAdaptiveState';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { ShuYoEmptyState, ShuYoTopBar } from '../../components/ShuYoCommonViews';
 
@@ -128,6 +129,7 @@ export struct AnnouncementsPage {
   @Local errorMessage: string = '';
   @Local detailError: string = '';
   private store: ShuYoAppStore = ShuYoAppStore.instance();
+  private win: ShuYoWindowState = ShuYoWindowState.instance();
   private sourceCache: Map<string, ShuYoAnnouncementItem[]> = new Map<string, ShuYoAnnouncementItem[]>();
 
   aboutToAppear(): void {
@@ -741,6 +743,7 @@ export struct AnnouncementsPage {
       })
       .bindSheet($$this.showDetailSheet, this.detailSheetBuilder(), {
         height: SheetSize.LARGE,
+        preferType: this.win.preferredSheetType,
         dragBar: true,
         showClose: true,
         backgroundColor: Color.Transparent,

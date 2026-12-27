@@ -154,7 +154,7 @@ export struct RatePublishPage {
     if (!this.store.isDemoMode && !CourseReviewService.hasIdentityConsent()) {
       this.getUIContext().showAlertDialog({
         title: '学生身份核验授权',
-        message: '提交真实课程评价前，需要向评课服务（api.shuyo.work）发送最小化的教务会话标识（本科 JSESSIONID / 研究生 GS_SESSIONID）以确认上海大学在籍身份并换取短期评课令牌。是否同意并继续提交？',
+        message: '同意后，第三方评课服务（api.shuyo.work）将接收学号、教务会话标识（本科 JSESSIONID 和可能的 route，研究生 GS_SESSIONID）、系统来源、HarmonyOS 平台和主动操作标记，用于核验在籍身份、获取短期令牌并提交评分与选项。会话标识代表登录状态，请谨慎授权。后续提交可能再次核验。退出登录可重置授权，拒绝不影响浏览。',
         autoCancel: true,
         primaryButton: {
           value: '暂不同意',

@@ -7,6 +7,7 @@ import {
 } from '../../models/ShuYoModels';
 import { ExamQueryService, ShuYoExamStatusInfo } from '../../services/ExamQueryService';
 import { NativeSystemService } from '../../services/NativeSystemService';
+import { ShuYoWindowState } from '../../core/WindowAdaptiveState';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { ShuYoTopBar } from '../../components/ShuYoCommonViews';
 
@@ -29,6 +30,7 @@ export struct ExamSchedulePage {
   @Local selectedExam: ShuYoExamItem | undefined = undefined;
   @Local showDetailSheet: boolean = false;
   private store: ShuYoAppStore = ShuYoAppStore.instance();
+  private win: ShuYoWindowState = ShuYoWindowState.instance();
   private hasAttemptedInitialLoad: boolean = false;
 
   aboutToAppear(): void {
@@ -854,6 +856,7 @@ export struct ExamSchedulePage {
       .backgroundColor(this.store.colors.background)
       .bindSheet($$this.showDetailSheet, this.examDetailSheetBuilder(), {
         height: SheetSize.MEDIUM,
+        preferType: this.win.preferredSheetType,
         dragBar: true,
         showClose: true,
         backgroundColor: Color.Transparent,

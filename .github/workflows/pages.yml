@@ -1,0 +1,53 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'docs/PRIVACY_POLICY.md'
+      - 'scripts/sync-privacy.py'
+      - 'entry/src/main/ets/core/ShuYoPrivacyPolicy.ets'
+      - 'entry/src/main/module.json5'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check policy copies and declared permissions
+        run: python3 scripts/sync-privacy.py --check
+      - name: Stage only public website files
+        working-directory: site
+        run: |
+          mkdir -p ../dist/pages
+          cp --parents index.html {privacy,privacy-rights,terms,feedback}/index.html \
+            assets/{icon.png,style.css,campus.svg,site.js} ../dist/pages/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/pages
+  deploy:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

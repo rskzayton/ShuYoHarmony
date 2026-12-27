@@ -110,6 +110,18 @@ if ($appBundle -eq 'com.rinzemorino.shuyo') {
 }
 
 # Prepare DevEco toolchain env for test/lint/build
+if (-not $env:JAVA_HOME -or -not (Test-Path $env:JAVA_HOME)) {
+  $defaultJbr = 'D:\Huawei\DevEco Studio\jbr'
+  if (Test-Path $defaultJbr) {
+    $env:JAVA_HOME = $defaultJbr
+  }
+}
+if ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME 'bin'))) {
+  $javaBin = Join-Path $env:JAVA_HOME 'bin'
+  if ($env:PATH -notmatch [regex]::Escape($javaBin)) {
+    $env:PATH = "$javaBin;$env:PATH"
+  }
+}
 if (-not $env:DEVECO_SDK_HOME -or -not (Test-Path $env:DEVECO_SDK_HOME)) {
   $defaultSdk = 'D:\Huawei\DevEco Studio\sdk'
   if (Test-Path $defaultSdk) {

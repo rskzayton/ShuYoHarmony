@@ -2,6 +2,7 @@ import { ShuYoConstants } from '../../core/ShuYoConstants';
 import { ShuYoGlass, ShuYoMotion } from '../../core/ShuYoMotionGlass';
 import { ShuYoThemes } from '../../core/ShuYoTheme';
 import { ShuYoTrivia } from '../../core/ShuYoTrivia';
+import { ShuYoWindowState } from '../../core/WindowAdaptiveState';
 import {
   ShuYoAnnouncementItem,
   ShuYoCampusSystem,
@@ -30,6 +31,7 @@ export struct HomeDashboardView {
   @Local triviaIndex: number = ShuYoTrivia.pickRandomIndex();
   @Local showTriviaSheet: boolean = false;
   private store: ShuYoAppStore = ShuYoAppStore.instance();
+  private win: ShuYoWindowState = ShuYoWindowState.instance();
   private readonly toolEntries: ShuYoToolEntry[] = [
     { routeName: 'CourseRecordingsPage', label: '课程录播', subtitle: '课堂回放与直播', symbolKind: 'video' },
     { routeName: 'EmptyClassroomPage', label: '空教室', subtitle: '自习室查询', symbolKind: 'building' },
@@ -161,27 +163,27 @@ export struct HomeDashboardView {
   private renderToolIcon(kind: string) {
     if (kind === 'video') {
       SymbolGlyph($r('sys.symbol.play_circle'))
-        .fontSize(22)
+        .fontSize(this.win.toolIconSize)
         .fontColor([this.store.colors.accent])
     } else if (kind === 'building') {
       SymbolGlyph($r('sys.symbol.building'))
-        .fontSize(22)
+        .fontSize(this.win.toolIconSize)
         .fontColor([this.store.colors.accent])
     } else if (kind === 'doc') {
       SymbolGlyph($r('sys.symbol.doc_text'))
-        .fontSize(22)
+        .fontSize(this.win.toolIconSize)
         .fontColor([this.store.colors.accent])
     } else if (kind === 'map') {
       SymbolGlyph($r('sys.symbol.map'))
-        .fontSize(22)
+        .fontSize(this.win.toolIconSize)
         .fontColor([this.store.colors.accent])
     } else if (kind === 'exam') {
       SymbolGlyph($r('sys.symbol.calendar_fill'))
-        .fontSize(22)
+        .fontSize(this.win.toolIconSize)
         .fontColor([this.store.colors.accent])
     } else {
       SymbolGlyph($r('sys.symbol.key'))
-        .fontSize(22)
+        .fontSize(this.win.toolIconSize)
         .fontColor([this.store.colors.accent])
     }
   }
@@ -449,7 +451,7 @@ export struct HomeDashboardView {
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
-          .width('48.5%')
+          .width(this.win.isLargeScreen ? '31.8%' : '48.5%')
           .padding(14)
           .margin({ bottom: 10 })
           .borderRadius(14)
@@ -499,7 +501,7 @@ export struct HomeDashboardView {
           }
           Column({ space: 2 }) {
             Text(`${this.getGreetingText()}，${this.store.displayName}`)
-              .fontSize(19)
+              .fontSize(this.win.titleFontSize)
               .fontWeight(FontWeight.Bold)
               .fontColor(this.store.colors.textPrimary)
               .maxLines(1)
@@ -570,21 +572,44 @@ export struct HomeDashboardView {
           .border({ width: 0.8, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
         }
 
-        ForEach(this.enabledModules, (mod: ShuYoHomeLayoutItem, idx: number) => {
-          Column() {
-            if (mod.id === ShuYoHomeModuleId.TODAY_COURSE) {
-              this.renderTodayCourseCard()
-            } else if (mod.id === ShuYoHomeModuleId.CAMPUS_CARD) {
-              this.renderCampusCardSummary()
-            } else if (mod.id === ShuYoHomeModuleId.ANNOUNCEMENTS) {
-              this.renderAnnouncementsCard()
-            } else if (mod.id === ShuYoHomeModuleId.CAMPUS_TOOLS) {
-              this.renderCampusToolsCard()
-            }
+        if (this.win.isWideScreen) {
+          GridRow({ columns: { sm: 4, md: 8, lg: 12 }, gutter: { x: 14, y: 14 } }) {
+            ForEach(this.enabledModules, (mod: ShuYoHomeLayoutItem, idx: number) => {
+              GridCol({ span: { sm: 4, md: 4, lg: 6 } }) {
+                Column() {
+                  if (mod.id === ShuYoHomeModuleId.TODAY_COURSE) {
+                    this.renderTodayCourseCard()
+                  } else if (mod.id === ShuYoHomeModuleId.CAMPUS_CARD) {
+                    this.renderCampusCardSummary()
+                  } else if (mod.id === ShuYoHomeModuleId.ANNOUNCEMENTS) {
+                    this.renderAnnouncementsCard()
+                  } else if (mod.id === ShuYoHomeModuleId.CAMPUS_TOOLS) {
+                    this.renderCampusToolsCard()
+                  }
+                }
+                .width('100%')
+                .transition(ShuYoMotion.cardEnterTransition(idx * 45))
+              }
+            }, (mod: ShuYoHomeLayoutItem): string => `grid-${mod.id}`)
           }
           .width('100%')
-          .transition(ShuYoMotion.cardEnterTransition(idx * 45))
-        }, (mod: ShuYoHomeLayoutItem): string => mod.id)
+        } else {
+          ForEach(this.enabledModules, (mod: ShuYoHomeLayoutItem, idx: number) => {
+            Column() {
+              if (mod.id === ShuYoHomeModuleId.TODAY_COURSE) {
+                this.renderTodayCourseCard()
+              } else if (mod.id === ShuYoHomeModuleId.CAMPUS_CARD) {
+                this.renderCampusCardSummary()
+              } else if (mod.id === ShuYoHomeModuleId.ANNOUNCEMENTS) {
+                this.renderAnnouncementsCard()
+              } else if (mod.id === ShuYoHomeModuleId.CAMPUS_TOOLS) {
+                this.renderCampusToolsCard()
+              }
+            }
+            .width('100%')
+            .transition(ShuYoMotion.cardEnterTransition(idx * 45))
+          }, (mod: ShuYoHomeLayoutItem): string => mod.id)
+        }
 
         // 首页底部轻巧校史冷知识纸条
         Column({ space: 6 }) {
@@ -635,16 +660,32 @@ export struct HomeDashboardView {
         .border({ width: 0.6, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
         .bindSheet($$this.showTriviaSheet, this.triviaSheetBuilder(), {
           height: SheetSize.LARGE,
+          preferType: this.win.preferredSheetType,
           dragBar: true,
           showClose: true
         })
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 12, bottom: 94 })
+      .padding({
+        left: this.win.pagePaddingH,
+        right: this.win.pagePaddingH,
+        top: 12,
+        bottom: this.win.useSideNav ? 24 : (this.win.isSmallSquareScreen ? 72 : 94)
+      })
     }
     .width('100%')
     .height('100%')
     .backgroundColor(Color.Transparent)
     .scrollBar(BarState.Off)
+    .onScrollFrameBegin((offset: number) => {
+      if (this.win.isSmallSquareScreen) {
+        if (offset > 12) {
+          this.win.setCompactChromeHidden(true);
+        } else if (offset < -8) {
+          this.win.setCompactChromeHidden(false);
+        }
+      }
+      return { offsetRemain: offset };
+    })
   }
 }

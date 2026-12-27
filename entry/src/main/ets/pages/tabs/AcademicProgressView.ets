@@ -4,6 +4,7 @@ import {
   ShuYoProgressNode
 } from '../../models/ShuYoModels';
 import { ShuYoGlass, ShuYoMotion } from '../../core/ShuYoMotionGlass';
+import { ShuYoWindowState } from '../../core/WindowAdaptiveState';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { ShuYoEmptyState } from '../../components/ShuYoCommonViews';
 
@@ -21,6 +22,7 @@ export struct AcademicProgressView {
   @Local statusFilter: string = 'all'; // 'all' | '1' | '4' | '3' | '2'
   @Local collapsedNodeIds: string[] = [];
   private store: ShuYoAppStore = ShuYoAppStore.instance();
+  private win: ShuYoWindowState = ShuYoWindowState.instance();
 
   private isNodeCollapsed(nodeId: string): boolean {
     return this.collapsedNodeIds.includes(nodeId);
@@ -194,7 +196,7 @@ export struct AcademicProgressView {
         Row({ space: 10 }) {
           Column({ space: 2 }) {
             Text('学业修读')
-              .fontSize(20)
+              .fontSize(this.win.titleFontSize)
               .fontWeight(FontWeight.Bold)
               .fontColor(this.store.colors.textPrimary)
             Text(this.getHeaderSubtitle())
@@ -332,81 +334,155 @@ export struct AcademicProgressView {
         // GPA & Ranking Hero Card
         ListItem() {
           Column({ space: 14 }) {
-            Row() {
-              Column({ space: 4 }) {
-                Text('平均学分绩点 (GPA)')
-                  .fontSize(12)
-                  .fontColor(this.store.colors.textTertiary)
-                Text(this.store.progressSummary.gpa)
-                  .fontSize(32)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(this.store.colors.accent)
-              }
-              .alignItems(HorizontalAlign.Start)
-              .layoutWeight(1)
-
-              Column({ space: 4 }) {
-                Text('专业排名')
-                  .fontSize(12)
-                  .fontColor(this.store.colors.textTertiary)
-                Text(this.getMajorRankText())
-                  .fontSize(18)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(this.store.colors.textPrimary)
-                if (this.getCollegeRankText().length > 0) {
-                  Text(this.getCollegeRankText())
-                    .fontSize(11)
-                    .fontColor(this.store.colors.textMuted)
+            if (this.win.isWideScreen) {
+              Row({ space: 16 }) {
+                Column({ space: 4 }) {
+                  Text('平均学分绩点 (GPA)')
+                    .fontSize(12)
+                    .fontColor(this.store.colors.textTertiary)
+                  Text(this.store.progressSummary.gpa)
+                    .fontSize(32)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor(this.store.colors.accent)
+                  Row({ space: 8 }) {
+                    Text(`专业 ${this.getMajorRankText()}`)
+                      .fontSize(12)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.store.colors.textPrimary)
+                    if (this.getCollegeRankText().length > 0) {
+                      Text(this.getCollegeRankText())
+                        .fontSize(11)
+                        .fontColor(this.store.colors.textMuted)
+                    }
+                  }
                 }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+
+                Row({ space: 10 }) {
+                  Column({ space: 2 }) {
+                    Text(String(this.store.progressSummary.passedCourses))
+                      .fontSize(18)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor(this.store.colors.success)
+                    Text('已通过')
+                      .fontSize(11)
+                      .fontColor(this.store.colors.textTertiary)
+                  }
+                  .layoutWeight(1)
+                  .padding({ left: 10, right: 10, top: 12, bottom: 12 })
+                  .borderRadius(12)
+                  .backgroundColor(this.store.colors.surfaceAlt)
+
+                  Column({ space: 2 }) {
+                    Text(String(this.store.progressSummary.ongoingCourses))
+                      .fontSize(18)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor(this.store.colors.accent)
+                    Text('在修中')
+                      .fontSize(11)
+                      .fontColor(this.store.colors.textTertiary)
+                  }
+                  .layoutWeight(1)
+                  .padding({ left: 10, right: 10, top: 12, bottom: 12 })
+                  .borderRadius(12)
+                  .backgroundColor(this.store.colors.surfaceAlt)
+
+                  Column({ space: 2 }) {
+                    Text(String(this.store.progressSummary.notTakenCourses))
+                      .fontSize(18)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor(this.store.colors.textSecondary)
+                    Text('待修读')
+                      .fontSize(11)
+                      .fontColor(this.store.colors.textTertiary)
+                  }
+                  .layoutWeight(1)
+                  .padding({ left: 10, right: 10, top: 12, bottom: 12 })
+                  .borderRadius(12)
+                  .backgroundColor(this.store.colors.surfaceAlt)
+                }
+                .layoutWeight(1.4)
               }
-              .alignItems(HorizontalAlign.End)
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+            } else {
+              Row() {
+                Column({ space: 4 }) {
+                  Text('平均学分绩点 (GPA)')
+                    .fontSize(12)
+                    .fontColor(this.store.colors.textTertiary)
+                  Text(this.store.progressSummary.gpa)
+                    .fontSize(32)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor(this.store.colors.accent)
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+
+                Column({ space: 4 }) {
+                  Text('专业排名')
+                    .fontSize(12)
+                    .fontColor(this.store.colors.textTertiary)
+                  Text(this.getMajorRankText())
+                    .fontSize(18)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor(this.store.colors.textPrimary)
+                  if (this.getCollegeRankText().length > 0) {
+                    Text(this.getCollegeRankText())
+                      .fontSize(11)
+                      .fontColor(this.store.colors.textMuted)
+                  }
+                }
+                .alignItems(HorizontalAlign.End)
+              }
+              .width('100%')
+
+              Row({ space: 8 }) {
+                Column({ space: 2 }) {
+                  Text(String(this.store.progressSummary.passedCourses))
+                    .fontSize(17)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor(this.store.colors.success)
+                  Text('已通过')
+                    .fontSize(11)
+                    .fontColor(this.store.colors.textTertiary)
+                }
+                .layoutWeight(1)
+                .padding(10)
+                .borderRadius(10)
+                .backgroundColor(this.store.colors.surfaceAlt)
+
+                Column({ space: 2 }) {
+                  Text(String(this.store.progressSummary.ongoingCourses))
+                    .fontSize(17)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor(this.store.colors.accent)
+                  Text('在修中')
+                    .fontSize(11)
+                    .fontColor(this.store.colors.textTertiary)
+                }
+                .layoutWeight(1)
+                .padding(10)
+                .borderRadius(10)
+                .backgroundColor(this.store.colors.surfaceAlt)
+
+                Column({ space: 2 }) {
+                  Text(String(this.store.progressSummary.notTakenCourses))
+                    .fontSize(17)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor(this.store.colors.textSecondary)
+                  Text('待修读')
+                    .fontSize(11)
+                    .fontColor(this.store.colors.textTertiary)
+                }
+                .layoutWeight(1)
+                .padding(10)
+                .borderRadius(10)
+                .backgroundColor(this.store.colors.surfaceAlt)
+              }
+              .width('100%')
             }
-            .width('100%')
-
-            Row({ space: 8 }) {
-              Column({ space: 2 }) {
-                Text(String(this.store.progressSummary.passedCourses))
-                  .fontSize(17)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(this.store.colors.success)
-                Text('已通过')
-                  .fontSize(11)
-                  .fontColor(this.store.colors.textTertiary)
-              }
-              .layoutWeight(1)
-              .padding(10)
-              .borderRadius(10)
-              .backgroundColor(this.store.colors.surfaceAlt)
-
-              Column({ space: 2 }) {
-                Text(String(this.store.progressSummary.ongoingCourses))
-                  .fontSize(17)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(this.store.colors.accent)
-                Text('在修中')
-                  .fontSize(11)
-                  .fontColor(this.store.colors.textTertiary)
-              }
-              .layoutWeight(1)
-              .padding(10)
-              .borderRadius(10)
-              .backgroundColor(this.store.colors.surfaceAlt)
-
-              Column({ space: 2 }) {
-                Text(String(this.store.progressSummary.notTakenCourses))
-                  .fontSize(17)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(this.store.colors.textSecondary)
-                Text('待修读')
-                  .fontSize(11)
-                  .fontColor(this.store.colors.textTertiary)
-              }
-              .layoutWeight(1)
-              .padding(10)
-              .borderRadius(10)
-              .backgroundColor(this.store.colors.surfaceAlt)
-            }
-            .width('100%')
           }
           .width('100%')
           .padding(16)
@@ -636,8 +712,23 @@ export struct AcademicProgressView {
     .cachedCount(6)
     .width('100%')
     .height('100%')
-    .padding({ left: 16, right: 16, top: 14, bottom: 94 })
+    .padding({
+      left: this.win.pagePaddingH,
+      right: this.win.pagePaddingH,
+      top: 14,
+      bottom: this.win.useSideNav ? 24 : (this.win.isSmallSquareScreen ? 72 : 94)
+    })
     .backgroundColor(Color.Transparent)
     .scrollBar(BarState.Off)
+    .onScrollFrameBegin((offset: number) => {
+      if (this.win.isSmallSquareScreen) {
+        if (offset > 12) {
+          this.win.setCompactChromeHidden(true);
+        } else if (offset < -8) {
+          this.win.setCompactChromeHidden(false);
+        }
+      }
+      return { offsetRemain: offset };
+    })
   }
 }

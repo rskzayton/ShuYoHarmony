@@ -20,13 +20,12 @@
 - **校园工具箱**：课程录播与回放、空教室查询、一卡通账单（增量同步）、三校区矢量地图与动态口令（OTP）。
 - **隐私合规与更新**：内置中文隐私政策与同意/撤回流程；设置页内置 GitHub Releases 检查更新与 Beta 通道开关。
 
-## `v0.9.0` 更新要点（架构治理与正式发行准备）
+## `v0.9.1` 更新要点
 
-1. **拆分大型业务模块**：将 `LibraryBookingService`、`ShuYoAppStore`、`LibraryBookingPage` 拆解为独立子模块（`LibraryBookingDemoGenerator`、`LibraryBookingRecordParser`、`LibraryThereSessionClient`、`ShuYoStoreCacheCodec`、`LibraryRulesAndMapsView`），保持原有对外 API 零破坏变更。
-2. **建立持续集成门禁**：新增 [ci-verify.ps1](scripts/ci-verify.ps1) 与 [.github/workflows/ci.yml](.github/workflows/ci.yml)，覆盖版本与包名一致性、路由与混淆规则校验、密钥泄露拦截、隐私政策版本同步、正式版功能隔离、单元测试、Lint 与构建。
-3. **完善隐私政策与合规**：新增应用内 `PrivacyPolicyPage`、首次启动勾选同意弹窗、设置页隐私入口与撤回同意流程，以及 [PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md) 与 [AGC_APPTEST_METADATA.md](docs/AGC_APPTEST_METADATA.md)，并统一显著标注“个人移植版 / 非完全复刻”。
-4. **建立真机性能基准**：接入轻量 `HiTraceMeter` 封装 `PerfTrace`（7 处关键埋点），更新真机采集脚本 [profiler-ab-compare.ps1](scripts/profiler-ab-compare.ps1) 与 [PERFORMANCE_BENCHMARK.md](docs/PERFORMANCE_BENCHMARK.md)。
-5. **完善签名及发行方案**：新增一键签名打包与 SHA-256 校验脚本 [release-package.ps1](scripts/release-package.ps1)、[SIGNING_AND_RELEASE.md](docs/SIGNING_AND_RELEASE.md)，并加固 `.gitignore` 防止签名密钥与产物误提交。
+1. **课程评价排序与分类增强**：支持在近期热评、排行榜单与搜索结果中按「评分」「评价数」升降序排序，新增「专业课」「专选课」分类浏览（含学院切换、仅看有评筛选与多教师选择弹窗）。
+2. **多形态响应式适配**：新增 `BreakpointType` 与 `WindowAdaptiveState`，适配手机、折叠屏、阔折叠与平板布局（侧边导航、多列列表与弹窗形态切换）。
+3. **隐私官网与合规同步**：新增静态官网与隐私政策页面（`site/`、`.github/workflows/pages.yml` 与 `scripts/sync-privacy.py`），统一同步应用内与线上隐私政策。
+4. **继承 `v0.9.0` 架构治理基础**：完成图书馆/Store 模块拆分、持续集成门禁（`ci-verify.ps1`）、`PerfTrace` 真机性能基准与签名发行方案。
 
 > 历史版本更新记录请见 [Releases 页面](https://github.com/rskzayton/ShuYoHarmony/releases)。
 
@@ -56,9 +55,9 @@
 |---|---|
 | 应用名称 | `SHU友`（鸿蒙个人移植版） |
 | Bundle Name | `com.rinzemorino.shuyo` |
-| 当前版本 | `v0.9.0`（`versionCode: 1000023`） |
+| 当前版本 | `v0.9.1`（`versionCode: 1000024`） |
 | 目标 / 兼容 SDK | `HarmonyOS 26.0.0`（Stage 模型 / ArkUI V2） |
-| 支持设备 | `phone` |
+| 支持设备 | `phone`（含折叠屏 / 阔折叠）、`tablet` |
 | 开源协议 | `GNU GPL v3.0`（见根目录 [LICENSE](LICENSE)） |
 
 - 一键 CI 校验：`powershell -ExecutionPolicy Bypass -File .\scripts\ci-verify.ps1`

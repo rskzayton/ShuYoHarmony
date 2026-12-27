@@ -1,18 +1,29 @@
 import { describe, expect, it } from '@ohos/hypium';
 import { ConfigurationConstant } from '@kit.AbilityKit';
+import { window } from '@kit.ArkUI';
+import { BreakpointType } from '../main/ets/core/BreakpointType';
 import { ShuYoAsyncRequestGuard } from '../main/ets/core/PageLifecycleGuards';
+import { ShuYoWindowState } from '../main/ets/core/WindowAdaptiveState';
 import { RsaEncryptor } from '../main/ets/core/RsaEncryptor';
 import { ShanghaiClock } from '../main/ets/core/ShanghaiClock';
 import { PerfTrace } from '../main/ets/core/PerfTrace';
 import { ShuYoPrivacyPolicy } from '../main/ets/core/ShuYoPrivacyPolicy';
 import { ShuYoThemes } from '../main/ets/core/ShuYoTheme';
-import { ShuYoCampusCardBill, ShuYoScheduleData } from '../main/ets/models/ShuYoModels';
+import {
+  ShuYoCampusCardBill,
+  ShuYoRateCourseCategory,
+  ShuYoRateCourseSummary,
+  ShuYoRateSortMode,
+  ShuYoRateUnitItem,
+  ShuYoScheduleData
+} from '../main/ets/models/ShuYoModels';
 import { AnnouncementService } from '../main/ets/services/AnnouncementService';
 import { AppUpdateService } from '../main/ets/services/AppUpdateService';
 import { AuthService } from '../main/ets/services/AuthService';
 import { CampusCardService } from '../main/ets/services/CampusCardService';
 import { ChaoxingBookingService } from '../main/ets/services/ChaoxingBookingService';
 import { ClassReminderService } from '../main/ets/services/ClassReminderService';
+import { CourseReviewService } from '../main/ets/services/CourseReviewService';
 import { ExamQueryService } from '../main/ets/services/ExamQueryService';
 import { HttpClientService, ShuYoCookieJar } from '../main/ets/services/HttpClientService';
 import { JsonHelpers } from '../main/ets/services/JsonHelpers';
@@ -1110,6 +1121,240 @@ export default function localUnitTest() {
       PerfTrace.count('ShuYo_Test_Count', 3);
       expect(typeof syncStarted === 'boolean').assertEqual(true);
       expect(typeof asyncId === 'number').assertEqual(true);
+    });
+  });
+
+  describe('FoldableWideFoldAndTabletSuite', () => {
+    it('breakpointTypeResolvesAllWidthBreakpoints', 0, () => {
+      const cols = new BreakpointType<number>(1, 2, 3, 4);
+      expect(cols.getValue(WidthBreakpoint.WIDTH_XS)).assertEqual(1);
+      expect(cols.getValue(WidthBreakpoint.WIDTH_SM)).assertEqual(1);
+      expect(cols.getValue(WidthBreakpoint.WIDTH_MD)).assertEqual(2);
+      expect(cols.getValue(WidthBreakpoint.WIDTH_LG)).assertEqual(3);
+      expect(cols.getValue(WidthBreakpoint.WIDTH_XL)).assertEqual(4);
+    });
+
+    it('windowStateAdaptsPhoneFoldableWideFoldAndTablet', 0, () => {
+      const ws = new ShuYoWindowState();
+
+      // 1. Phone / Mate X7 folded (345x801, sm x lg)
+      ws.applyMetrics(345, 801, WidthBreakpoint.WIDTH_SM, HeightBreakpoint.HEIGHT_LG,
+        window.WindowStatusType.FULL_SCREEN, true, 2, 2, 0, 0);
+      expect(ws.isWideScreen).assertEqual(false);
+      expect(ws.useSideNav).assertEqual(false);
+      expect(ws.pagePaddingH).assertEqual(16);
+      expect(ws.preferredSheetType).assertEqual(SheetType.BOTTOM);
+
+      // 2. Mate X7 expanded (711x798, md x md)
+      ws.applyMetrics(711, 798, WidthBreakpoint.WIDTH_MD, HeightBreakpoint.HEIGHT_MD,
+        window.WindowStatusType.FULL_SCREEN, true, 1, 1, 0, 0);
+      expect(ws.isWideScreen).assertEqual(true);
+      expect(ws.isLargeScreen).assertEqual(false);
+      expect(ws.useSideNav).assertEqual(false);
+      expect(ws.pagePaddingH).assertEqual(20);
+      expect(ws.preferredSheetType).assertEqual(SheetType.CENTER);
+      expect(ws.titleFontSize <= Math.ceil(19 * 1.2)).assertEqual(true);
+
+      // 3. Mate X7 hover (798x711, HALF_FOLDED = 3, crease top=340, height=24)
+      ws.applyMetrics(798, 711, WidthBreakpoint.WIDTH_MD, HeightBreakpoint.HEIGHT_MD,
+        window.WindowStatusType.FULL_SCREEN, true, 3, 1, 340, 24);
+      expect(ws.isHoverMode).assertEqual(true);
+      expect(ws.creaseTopVp).assertEqual(340);
+      expect(ws.creaseHeightVp).assertEqual(24);
+
+      // 4. Pura X folded small square (326x326, sm x md)
+      ws.applyMetrics(326, 326, WidthBreakpoint.WIDTH_SM, HeightBreakpoint.HEIGHT_MD,
+        window.WindowStatusType.FULL_SCREEN, true, 2, 2, 0, 0);
+      expect(ws.isSmallSquareScreen).assertEqual(true);
+      expect(ws.maxSingleImageHeightVp <= 163).assertEqual(true);
+      ws.setCompactChromeHidden(true);
+      expect(ws.isCompactChromeHidden).assertEqual(true);
+
+      // 5. Pura X Max folded (459x672, sm x lg) -> auto resets compact hide
+      ws.applyMetrics(459, 672, WidthBreakpoint.WIDTH_SM, HeightBreakpoint.HEIGHT_LG,
+        window.WindowStatusType.FULL_SCREEN, true, 2, 2, 0, 0);
+      expect(ws.isSmallSquareScreen).assertEqual(false);
+      expect(ws.isCompactChromeHidden).assertEqual(false);
+      expect(ws.isWideScreen).assertEqual(false);
+
+      // 6. Pura X Max expanded (939x664, lg x sm) -> left side nav rail!
+      ws.applyMetrics(939, 664, WidthBreakpoint.WIDTH_LG, HeightBreakpoint.HEIGHT_SM,
+        window.WindowStatusType.FULL_SCREEN, true, 1, 1, 0, 0);
+      expect(ws.isLargeScreen).assertEqual(true);
+      expect(ws.useSideNav).assertEqual(true);
+      expect(ws.pagePaddingH).assertEqual(24);
+      expect(ws.pagePaddingH <= 939 * 0.2).assertEqual(true);
+
+      // 7. MatePad Pro 13 tablet landscape (1440x960, xl x sm)
+      ws.applyMetrics(1440, 960, WidthBreakpoint.WIDTH_XL, HeightBreakpoint.HEIGHT_SM,
+        window.WindowStatusType.FULL_SCREEN, false, 0, 0, 0, 0);
+      expect(ws.isExtraLargeScreen).assertEqual(true);
+      expect(ws.useSideNav).assertEqual(true);
+      expect(ws.pagePaddingH).assertEqual(28);
+      expect(ws.titleFontSize <= Math.ceil(19 * 1.5)).assertEqual(true);
+
+      // 8. MatePad Pro 13 tablet portrait (960x1440, lg x lg)
+      ws.applyMetrics(960, 1440, WidthBreakpoint.WIDTH_LG, HeightBreakpoint.HEIGHT_LG,
+        window.WindowStatusType.FULL_SCREEN, false, 0, 0, 0, 0);
+      expect(ws.isLargeScreen).assertEqual(true);
+      expect(ws.useSideNav).assertEqual(true);
+      expect(ws.isExtraLargeScreen).assertEqual(false);
+
+      // 9. Floating window downgrade (SPEC-15)
+      ws.applyMetrics(939, 664, WidthBreakpoint.WIDTH_LG, HeightBreakpoint.HEIGHT_SM,
+        window.WindowStatusType.FLOATING, true, 1, 1, 0, 0);
+      expect(ws.isFloatingWindow).assertEqual(true);
+      expect(ws.isWideScreen).assertEqual(false);
+      expect(ws.useSideNav).assertEqual(false);
+
+      // 10. Crease thickness safety clamp (>35% screen height -> 8vp)
+      expect(ShuYoWindowState.clampCreaseHeight(400, 700)).assertEqual(8);
+      expect(ShuYoWindowState.clampCreaseHeight(24, 700)).assertEqual(24);
+    });
+
+    it('classPeriodsAreEachFortyFiveMinutes', 0, () => {
+      expect(ShuYoConstants.classPeriods.length).assertEqual(12);
+      for (let i = 0; i < ShuYoConstants.classPeriods.length; i++) {
+        const p = ShuYoConstants.classPeriods[i];
+        const sParts = p.startTime.split(':');
+        const eParts = p.endTime.split(':');
+        const startMin = Number(sParts[0]) * 60 + Number(sParts[1]);
+        const endMin = Number(eParts[0]) * 60 + Number(eParts[1]);
+        expect(p.period).assertEqual(i + 1);
+        expect(endMin - startMin).assertEqual(45);
+      }
+      expect(ShuYoConstants.getPeriodTimeText(1, 1)).assertEqual('08:00-08:45');
+      expect(ShuYoConstants.getPeriodTimeText(1, 2)).assertEqual('08:00-09:40');
+      expect(ShuYoConstants.getPeriodTimeText(11, 12)).assertEqual('20:00-21:40');
+    });
+
+    it('courseReviewClassifiesMajorAndElectiveCourseCodes', 0, () => {
+      // MAJOR (BBK, JBK, legacy 5, legacy A)
+      expect(CourseReviewService.classifyCourseId('BBK1235001')).assertEqual(ShuYoRateCourseCategory.MAJOR);
+      expect(CourseReviewService.classifyCourseId('JBK1235002')).assertEqual(ShuYoRateCourseCategory.MAJOR);
+      expect(CourseReviewService.classifyCourseId('08305011')).assertEqual(ShuYoRateCourseCategory.MAJOR);
+      expect(CourseReviewService.classifyCourseId('0931A028')).assertEqual(ShuYoRateCourseCategory.MAJOR);
+
+      // MAJOR_ELECTIVE (XBK, legacy 6, legacy SY/EY)
+      expect(CourseReviewService.classifyCourseId('XBK1235005')).assertEqual(ShuYoRateCourseCategory.MAJOR_ELECTIVE);
+      expect(CourseReviewService.classifyCourseId('08306099')).assertEqual(ShuYoRateCourseCategory.MAJOR_ELECTIVE);
+      expect(CourseReviewService.classifyCourseId('09A2SY03')).assertEqual(ShuYoRateCourseCategory.MAJOR_ELECTIVE);
+      expect(CourseReviewService.classifyCourseId('09A3EY01')).assertEqual(ShuYoRateCourseCategory.MAJOR_ELECTIVE);
+
+      // GENERAL (RBK, KBK, FBK, ZBK, YBK, legacy R/L/J)
+      expect(CourseReviewService.classifyCourseId('RBK0400035')).assertEqual(ShuYoRateCourseCategory.GENERAL);
+      expect(CourseReviewService.classifyCourseId('KBK1200002')).assertEqual(ShuYoRateCourseCategory.GENERAL);
+      expect(CourseReviewService.classifyCourseId('FBK0700005')).assertEqual(ShuYoRateCourseCategory.GENERAL);
+      expect(CourseReviewService.classifyCourseId('ZBK0500H03')).assertEqual(ShuYoRateCourseCategory.GENERAL);
+      expect(CourseReviewService.classifyCourseId('YBK1700002')).assertEqual(ShuYoRateCourseCategory.GENERAL);
+      expect(CourseReviewService.classifyCourseId('0200R213')).assertEqual(ShuYoRateCourseCategory.GENERAL);
+      expect(CourseReviewService.classifyCourseId('0900L001')).assertEqual(ShuYoRateCourseCategory.GENERAL);
+      expect(CourseReviewService.classifyCourseId('2400J015')).assertEqual(ShuYoRateCourseCategory.GENERAL);
+
+      // PUBLIC (GBK, legacy 3/4)
+      expect(CourseReviewService.classifyCourseId('GBK1200001')).assertEqual(ShuYoRateCourseCategory.PUBLIC);
+      expect(CourseReviewService.classifyCourseId('GBK2800311')).assertEqual(ShuYoRateCourseCategory.PUBLIC);
+      expect(CourseReviewService.classifyCourseId('01013010')).assertEqual(ShuYoRateCourseCategory.PUBLIC);
+      expect(CourseReviewService.classifyCourseId('00864118')).assertEqual(ShuYoRateCourseCategory.PUBLIC);
+
+      // OTHER
+      expect(CourseReviewService.classifyCourseId('')).assertEqual(ShuYoRateCourseCategory.OTHER);
+      expect(CourseReviewService.classifyCourseId('UNKNOWN')).assertEqual(ShuYoRateCourseCategory.OTHER);
+    });
+
+    it('courseReviewSortsByScoreAndReviewCount', 0, () => {
+      const items: ShuYoRateUnitItem[] = [
+        {
+          id: 'u1', courseId: 'JBK1', courseName: 'C1', college: 'CS', credits: '3',
+          teacherId: 't1', teacherName: 'T1', reviewCount: 2, average: 8.5, lastReviewedText: '', tags: []
+        },
+        {
+          id: 'u2', courseId: 'JBK2', courseName: 'C2', college: 'CS', credits: '3',
+          teacherId: 't2', teacherName: 'T2', reviewCount: 0, average: 0, lastReviewedText: '', tags: []
+        },
+        {
+          id: 'u3', courseId: 'JBK3', courseName: 'C3', college: 'CS', credits: '3',
+          teacherId: 't3', teacherName: 'T3', reviewCount: 10, average: 9.0, lastReviewedText: '', tags: []
+        },
+        {
+          id: 'u4', courseId: 'JBK4', courseName: 'C4', college: 'CS', credits: '3',
+          teacherId: 't4', teacherName: 'T4', reviewCount: 4, average: 9.0, lastReviewedText: '', tags: []
+        },
+        {
+          id: 'u5', courseId: 'JBK5', courseName: 'C5', college: 'CS', credits: '3',
+          teacherId: 't5', teacherName: 'T5', reviewCount: 10, average: 7.5, lastReviewedText: '', tags: []
+        }
+      ];
+
+      // DEFAULT preserves original order without mutating input
+      const def = CourseReviewService.sortUnits(items, ShuYoRateSortMode.DEFAULT, false);
+      expect(def.map((u: ShuYoRateUnitItem): string => u.id).join(',')).assertEqual('u1,u2,u3,u4,u5');
+      expect(def !== items).assertEqual(true);
+
+      // SCORE desc: u3 (9.0,10), u4 (9.0,4), u1 (8.5,2), u5 (7.5,10), u2 (unreviewed)
+      const scoreDesc = CourseReviewService.sortUnits(items, ShuYoRateSortMode.SCORE, false);
+      expect(scoreDesc.map((u: ShuYoRateUnitItem): string => u.id).join(',')).assertEqual('u3,u4,u1,u5,u2');
+
+      // SCORE asc: u5 (7.5), u1 (8.5), u3 (9.0,10), u4 (9.0,4), u2 (unreviewed still last)
+      const scoreAsc = CourseReviewService.sortUnits(items, ShuYoRateSortMode.SCORE, true);
+      expect(scoreAsc.map((u: ShuYoRateUnitItem): string => u.id).join(',')).assertEqual('u5,u1,u3,u4,u2');
+
+      // REVIEW_COUNT desc: u3 (10,9.0), u5 (10,7.5), u4 (4), u1 (2), u2 (0)
+      const countDesc = CourseReviewService.sortUnits(items, ShuYoRateSortMode.REVIEW_COUNT, false);
+      expect(countDesc.map((u: ShuYoRateUnitItem): string => u.id).join(',')).assertEqual('u3,u5,u4,u1,u2');
+
+      // REVIEW_COUNT asc: u1 (2), u4 (4), u3 (10,9.0), u5 (10,7.5), u2 (0 still last)
+      const countAsc = CourseReviewService.sortUnits(items, ShuYoRateSortMode.REVIEW_COUNT, true);
+      expect(countAsc.map((u: ShuYoRateUnitItem): string => u.id).join(',')).assertEqual('u1,u4,u3,u5,u2');
+
+      // Original array remains untouched
+      expect(items[0].id).assertEqual('u1');
+    });
+
+    it('courseReviewResolvesDefaultCollegeAndFiltersCollegeCourses', 0, () => {
+      const colleges: string[] = ['上海美术学院', '计算机工程与科学学院', '理学院', '文学院'];
+      expect(CourseReviewService.resolveDefaultCollege(colleges, '文学院', '理学院')).assertEqual('文学院');
+      expect(CourseReviewService.resolveDefaultCollege(colleges, '不存在的学院', '理学院')).assertEqual('理学院');
+      expect(CourseReviewService.resolveDefaultCollege(colleges, '', '计算机学院')).assertEqual('计算机工程与科学学院');
+      expect(CourseReviewService.resolveDefaultCollege(colleges, '', '')).assertEqual('上海美术学院');
+
+      const raw: ShuYoRateCourseSummary[] = [
+        { id: 'JBK1235002', name: '离散数学', college: '计算机工程与科学学院', credits: '4', teacherCount: 7, reviewCount: 3, average: 9.7 },
+        { id: 'BBK1235001', name: '数字逻辑', college: '计算机工程与科学学院', credits: '3', teacherCount: 4, reviewCount: 0, average: 0 },
+        { id: 'XBK1235005', name: 'ACM程序设计实践', college: '计算机工程与科学学院', credits: '2.5', teacherCount: 1, reviewCount: 5, average: 9.2 },
+        { id: 'GBK1200001', name: '程序设计(C语言)', college: '计算机工程与科学学院', credits: '3', teacherCount: 16, reviewCount: 21, average: 8.0 }
+      ];
+      const majorsAll = CourseReviewService.filterCollegeCoursesByCategory(raw, ShuYoRateCourseCategory.MAJOR, false);
+      expect(majorsAll.length).assertEqual(2);
+      expect(majorsAll[0].id).assertEqual('course:JBK1235002');
+      expect(majorsAll[0].isCourseSummary).assertEqual(true);
+      expect(majorsAll[1].id).assertEqual('course:BBK1235001');
+
+      const majorsReviewed = CourseReviewService.filterCollegeCoursesByCategory(raw, ShuYoRateCourseCategory.MAJOR, true);
+      expect(majorsReviewed.length).assertEqual(1);
+      expect(majorsReviewed[0].courseId).assertEqual('JBK1235002');
+
+      const electives = CourseReviewService.filterCollegeCoursesByCategory(raw, ShuYoRateCourseCategory.MAJOR_ELECTIVE, false);
+      expect(electives.length).assertEqual(1);
+      expect(electives[0].courseId).assertEqual('XBK1235005');
+
+      // Demo mode parity
+      const emptySched: ShuYoScheduleData = {
+        term: {
+          yearCode: '2026', termCode: '3', academicYearName: '2026-2027',
+          termName: '秋', studentName: '演示同学', studentId: 'DEMO0001', className: '演示班'
+        },
+        sessions: [],
+        untimedCourses: [],
+        fetchedAt: '',
+        maxWeek: 16
+      };
+      const demoHome = CourseReviewService.buildDemoHome(emptySched);
+      expect(demoHome.colleges.includes('计算机工程与科学学院')).assertEqual(true);
+      expect(demoHome.rankings.length >= 2).assertEqual(true);
+      const demoCs = CourseReviewService.getDemoCollegeCourses('计算机工程与科学学院');
+      expect(CourseReviewService.filterCollegeCoursesByCategory(demoCs, ShuYoRateCourseCategory.MAJOR, false).length > 0).assertEqual(true);
+      expect(CourseReviewService.filterCollegeCoursesByCategory(demoCs, ShuYoRateCourseCategory.MAJOR_ELECTIVE, false).length > 0).assertEqual(true);
     });
   });
 }

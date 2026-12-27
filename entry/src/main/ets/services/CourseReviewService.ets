@@ -2,13 +2,18 @@ import { http } from '@kit.NetworkKit';
 import { ShuYoConstants } from '../core/ShuYoConstants';
 import {
   ShuYoCampusSystem,
+  ShuYoRateCourseCategory,
+  ShuYoRateCourseDetail,
+  ShuYoRateCourseSummary,
   ShuYoRateHomeData,
   ShuYoRateOption,
   ShuYoRateOptionStat,
   ShuYoRateQuestion,
   ShuYoRateQuestionStat,
   ShuYoRateRankingCategory,
+  ShuYoRateRankingPage,
   ShuYoRateReviewRecord,
+  ShuYoRateSortMode,
   ShuYoRateUnitDetail,
   ShuYoRateUnitItem,
   ShuYoScheduleData
@@ -42,8 +47,16 @@ interface SaveReviewPayload {
   answers: Record<string, string[]>;
 }
 
+interface IndexedRateUnit {
+  unit: ShuYoRateUnitItem;
+  idx: number;
+}
+
 export class CourseReviewService {
   private static readonly studentTokenKey: string = 'shuyo_rate_student_token_v1';
+  private static readonly selectedCollegeKey: string = 'shuyo_rate_selected_college_v1';
+  static readonly majorCategoryKey: string = 'major';
+  static readonly majorElectiveCategoryKey: string = 'major_elective';
 
   private static readonly defaultQuestions: ShuYoRateQuestion[] = [
     {
@@ -91,6 +104,280 @@ export class CourseReviewService {
   private static demoReviewsMap: Map<string, ShuYoRateReviewRecord[]> = new Map<string, ShuYoRateReviewRecord[]>();
   private static liveUnitsById: Map<string, ShuYoRateUnitItem> = new Map<string, ShuYoRateUnitItem>();
   private static liveQuestionsCache: ShuYoRateQuestion[] = [];
+  private static collegeCoursesCache: Map<string, ShuYoRateCourseSummary[]> = new Map<string, ShuYoRateCourseSummary[]>();
+  private static rankingPagesCache: Map<string, ShuYoRateRankingPage> = new Map<string, ShuYoRateRankingPage>();
+
+  static clearRateBrowseCaches(): void {
+    CourseReviewService.collegeCoursesCache.clear();
+    CourseReviewService.rankingPagesCache.clear();
+  }
+
+  static classifyCourseId(courseId: string): ShuYoRateCourseCategory {
+    const code = courseId.trim().toUpperCase();
+    if (code.length === 0) {
+      return ShuYoRateCourseCategory.OTHER;
+    }
+    if (code.startsWith('BBK') || code.startsWith('JBK')) {
+      return ShuYoRateCourseCategory.MAJOR;
+    }
+    if (code.startsWith('XBK')) {
+      return ShuYoRateCourseCategory.MAJOR_ELECTIVE;
+    }
+    if (code.startsWith('RBK') || code.startsWith('KBK') || code.startsWith('FBK') ||
+      code.startsWith('ZBK') || code.startsWith('YBK')) {
+      return ShuYoRateCourseCategory.GENERAL;
+    }
+    if (code.startsWith('GBK')) {
+      return ShuYoRateCourseCategory.PUBLIC;
+    }
+    const firstChar = code.charAt(0);
+    if (firstChar >= '0' && firstChar <= '9' && code.length >= 5) {
+      const c4 = code.charAt(4);
+      const c45 = code.length >= 6 ? code.substring(4, 6) : '';
+      if (c4 === '5' || c4 === 'A') {
+        return ShuYoRateCourseCategory.MAJOR;
+      }
+      if (c4 === '6' || c45 === 'SY' || c45 === 'EY') {
+        return ShuYoRateCourseCategory.MAJOR_ELECTIVE;
+      }
+      if (c4 === '3' || c4 === '4') {
+        return ShuYoRateCourseCategory.PUBLIC;
+      }
+      if (c4 === 'R' || c4 === 'L' || c4 === 'J' || c4 === 'K' ||
+        c4 === 'Z' || c4 === 'Y' || c4 === 'F') {
+        return ShuYoRateCourseCategory.GENERAL;
+      }
+    }
+    return ShuYoRateCourseCategory.OTHER;
+  }
+
+  static categoryLabel(category: ShuYoRateCourseCategory): string {
+    if (category === ShuYoRateCourseCategory.MAJOR) {
+      return '专业课';
+    }
+    if (category === ShuYoRateCourseCategory.MAJOR_ELECTIVE) {
+      return '专选课';
+    }
+    if (category === ShuYoRateCourseCategory.GENERAL) {
+      return '通识课';
+    }
+    if (category === ShuYoRateCourseCategory.PUBLIC) {
+      return '公共基础课';
+    }
+    return '';
+  }
+
+  static courseCategoryLabel(courseId: string): string {
+    return CourseReviewService.categoryLabel(CourseReviewService.classifyCourseId(courseId));
+  }
+
+  static sortUnits(
+    items: ShuYoRateUnitItem[],
+    mode: ShuYoRateSortMode,
+    ascending: boolean = false
+  ): ShuYoRateUnitItem[] {
+    if (mode === ShuYoRateSortMode.DEFAULT) {
+      return [...items];
+    }
+    const wrapped: IndexedRateUnit[] = [];
+    for (let i = 0; i < items.length; i++) {
+      wrapped.push({ unit: items[i], idx: i });
+    }
+    wrapped.sort((a: IndexedRateUnit, b: IndexedRateUnit): number => {
+      if (mode === ShuYoRateSortMode.SCORE) {
+        const aHas = a.unit.reviewCount > 0 && a.unit.average > 0;
+        const bHas = b.unit.reviewCount > 0 && b.unit.average > 0;
+        if (aHas !== bHas) {
+          return aHas ? -1 : 1;
+        }
+        if (aHas && bHas) {
+          if (a.unit.average !== b.unit.average) {
+            return ascending
+              ? a.unit.average - b.unit.average
+              : b.unit.average - a.unit.average;
+          }
+          if (b.unit.reviewCount !== a.unit.reviewCount) {
+            return b.unit.reviewCount - a.unit.reviewCount;
+          }
+          return a.idx - b.idx;
+        }
+        if (b.unit.reviewCount !== a.unit.reviewCount) {
+          return b.unit.reviewCount - a.unit.reviewCount;
+        }
+        return a.idx - b.idx;
+      }
+
+      // REVIEW_COUNT mode
+      const aHas = a.unit.reviewCount > 0;
+      const bHas = b.unit.reviewCount > 0;
+      if (aHas !== bHas) {
+        return aHas ? -1 : 1;
+      }
+      if (aHas && bHas) {
+        if (a.unit.reviewCount !== b.unit.reviewCount) {
+          return ascending
+            ? a.unit.reviewCount - b.unit.reviewCount
+            : b.unit.reviewCount - a.unit.reviewCount;
+        }
+        if (b.unit.average !== a.unit.average) {
+          return b.unit.average - a.unit.average;
+        }
+      }
+      return a.idx - b.idx;
+    });
+
+    const out: ShuYoRateUnitItem[] = [];
+    for (let i = 0; i < wrapped.length; i++) {
+      out.push(wrapped[i].unit);
+    }
+    return out;
+  }
+
+  static courseSummaryToUnitItem(summary: ShuYoRateCourseSummary): ShuYoRateUnitItem {
+    const tags: string[] = [];
+    const catLabel = CourseReviewService.courseCategoryLabel(summary.id);
+    if (catLabel.length > 0) {
+      tags.push(catLabel);
+    }
+    if (summary.credits.length > 0) {
+      tags.push(`${summary.credits} 学分`);
+    }
+    return {
+      id: `course:${summary.id}`,
+      courseId: summary.id,
+      courseName: summary.name,
+      college: summary.college,
+      credits: summary.credits,
+      teacherId: '',
+      teacherName: summary.teacherCount > 0 ? `${summary.teacherCount} 位授课教师` : '查看授课教师',
+      reviewCount: summary.reviewCount,
+      average: summary.average,
+      lastReviewedText: summary.reviewCount > 0 ? '点选教师看详情' : '暂无评价',
+      tags: tags,
+      isCourseSummary: true,
+      teacherCount: summary.teacherCount
+    };
+  }
+
+  static filterCollegeCoursesByCategory(
+    courses: ShuYoRateCourseSummary[],
+    category: ShuYoRateCourseCategory,
+    onlyReviewed: boolean = false
+  ): ShuYoRateUnitItem[] {
+    const matched: ShuYoRateUnitItem[] = [];
+    for (let i = 0; i < courses.length; i++) {
+      const c = courses[i];
+      if (CourseReviewService.classifyCourseId(c.id) !== category) {
+        continue;
+      }
+      if (onlyReviewed && c.reviewCount <= 0) {
+        continue;
+      }
+      matched.push(CourseReviewService.courseSummaryToUnitItem(c));
+    }
+    return CourseReviewService.sortUnits(matched, ShuYoRateSortMode.SCORE, false);
+  }
+
+  static getSavedCollege(): string {
+    return PreferencesService.getString(CourseReviewService.selectedCollegeKey, '').trim();
+  }
+
+  static setSavedCollege(college: string): void {
+    PreferencesService.setString(CourseReviewService.selectedCollegeKey, college.trim());
+  }
+
+  static resolveDefaultCollege(
+    colleges: string[],
+    savedCollege: string,
+    studentCollege: string
+  ): string {
+    const saved = savedCollege.trim();
+    if (saved.length > 0 && colleges.includes(saved)) {
+      return saved;
+    }
+    const stu = studentCollege.trim();
+    if (stu.length > 0) {
+      for (let i = 0; i < colleges.length; i++) {
+        if (colleges[i] === stu) {
+          return colleges[i];
+        }
+      }
+      const stuBase = stu.endsWith('学院') && stu.length > 2 ? stu.substring(0, stu.length - 2) : stu;
+      for (let i = 0; i < colleges.length; i++) {
+        const col = colleges[i];
+        const colBase = col.endsWith('学院') && col.length > 2 ? col.substring(0, col.length - 2) : col;
+        if (col.includes(stu) || stu.includes(col) ||
+          (stuBase.length >= 2 && (col.includes(stuBase) || stu.includes(colBase)))) {
+          return col;
+        }
+      }
+    }
+    return colleges.length > 0 ? colleges[0] : '';
+  }
+
+  static getDemoCollegeCourses(collegeName: string): ShuYoRateCourseSummary[] {
+    const target = collegeName.trim();
+    const map = new Map<string, ShuYoRateCourseSummary>();
+    const teacherSets = new Map<string, Set<string>>();
+    const scoreWeightedSum = new Map<string, number>();
+
+    for (let i = 0; i < CourseReviewService.demoUnitsCache.length; i++) {
+      const u = CourseReviewService.demoUnitsCache[i];
+      if (target.length > 0 && u.college !== target) {
+        continue;
+      }
+      const existing = map.get(u.courseId);
+      const tSet = teacherSets.get(u.courseId) ?? new Set<string>();
+      tSet.add(u.teacherName);
+      teacherSets.set(u.courseId, tSet);
+
+      const prevWeight = scoreWeightedSum.get(u.courseId) ?? 0;
+      const addWeight = u.reviewCount > 0 && u.average > 0 ? u.average * u.reviewCount : 0;
+      const nextWeight = prevWeight + addWeight;
+      scoreWeightedSum.set(u.courseId, nextWeight);
+
+      if (existing === undefined) {
+        map.set(u.courseId, {
+          id: u.courseId,
+          name: u.courseName,
+          college: u.college,
+          credits: u.credits,
+          teacherCount: tSet.size,
+          reviewCount: u.reviewCount,
+          average: u.reviewCount > 0 && u.average > 0 ? u.average : 0
+        });
+      } else {
+        const nextCount = existing.reviewCount + u.reviewCount;
+        const nextAvg = nextCount > 0 ? Number((nextWeight / nextCount).toFixed(1)) : 0;
+        map.set(u.courseId, {
+          id: existing.id,
+          name: existing.name,
+          college: existing.college,
+          credits: existing.credits,
+          teacherCount: tSet.size,
+          reviewCount: nextCount,
+          average: nextAvg
+        });
+      }
+    }
+
+    const out: ShuYoRateCourseSummary[] = [];
+    map.forEach((value: ShuYoRateCourseSummary) => {
+      out.push(value);
+    });
+    return out;
+  }
+
+  static getDemoUnitsByCourseId(courseId: string): ShuYoRateUnitItem[] {
+    const out: ShuYoRateUnitItem[] = [];
+    for (let i = 0; i < CourseReviewService.demoUnitsCache.length; i++) {
+      const u = CourseReviewService.demoUnitsCache[i];
+      if (u.courseId === courseId) {
+        out.push(u);
+      }
+    }
+    return out;
+  }
 
   static emptyHome(): ShuYoRateHomeData {
     return {
@@ -108,28 +395,69 @@ export class CourseReviewService {
       CourseReviewService.initDemoUnits(schedule);
     }
     const items = [...CourseReviewService.demoUnitsCache];
-    const ranked = [...CourseReviewService.demoUnitsCache];
-    ranked.sort((a: ShuYoRateUnitItem, b: ShuYoRateUnitItem): number => b.average - a.average);
-    const demoCat: ShuYoRateRankingCategory = {
-      key: 'demo-all',
-      title: '综合评分榜',
-      total: ranked.length,
-      items: ranked
-    };
+    const generalItems: ShuYoRateUnitItem[] = [];
+    const publicItems: ShuYoRateUnitItem[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const cat = CourseReviewService.classifyCourseId(items[i].courseId);
+      if (cat === ShuYoRateCourseCategory.GENERAL) {
+        generalItems.push(items[i]);
+      } else if (cat === ShuYoRateCourseCategory.PUBLIC) {
+        publicItems.push(items[i]);
+      }
+    }
+    const rankedGeneral = CourseReviewService.sortUnits(generalItems, ShuYoRateSortMode.SCORE, false);
+    const rankedPublic = CourseReviewService.sortUnits(publicItems, ShuYoRateSortMode.SCORE, false);
+    const rankings: ShuYoRateRankingCategory[] = [
+      {
+        key: 'general',
+        title: '通识课',
+        total: rankedGeneral.length,
+        items: rankedGeneral
+      },
+      {
+        key: 'public',
+        title: '公共基础课',
+        total: rankedPublic.length,
+        items: rankedPublic
+      }
+    ];
     return {
       recent: items,
-      rankingTitle: '综合评分榜',
-      rankingItems: ranked,
-      rankings: [demoCat],
-      colleges: ['计算机学院', '公共基础教学部'],
+      rankingTitle: '通识课',
+      rankingItems: rankedGeneral.length > 0 ? rankedGeneral : items,
+      rankings: rankings,
+      colleges: ['计算机工程与科学学院', '理学院', '文学院'],
       questions: CourseReviewService.defaultQuestions
     };
+  }
+
+  private static seedDemoReviews(unitId: string, idx: number): void {
+    const sampleReviews: ShuYoRateReviewRecord[] = [
+      {
+        id: `rev-${idx}-1`,
+        unitId: unitId,
+        overall: 5,
+        answers: { 'grading': ['fair'], 'teaching': ['clear', 'practical'] },
+        comment: '老师讲课条理很清晰，平时作业和考试难度匹配，非常推荐！',
+        updatedAt: '2026-09-12'
+      },
+      {
+        id: `rev-${idx}-2`,
+        unitId: unitId,
+        overall: 4,
+        answers: { 'grading': ['generous'], 'teaching': ['interactive'] },
+        comment: '课堂氛围活跃，给分比较友好，认真完成实验就能拿不错绩点。',
+        updatedAt: '2026-09-05'
+      }
+    ];
+    CourseReviewService.demoReviewsMap.set(unitId, sampleReviews);
   }
 
   private static initDemoUnits(schedule: ShuYoScheduleData): void {
     const seen = new Set<string>();
     const list: ShuYoRateUnitItem[] = [];
-    const baseScores: number[] = [9.4, 9.1, 8.8, 9.6, 8.5, 9.0, 9.3, 8.9];
+    const baseScores: number[] = [9.4, 8.2, 9.7, 7.8, 8.9, 9.1, 8.5, 9.5];
+    const baseCounts: number[] = [12, 5, 3, 15, 7, 9, 2, 11];
     const sampleTags: string[][] = [
       ['讲解清晰', '给分合理'],
       ['注重实践', '互动充分'],
@@ -145,58 +473,168 @@ export class CourseReviewService {
         continue;
       }
       seen.add(unitId);
-      const isCs = s.courseCode.startsWith('JBK') || s.courseCode.startsWith('BBK');
+      const isCs = s.courseCode.startsWith('JBK') || s.courseCode.startsWith('BBK') || s.courseCode.startsWith('XBK');
+      const isLit = s.courseCode.startsWith('RBK') || s.courseCode.startsWith('YBK') || s.courseCode.startsWith('ZBK');
       const idx = list.length;
       const avg = baseScores[idx % baseScores.length];
       list.push({
         id: unitId,
         courseId: s.courseCode,
         courseName: s.courseName,
-        college: isCs ? '计算机学院' : '公共基础教学部',
+        college: isCs ? '计算机工程与科学学院' : (isLit ? '文学院' : '理学院'),
         credits: s.credit,
         teacherId: `teacher-${idx}`,
         teacherName: tName,
-        reviewCount: 4 + (idx % 5),
+        reviewCount: baseCounts[idx % baseCounts.length],
         average: avg,
         lastReviewedText: `${idx + 1}小时前`,
         tags: sampleTags[idx % sampleTags.length]
       });
-
-      const sampleReviews: ShuYoRateReviewRecord[] = [
-        {
-          id: `rev-${idx}-1`,
-          unitId: unitId,
-          overall: 5,
-          answers: { 'grading': ['fair'], 'teaching': ['clear', 'practical'] },
-          comment: '老师讲课条理很清晰，平时作业和考试难度匹配，非常推荐！',
-          updatedAt: '2026-09-12'
-        },
-        {
-          id: `rev-${idx}-2`,
-          unitId: unitId,
-          overall: 4,
-          answers: { 'grading': ['generous'], 'teaching': ['interactive'] },
-          comment: '课堂氛围活跃，给分比较友好，认真完成实验就能拿不错绩点。',
-          updatedAt: '2026-09-05'
-        }
-      ];
-      CourseReviewService.demoReviewsMap.set(unitId, sampleReviews);
+      CourseReviewService.seedDemoReviews(unitId, idx);
     }
 
-    if (list.length === 0) {
-      list.push({
-        id: 'GBK0102001:教师A',
-        courseId: 'GBK0102001',
-        courseName: '概率论与数理统计A',
-        college: '公共基础教学部',
+    const demoExtras: ShuYoRateUnitItem[] = [
+      {
+        id: 'JBK1235002:封卫兵',
+        courseId: 'JBK1235002',
+        courseName: '离散数学',
+        college: '计算机工程与科学学院',
         credits: '4.0',
-        teacherId: 'teacher-0',
-        teacherName: '教师A',
-        reviewCount: 6,
+        teacherId: 'demo-t-1',
+        teacherName: '封卫兵',
+        reviewCount: 14,
         average: 9.2,
         lastReviewedText: '2小时前',
-        tags: ['讲解清晰', '给分合理']
-      });
+        tags: ['专业课', '讲解清晰']
+      },
+      {
+        id: 'JBK1235002:戴东波',
+        courseId: 'JBK1235002',
+        courseName: '离散数学',
+        college: '计算机工程与科学学院',
+        credits: '4.0',
+        teacherId: 'demo-t-2',
+        teacherName: '戴东波',
+        reviewCount: 4,
+        average: 9.6,
+        lastReviewedText: '1天前',
+        tags: ['专业课', '给分宽松']
+      },
+      {
+        id: 'BBK1235001:张老师',
+        courseId: 'BBK1235001',
+        courseName: '数字逻辑',
+        college: '计算机工程与科学学院',
+        credits: '3.0',
+        teacherId: 'demo-t-3',
+        teacherName: '张老师',
+        reviewCount: 8,
+        average: 8.3,
+        lastReviewedText: '3小时前',
+        tags: ['专业课', '注重实践']
+      },
+      {
+        id: 'XBK1235005:李老师',
+        courseId: 'XBK1235005',
+        courseName: 'ACM程序设计实践',
+        college: '计算机工程与科学学院',
+        credits: '2.5',
+        teacherId: 'demo-t-4',
+        teacherName: '李老师',
+        reviewCount: 11,
+        average: 9.5,
+        lastReviewedText: '4小时前',
+        tags: ['专选课', '干货满满']
+      },
+      {
+        id: 'XBK1235002:陈老师',
+        courseId: 'XBK1235002',
+        courseName: 'Python计算',
+        college: '计算机工程与科学学院',
+        credits: '2.0',
+        teacherId: 'demo-t-5',
+        teacherName: '陈老师',
+        reviewCount: 6,
+        average: 8.8,
+        lastReviewedText: '5小时前',
+        tags: ['专选课', '给分合理']
+      },
+      {
+        id: 'RBK0400035:王老师',
+        courseId: 'RBK0400035',
+        courseName: '上海简史',
+        college: '文学院',
+        credits: '2.0',
+        teacherId: 'demo-t-6',
+        teacherName: '王老师',
+        reviewCount: 9,
+        average: 9.4,
+        lastReviewedText: '6小时前',
+        tags: ['通识课', '互动充分']
+      },
+      {
+        id: 'KBK1500003:赵老师',
+        courseId: 'KBK1500003',
+        courseName: '生活化学品探究',
+        college: '理学院',
+        credits: '2.0',
+        teacherId: 'demo-t-7',
+        teacherName: '赵老师',
+        reviewCount: 15,
+        average: 8.6,
+        lastReviewedText: '7小时前',
+        tags: ['通识课', '有趣实用']
+      },
+      {
+        id: 'GBK0102001:周老师',
+        courseId: 'GBK0102001',
+        courseName: '概率论与数理统计A',
+        college: '理学院',
+        credits: '4.0',
+        teacherId: 'demo-t-8',
+        teacherName: '周老师',
+        reviewCount: 10,
+        average: 9.0,
+        lastReviewedText: '8小时前',
+        tags: ['公共基础课', '讲解清晰']
+      },
+      {
+        id: '08305011:吴老师',
+        courseId: '08305011',
+        courseName: '操作系统(1)',
+        college: '计算机工程与科学学院',
+        credits: '4.0',
+        teacherId: 'demo-t-9',
+        teacherName: '吴老师',
+        reviewCount: 3,
+        average: 7.9,
+        lastReviewedText: '2天前',
+        tags: ['专业课', '节奏较快']
+      },
+      {
+        id: '08306099:孙老师',
+        courseId: '08306099',
+        courseName: 'Java程序设计(实践)',
+        college: '计算机工程与科学学院',
+        credits: '4.0',
+        teacherId: 'demo-t-10',
+        teacherName: '孙老师',
+        reviewCount: 0,
+        average: 0,
+        lastReviewedText: '暂无评价',
+        tags: ['专选课']
+      }
+    ];
+    for (let i = 0; i < demoExtras.length; i++) {
+      const extra = demoExtras[i];
+      if (!seen.has(extra.id)) {
+        seen.add(extra.id);
+        const idx = list.length;
+        list.push(extra);
+        if (extra.reviewCount > 0) {
+          CourseReviewService.seedDemoReviews(extra.id, idx);
+        }
+      }
     }
     CourseReviewService.demoUnitsCache = list;
   }
@@ -520,6 +958,139 @@ export class CourseReviewService {
     } catch (_err) {
       return [];
     }
+  }
+
+  static getCachedRankingPage(categoryKey: string): ShuYoRateRankingPage | undefined {
+    return CourseReviewService.rankingPagesCache.get(categoryKey);
+  }
+
+  static async fetchLiveRankingPage(
+    categoryKey: string,
+    sub: string = '',
+    page: number = 1
+  ): Promise<ShuYoRateRankingPage> {
+    const querySub = sub.trim().length > 0 ? `&sub=${encodeURIComponent(sub.trim())}` : '';
+    const data = await CourseReviewService.getApiData(
+      `/api/v1/rate/rankings/${encodeURIComponent(categoryKey)}?page=${page}${querySub}`,
+      '榜单数据加载失败'
+    );
+    const itemsRaw = JsonHelpers.asArray(data['items']);
+    const items: ShuYoRateUnitItem[] = [];
+    for (let i = 0; i < itemsRaw.length; i++) {
+      const uObj = JsonHelpers.asObject(itemsRaw[i]);
+      if (uObj !== undefined) {
+        const unit = CourseReviewService.parseUnit(uObj);
+        CourseReviewService.cacheLiveUnit(unit);
+        items.push(unit);
+      }
+    }
+    const subsRaw = JsonHelpers.asArray(data['subcategories']);
+    const subcategories: string[] = [];
+    for (let i = 0; i < subsRaw.length; i++) {
+      if (typeof subsRaw[i] === 'string') {
+        const s = String(subsRaw[i]).trim();
+        if (s.length > 0) {
+          subcategories.push(s);
+        }
+      }
+    }
+    const result: ShuYoRateRankingPage = {
+      key: JsonHelpers.str(data, 'key', categoryKey),
+      title: JsonHelpers.str(data, 'title', ''),
+      subcategories: subcategories,
+      total: JsonHelpers.num(data, 'total', items.length),
+      page: JsonHelpers.num(data, 'page', page),
+      pageSize: JsonHelpers.num(data, 'pageSize', 20),
+      items: items
+    };
+    if (page === 1 && sub.trim().length === 0) {
+      CourseReviewService.rankingPagesCache.set(categoryKey, result);
+    }
+    return result;
+  }
+
+  static async fetchLiveCollegeCourses(
+    collegeName: string,
+    forceRefresh: boolean = false
+  ): Promise<ShuYoRateCourseSummary[]> {
+    const key = collegeName.trim();
+    if (key.length === 0) {
+      return [];
+    }
+    if (!forceRefresh) {
+      const cached = CourseReviewService.collegeCoursesCache.get(key);
+      if (cached !== undefined) {
+        return cached;
+      }
+    }
+    const data = await CourseReviewService.getApiData(
+      `/api/v1/rate/colleges/${encodeURIComponent(key)}/courses`,
+      '学院课程列表加载失败'
+    );
+    const rawCourses = JsonHelpers.asArray(data['courses']);
+    const out: ShuYoRateCourseSummary[] = [];
+    for (let i = 0; i < rawCourses.length; i++) {
+      const cObj = JsonHelpers.asObject(rawCourses[i]);
+      if (cObj === undefined) {
+        continue;
+      }
+      const rawAvg = cObj['average'];
+      let average = 0;
+      if (typeof rawAvg === 'number' && Number.isFinite(rawAvg) && rawAvg > 0) {
+        average = Number(rawAvg.toFixed(1));
+      }
+      const id = JsonHelpers.str(cObj, 'id', '').trim();
+      if (id.length === 0) {
+        continue;
+      }
+      out.push({
+        id: id,
+        name: JsonHelpers.str(cObj, 'name', '未知课程'),
+        college: JsonHelpers.str(cObj, 'college', key),
+        credits: JsonHelpers.str(cObj, 'credits', ''),
+        teacherCount: Math.max(0, JsonHelpers.num(cObj, 'teacherCount', 0)),
+        reviewCount: Math.max(0, JsonHelpers.num(cObj, 'reviewCount', 0)),
+        average: average
+      });
+    }
+    CourseReviewService.collegeCoursesCache.set(key, out);
+    return out;
+  }
+
+  static async fetchLiveCourseDetail(courseId: string): Promise<ShuYoRateCourseDetail> {
+    const trimmed = courseId.trim();
+    const data = await CourseReviewService.getApiData(
+      `/api/v1/rate/courses/${encodeURIComponent(trimmed)}`,
+      '课程授课教师加载失败'
+    );
+    const rawNatures = JsonHelpers.asArray(data['natures']);
+    const natures: string[] = [];
+    for (let i = 0; i < rawNatures.length; i++) {
+      if (typeof rawNatures[i] === 'string') {
+        const s = String(rawNatures[i]).trim();
+        if (s.length > 0) {
+          natures.push(s);
+        }
+      }
+    }
+    const rawUnits = JsonHelpers.asArray(data['units']);
+    const units: ShuYoRateUnitItem[] = [];
+    for (let i = 0; i < rawUnits.length; i++) {
+      const uObj = JsonHelpers.asObject(rawUnits[i]);
+      if (uObj !== undefined) {
+        const unit = CourseReviewService.parseUnit(uObj);
+        CourseReviewService.cacheLiveUnit(unit);
+        units.push(unit);
+      }
+    }
+    return {
+      courseId: JsonHelpers.str(data, 'id', trimmed),
+      courseName: JsonHelpers.str(data, 'name', '未知课程'),
+      college: JsonHelpers.str(data, 'college', ''),
+      credits: JsonHelpers.str(data, 'credits', ''),
+      natures: natures,
+      units: units
+    };
   }
 
   static async fetchLiveUnitDetail(unitId: string): Promise<ShuYoRateUnitDetail> {

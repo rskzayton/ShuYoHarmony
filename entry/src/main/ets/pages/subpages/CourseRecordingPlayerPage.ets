@@ -1,4 +1,5 @@
 import { ShuYoConstants } from '../../core/ShuYoConstants';
+import { ShuYoWindowState } from '../../core/WindowAdaptiveState';
 import {
   ShuYoVodLesson,
   ShuYoVodPlayback,
@@ -49,8 +50,12 @@ export struct CourseRecordingPlayerPage {
   @Local pptError: string = '';
 
   private store: ShuYoAppStore = ShuYoAppStore.instance();
+  private win: ShuYoWindowState = ShuYoWindowState.instance();
   private primaryController: VideoController = new VideoController();
   private secondaryController: VideoController = new VideoController();
+  private savedPositionSec: number = 0;
+  private wasPlayingBeforeRebuild: boolean = false;
+  private restoreTimer: number = -1;
   private readonly speedOptions: number[] = [0.75, 1.0, 1.25, 1.5, 2.0];
 
   private initFromParam(param: ShuYoVodPlayerParam | undefined): void {
@@ -102,7 +107,33 @@ export struct CourseRecordingPlayerPage {
     return v !== undefined ? v.url : '';
   }
 
+  private clearRestoreTimer(): void {
+    if (this.restoreTimer >= 0) {
+      clearTimeout(this.restoreTimer);
+      this.restoreTimer = -1;
+    }
+  }
+
+  private schedulePlaybackRestore(): void {
+    this.clearRestoreTimer();
+    if (this.savedPositionSec <= 0 || this.activeIsLive || this.store.isDemoMode) {
+      return;
+    }
+    this.restoreTimer = setTimeout(() => {
+      this.restoreTimer = -1;
+      try {
+        this.primaryController.setCurrentTime(this.savedPositionSec, SeekMode.Accurate);
+        if (this.wasPlayingBeforeRebuild) {
+          this.primaryController.start();
+        }
+      } catch (_err) {
+        // 忽略播放器尚未就绪时的定位异常
+      }
+    }, 500);
+  }
+
   aboutToDisappear(): void {
+    this.clearRestoreTimer();
     try {
       this.primaryController.stop();
       this.secondaryController.stop();
@@ -325,188 +356,191 @@ export struct CourseRecordingPlayerPage {
     this.secondaryViewIdx = next;
   }
 
-  build() {
-    NavDestination() {
-      Column({ space: 0 }) {
-        ShuYoTopBar({
-          headerTitle: this.courseName,
-          subtitleText: `${this.courseCode} · ${this.teacherLabel}`,
-          showBack: true,
-          rightLabel: this.activeIsLive ? '直播' : '刷新',
-          rightSymbolName: '',
-          onBackTap: () => {
-            this.navStack.pop();
-          },
-          onRightTap: () => {
-            if (this.activeLessonId > 0) {
-              this.loadLessonPlaybackAndNotes(this.activeLessonId, this.activeIsLive);
-            }
-          }
-        })
-
-        // Video Player Surface (Primary + Optional Dual-View Secondary)
-        Column({ space: 4 }) {
-          Stack({ alignContent: Alignment.BottomStart }) {
-            if (this.getPrimaryVideoUrl().length > 0 && !this.store.isDemoMode) {
-              Video({
-                src: this.getPrimaryVideoUrl(),
-                currentProgressRate: this.playbackSpeed,
-                controller: this.primaryController
-              })
-                .width('100%')
-                .height(this.dualViewEnabled ? 160 : 216)
-                .autoPlay(true)
-                .controls(false)
-                .objectFit(ImageFit.Contain)
-                .backgroundColor('#000000')
-                .onPrepared((event: PreparedInfo) => {
-                  if (event.duration > 0) {
-                    this.durationSec = event.duration;
-                  }
-                  if (this.currentSec > 0 && !this.activeIsLive) {
-                    this.primaryController.setCurrentTime(this.currentSec, SeekMode.Accurate);
-                  }
-                })
-                .onUpdate((event: PlaybackInfo) => {
-                  this.currentSec = event.time;
-                })
-                .onStart(() => {
-                  this.isPlaying = true;
-                  if (this.dualViewEnabled) {
-                    this.secondaryController.start();
-                  }
-                })
-                .onPause(() => {
-                  this.isPlaying = false;
-                  if (this.dualViewEnabled) {
-                    this.secondaryController.pause();
-                  }
-                })
-                .onSeeked((event: PlaybackInfo) => {
-                  if (this.dualViewEnabled && !this.activeIsLive) {
-                    this.secondaryController.setCurrentTime(event.time, SeekMode.Accurate);
-                  }
-                })
-            } else {
-              // Demo Mode or fallback preview surface
-              Column({ space: 8 }) {
-                SymbolGlyph($r('sys.symbol.play_circle'))
-                  .fontSize(42)
-                  .fontColor(['#FFFFFF'])
-                Text(this.playback !== undefined ? this.playback.title : this.courseName)
-                  .fontSize(14)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor('#FFFFFF')
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                Text(this.store.isDemoMode
-                  ? `当前机位：${this.getPrimaryViewLabel()} · ${this.getTimeProgressText()}`
-                  : (this.isLoadingPlayback ? '正在获取加密视频流地址...' : (this.playbackError.length > 0 ? this.playbackError : '准备播放')))
-                  .fontSize(12)
-                  .fontColor('#CCFFFFFF')
-                  .textAlign(TextAlign.Center)
+  @Builder
+  private renderVideoSurface() {
+    // Video Player Surface (Primary + Optional Dual-View Secondary)
+    Column({ space: 4 }) {
+      Stack({ alignContent: Alignment.BottomStart }) {
+        if (this.getPrimaryVideoUrl().length > 0 && !this.store.isDemoMode) {
+          Video({
+            src: this.getPrimaryVideoUrl(),
+            currentProgressRate: this.playbackSpeed,
+            controller: this.primaryController
+          })
+            .width('100%')
+            .height(this.win.isHoverMode
+              ? '100%'
+              : (this.win.isLargeScreen ? (this.dualViewEnabled ? 220 : 300) : (this.dualViewEnabled ? 160 : 216)))
+            .autoPlay(false)
+            .controls(false)
+            .objectFit(ImageFit.Contain)
+            .backgroundColor('#000000')
+            .onPrepared((event: PreparedInfo) => {
+              this.clearRestoreTimer();
+              if (event.duration > 0) {
+                this.durationSec = event.duration;
               }
-              .width('100%')
-              .height(this.dualViewEnabled ? 150 : 210)
-              .padding(16)
-              .backgroundColor('#121824')
-              .justifyContent(FlexAlign.Center)
-              .alignItems(HorizontalAlign.Center)
-            }
-
-            Row({ space: 6 }) {
-              Text(this.getPrimaryViewLabel())
-                .fontSize(11)
-                .fontWeight(FontWeight.Medium)
-                .fontColor('#FFFFFF')
-                .backgroundColor('#99000000')
-                .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                .borderRadius(6)
-              if (this.activeIsLive) {
-                Text('LIVE 实时流')
-                  .fontSize(10)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor('#FFFFFF')
-                  .backgroundColor(this.store.colors.danger)
-                  .padding({ left: 6, right: 6, top: 3, bottom: 3 })
-                  .borderRadius(6)
+              const resumeSec = this.savedPositionSec > 0 ? this.savedPositionSec : this.currentSec;
+              if (resumeSec > 0 && !this.activeIsLive) {
+                this.primaryController.setCurrentTime(resumeSec, SeekMode.Accurate);
+                if (this.wasPlayingBeforeRebuild || this.isPlaying) {
+                  this.primaryController.start();
+                }
+              } else {
+                this.primaryController.start();
               }
-            }
-            .padding(8)
+            })
+            .onUpdate((event: PlaybackInfo) => {
+              this.currentSec = event.time;
+              this.savedPositionSec = event.time;
+            })
+            .onStart(() => {
+              this.isPlaying = true;
+              this.wasPlayingBeforeRebuild = true;
+              if (this.dualViewEnabled) {
+                this.secondaryController.start();
+              }
+            })
+            .onPause(() => {
+              this.isPlaying = false;
+              this.wasPlayingBeforeRebuild = false;
+              if (this.dualViewEnabled) {
+                this.secondaryController.pause();
+              }
+            })
+            .onSeeked((event: PlaybackInfo) => {
+              this.savedPositionSec = event.time;
+              if (this.dualViewEnabled && !this.activeIsLive) {
+                this.secondaryController.setCurrentTime(event.time, SeekMode.Accurate);
+              }
+            })
+        } else {
+          // Demo Mode or fallback preview surface
+          Column({ space: 8 }) {
+            SymbolGlyph($r('sys.symbol.play_circle'))
+              .fontSize(42)
+              .fontColor(['#FFFFFF'])
+            Text(this.playback !== undefined ? this.playback.title : this.courseName)
+              .fontSize(14)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#FFFFFF')
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(this.store.isDemoMode
+              ? `当前机位：${this.getPrimaryViewLabel()} · ${this.getTimeProgressText()}`
+              : (this.isLoadingPlayback ? '正在获取加密视频流地址...' : (this.playbackError.length > 0 ? this.playbackError : '准备播放')))
+              .fontSize(12)
+              .fontColor('#CCFFFFFF')
+              .textAlign(TextAlign.Center)
           }
           .width('100%')
+          .height(this.win.isHoverMode
+            ? '100%'
+            : (this.win.isLargeScreen ? (this.dualViewEnabled ? 210 : 280) : (this.dualViewEnabled ? 150 : 210)))
+          .padding(16)
+          .backgroundColor('#121824')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+        }
 
-          // Optional Secondary Video (Dual-View Split Mode)
-          if (this.dualViewEnabled && this.getViews().length > 1) {
-            Stack({ alignContent: Alignment.BottomStart }) {
-              if (this.getSecondaryVideoUrl().length > 0 && !this.store.isDemoMode) {
-                Video({
-                  src: this.getSecondaryVideoUrl(),
-                  currentProgressRate: this.playbackSpeed,
-                  controller: this.secondaryController
-                })
-                  .width('100%')
-                  .height(145)
-                  .autoPlay(true)
-                  .controls(false)
-                  .objectFit(ImageFit.Contain)
-                  .muted(true)
-                  .backgroundColor('#000000')
-                  .onPrepared(() => {
-                    if (this.currentSec > 0 && !this.activeIsLive) {
-                      this.secondaryController.setCurrentTime(this.currentSec, SeekMode.Accurate);
-                    }
-                    if (this.isPlaying) {
-                      this.secondaryController.start();
-                    } else {
-                      this.secondaryController.pause();
-                    }
-                  })
-              } else {
-                Column({ space: 4 }) {
-                  Text(`同屏副画面：${this.getSecondaryViewLabel()}`)
-                    .fontSize(13)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor('#FFFFFF')
-                  Text('已静音同步跟随主画面进度，点击右下角可切换副画面机位')
-                    .fontSize(11)
-                    .fontColor('#B3FFFFFF')
-                }
-                .width('100%')
-                .height(125)
-                .backgroundColor('#1C2536')
-                .justifyContent(FlexAlign.Center)
-                .alignItems(HorizontalAlign.Center)
-              }
-
-              Row({ space: 8 }) {
-                Text(`副画面：${this.getSecondaryViewLabel()}`)
-                  .fontSize(11)
-                  .fontColor('#FFFFFF')
-                  .backgroundColor('#99000000')
-                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                  .borderRadius(6)
-                Button('切换副机位')
-                  .height(22)
-                  .fontSize(10)
-                  .fontColor('#FFFFFF')
-                  .backgroundColor(this.store.colors.accent)
-                  .borderRadius(11)
-                  .padding({ left: 8, right: 8 })
-                  .onClick(() => {
-                    this.cycleSecondaryView();
-                  })
-              }
-              .padding(8)
-            }
-            .width('100%')
+        Row({ space: 6 }) {
+          Text(this.getPrimaryViewLabel())
+            .fontSize(11)
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#FFFFFF')
+            .backgroundColor('#99000000')
+            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+            .borderRadius(6)
+          if (this.activeIsLive) {
+            Text('LIVE 实时流')
+              .fontSize(10)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#FFFFFF')
+              .backgroundColor(this.store.colors.danger)
+              .padding({ left: 6, right: 6, top: 3, bottom: 3 })
+              .borderRadius(6)
           }
         }
-        .width('100%')
-        .backgroundColor('#000000')
+        .padding(8)
+      }
+      .width('100%')
+      .layoutWeight(this.win.isHoverMode ? 1 : 0)
 
-        // Transport & View Controls Card
-        Column({ space: 8 }) {
+      // Optional Secondary Video (Dual-View Split Mode)
+      if (!this.win.isHoverMode && this.dualViewEnabled && this.getViews().length > 1) {
+        Stack({ alignContent: Alignment.BottomStart }) {
+          if (this.getSecondaryVideoUrl().length > 0 && !this.store.isDemoMode) {
+            Video({
+              src: this.getSecondaryVideoUrl(),
+              currentProgressRate: this.playbackSpeed,
+              controller: this.secondaryController
+            })
+              .width('100%')
+              .height(145)
+              .autoPlay(true)
+              .controls(false)
+              .objectFit(ImageFit.Contain)
+              .muted(true)
+              .backgroundColor('#000000')
+              .onPrepared(() => {
+                if (this.currentSec > 0 && !this.activeIsLive) {
+                  this.secondaryController.setCurrentTime(this.currentSec, SeekMode.Accurate);
+                }
+                if (this.isPlaying) {
+                  this.secondaryController.start();
+                } else {
+                  this.secondaryController.pause();
+                }
+              })
+          } else {
+            Column({ space: 4 }) {
+              Text(`同屏副画面：${this.getSecondaryViewLabel()}`)
+                .fontSize(13)
+                .fontWeight(FontWeight.Bold)
+                .fontColor('#FFFFFF')
+              Text('已静音同步跟随主画面进度，点击右下角可切换副画面机位')
+                .fontSize(11)
+                .fontColor('#B3FFFFFF')
+            }
+            .width('100%')
+            .height(125)
+            .backgroundColor('#1C2536')
+            .justifyContent(FlexAlign.Center)
+            .alignItems(HorizontalAlign.Center)
+          }
+
+          Row({ space: 8 }) {
+            Text(`副画面：${this.getSecondaryViewLabel()}`)
+              .fontSize(11)
+              .fontColor('#FFFFFF')
+              .backgroundColor('#99000000')
+              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+              .borderRadius(6)
+            Button('切换副机位')
+              .height(22)
+              .fontSize(10)
+              .fontColor('#FFFFFF')
+              .backgroundColor(this.store.colors.accent)
+              .borderRadius(11)
+              .padding({ left: 8, right: 8 })
+              .onClick(() => {
+                this.cycleSecondaryView();
+              })
+          }
+          .padding(8)
+        }
+        .width('100%')
+      }
+    }
+    .width('100%')
+    .height(this.win.isHoverMode ? '100%' : undefined)
+    .backgroundColor('#000000')
+  }
+
+  @Builder
+  private renderControlsCard() {
+    // Transport & View Controls Card
+    Column({ space: 8 }) {
           // Seek Slider + Time Row
           Row({ space: 8 }) {
             Button(this.isPlaying ? '暂停' : '播放')
@@ -635,13 +669,17 @@ export struct CourseRecordingPlayerPage {
           }
           .width('100%')
         }
-        .width('100%')
-        .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-        .backgroundColor(this.store.colors.surface)
-        .border({ width: { bottom: 1 }, color: this.store.colors.border })
+    .width('100%')
+    .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+    .backgroundColor(this.store.colors.surface)
+    .border({ width: { bottom: 1 }, color: this.store.colors.border })
+  }
 
-        // Bottom Tabs Header ('选集' | 'AI 笔记 (PPT)' | '课程详情')
-        Row({ space: 8 }) {
+  @Builder
+  private renderTabsPanel() {
+    Column({ space: 0 }) {
+      // Bottom Tabs Header ('选集' | 'AI 笔记 (PPT)' | '课程详情')
+      Row({ space: 8 }) {
           Button(`选集 (${this.lessons.length})`)
             .layoutWeight(1)
             .height(34)
@@ -916,6 +954,95 @@ export struct CourseRecordingPlayerPage {
             .padding({ left: 14, right: 14, bottom: 16 })
           }
           .layoutWeight(1)
+        }
+      }
+      .width('100%')
+      .height('100%')
+    }
+
+  build() {
+    NavDestination() {
+      Column({ space: 0 }) {
+        ShuYoTopBar({
+          headerTitle: this.courseName,
+          subtitleText: `${this.courseCode} · ${this.teacherLabel}`,
+          showBack: true,
+          rightLabel: this.activeIsLive ? '直播' : '刷新',
+          rightSymbolName: '',
+          onBackTap: () => {
+            this.navStack.pop();
+          },
+          onRightTap: () => {
+            if (this.activeLessonId > 0) {
+              this.loadLessonPlaybackAndNotes(this.activeLessonId, this.activeIsLive);
+            }
+          }
+        })
+
+        if (this.win.isHoverMode) {
+          // 悬停态分屏（FOLD-01/02）：上画面、中折痕空白避让、下操作与选集
+          Column({ space: 0 }) {
+            Column() {
+              this.renderVideoSurface()
+            }
+            .width('100%')
+            .height(this.win.creaseTopVp > 0
+              ? Math.max(120, this.win.creaseTopVp - 54)
+              : Math.max(120, Math.floor(this.win.screenHeightVp * 0.45)))
+            .padding({ bottom: 16 })
+            .backgroundColor('#000000')
+
+            if (this.win.creaseHeightVp > 0) {
+              Blank()
+                .height(this.win.creaseHeightVp)
+            }
+
+            Column({ space: 0 }) {
+              this.renderControlsCard()
+              Column() {
+                this.renderTabsPanel()
+              }
+              .layoutWeight(1)
+              .width('100%')
+            }
+            .layoutWeight(1)
+            .width('100%')
+            .padding({ top: this.win.creaseHeightVp > 0 ? 40 : 12 })
+          }
+          .layoutWeight(1)
+          .width('100%')
+        } else if (this.win.isLargeScreen) {
+          // 阔折叠展开横屏 / 平板宽屏双栏（56% 播放器 + 44% 选集/笔记）
+          Row({ space: 0 }) {
+            Column({ space: 0 }) {
+              this.renderVideoSurface()
+              this.renderControlsCard()
+            }
+            .width('56%')
+            .height('100%')
+            .backgroundColor(this.store.colors.background)
+            .border({ width: { right: 1 }, color: this.store.colors.border })
+
+            Column() {
+              this.renderTabsPanel()
+            }
+            .layoutWeight(1)
+            .height('100%')
+          }
+          .layoutWeight(1)
+          .width('100%')
+        } else {
+          Column({ space: 0 }) {
+            this.renderVideoSurface()
+            this.renderControlsCard()
+            Column() {
+              this.renderTabsPanel()
+            }
+            .layoutWeight(1)
+            .width('100%')
+          }
+          .layoutWeight(1)
+          .width('100%')
         }
       }
       .width('100%')

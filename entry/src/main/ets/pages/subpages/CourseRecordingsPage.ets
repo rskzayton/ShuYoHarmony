@@ -7,6 +7,7 @@ import {
   ShuYoVodTerm
 } from '../../models/ShuYoModels';
 import { CourseRecordingService } from '../../services/CourseRecordingService';
+import { ShuYoWindowState } from '../../core/WindowAdaptiveState';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { ShuYoTopBar } from '../../components/ShuYoCommonViews';
 
@@ -42,6 +43,7 @@ export struct CourseRecordingsPage {
   @Local isLoadingSheet: boolean = false;
 
   private store: ShuYoAppStore = ShuYoAppStore.instance();
+  private win: ShuYoWindowState = ShuYoWindowState.instance();
   private pendingReauthRefresh: boolean = false;
 
   aboutToAppear(): void {
@@ -1135,6 +1137,7 @@ export struct CourseRecordingsPage {
       .backgroundColor(this.store.colors.background)
       .bindSheet($$this.showEpisodeSheet, this.episodeSheetBuilder(), {
         height: SheetSize.MEDIUM,
+        preferType: this.win.preferredSheetType,
         dragBar: true,
         showClose: true
       })
