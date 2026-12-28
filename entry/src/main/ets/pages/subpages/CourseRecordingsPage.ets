@@ -572,6 +572,8 @@ export struct CourseRecordingsPage {
         ShuYoTopBar({
           headerTitle: '课程录播与直播',
           subtitleText: this.getSubtitle(),
+          lineColor: '#1A5FD0',
+          iconKind: 'vod',
           showBack: true,
           rightLabel: this.isLoading ? '加载中' : '刷新',
           rightSymbolName: '',

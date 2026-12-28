@@ -4,18 +4,21 @@ import { geoLocationManager } from '@kit.LocationKit';
 import {
   ShuYoCampusInfo,
   ShuYoCampusMapData,
+  ShuYoCampusMapParam,
   ShuYoCampusMapPlace,
   ShuYoMapFact,
   ShuYoMapLocationPoint,
   ShuYoMapPoint,
   ShuYoMapView
 } from '../../models/ShuYoModels';
+import { ShuYoCampusTransitMeta, ShuYoSignageHelpers } from '../../core/ShuYoSignageHelpers';
 import { CampusLocationService } from '../../services/CampusLocationService';
 import { CampusMapService } from '../../services/CampusMapService';
 import { JsonHelpers } from '../../services/JsonHelpers';
 import { ShuYoWindowState } from '../../core/WindowAdaptiveState';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { ShuYoTopBar } from '../../components/ShuYoCommonViews';
+import { ShuYoLineCircleBadge, ShuYoRoomBoxBadge } from '../../components/ShuYoSignageBadges';
 
 interface ShuYoMapCanvasPlacePayload {
   id: string;
@@ -84,6 +87,8 @@ export struct CampusMapPage {
   private lastAccuracyMeters: number = 0;
   private watchCallback: ((loc: geoLocationManager.Location) => void) | undefined = undefined;
   private wasWatchingBeforeHide: boolean = false;
+  private pendingParam: ShuYoCampusMapParam | undefined = undefined;
+  private pendingRouteApplied: boolean = false;
   private mapBridge: ShuYoMapJsBridge = new ShuYoMapJsBridge((msg: string) => {
     this.handleBridgeMessage(msg);
   });
@@ -128,6 +133,7 @@ export struct CampusMapPage {
     if (msgType === 'ready') {
       this.webReady = true;
       this.syncCampusToWeb(false);
+      this.applyPendingRouteParam();
     } else if (msgType === 'place') {
       const pid = JsonHelpers.str(obj, 'id');
       if (pid.length === 0 || pid.length > 128) {
@@ -140,6 +146,46 @@ export struct CampusMapPage {
     }
   }
 
+  private applyPendingRouteParam(): void {
+    if (this.pendingRouteApplied || this.pendingParam === undefined || this.mapData.places.length === 0) {
+      return;
+    }
+    const param = this.pendingParam;
+    this.pendingRouteApplied = true;
+    let matched: ShuYoCampusMapPlace | undefined = undefined;
+    if (param.placeId !== undefined && param.placeId.length > 0) {
+      for (let i = 0; i < this.mapData.places.length; i++) {
+        if (this.mapData.places[i].id === param.placeId) {
+          matched = this.mapData.places[i];
+          break;
+        }
+      }
+    }
+    if (matched === undefined && param.queryLocation !== undefined && param.queryLocation.trim().length > 0) {
+      matched = ShuYoSignageHelpers.matchMapPlace(
+        this.mapData.places,
+        param.queryLocation,
+        param.campusHint ?? ''
+      );
+    }
+    if (matched !== undefined) {
+      this.selectedCampusId = matched.campusId;
+      this.selectedPlace = matched;
+      this.showPlaceList = false;
+      this.showPlaceSheet = true;
+      if (this.webReady) {
+        this.syncCampusToWeb(true);
+      }
+      return;
+    }
+    if (param.queryLocation !== undefined && param.queryLocation.trim().length > 0) {
+      const campusId = ShuYoSignageHelpers.resolveCampusId(param.queryLocation, param.campusHint ?? '');
+      this.selectedCampusId = campusId;
+      this.searchQuery = param.queryLocation.trim();
+      this.showPlaceList = true;
+    }
+  }
+
   private getCurrentCampus(): ShuYoCampusInfo | undefined {
     for (let i = 0; i < this.mapData.campuses.length; i++) {
       if (this.mapData.campuses[i].id === this.selectedCampusId) {
@@ -147,6 +193,11 @@ export struct CampusMapPage {
       }
     }
     return this.mapData.campuses.length > 0 ? this.mapData.campuses[0] : undefined;
+  }
+
+  @Computed
+  get currentCampusTransit(): ShuYoCampusTransitMeta {
+    return ShuYoSignageHelpers.campusTransitMeta(this.selectedCampusId);
   }
 
   @Computed
@@ -310,7 +361,7 @@ export struct CampusMapPage {
     const locOverlay = this.computeLocationOverlayForCurrentCampus();
     const updatePayload: ShuYoMapCanvasUpdatePayload = {
       selectedId: this.selectedPlace !== undefined ? this.selectedPlace.id : '',
-      accent: this.store.colors.accent,
+      accent: this.currentCampusTransit.lineColor,
       bottomInset: 0,
       focus: focusPlace,
       focusPoint: focusPoint,
@@ -326,50 +377,96 @@ export struct CampusMapPage {
   }
 
   private getCampusBtnBg(id: string): string {
-    return this.selectedCampusId === id ? this.store.colors.selectedFill : this.store.colors.chipFill;
+    return this.selectedCampusId === id ? ShuYoSignageHelpers.campusBadgeColor(id) : this.store.colors.surface;
   }
 
   private getCampusBtnText(id: string): string {
-    return this.selectedCampusId === id ? this.store.colors.onSelectedFill : this.store.colors.textSecondary;
+    return this.selectedCampusId === id ? '#FFFFFF' : this.store.colors.textSecondary;
   }
 
   @Builder
   private placeSheetBuilder() {
     Scroll() {
-      Column({ space: 10 }) {
+      Column({ space: 12 }) {
         if (this.selectedPlace !== undefined) {
-          Row() {
-            Text(this.selectedPlace.name)
-              .fontSize(20)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.store.colors.textPrimary)
-            Blank()
+          // 校区上海地铁线路顶梁色条
+          Row()
+            .width('100%')
+            .height(3)
+            .borderRadius(1.5)
+            .backgroundColor(ShuYoSignageHelpers.campusBadgeColor(this.selectedPlace.campusId))
+
+          // 莫斯科数字灯箱风楼宇详情头部
+          Row({ space: 10 }) {
+            ShuYoLineCircleBadge({
+              label: ShuYoSignageHelpers.campusTransitMeta(this.selectedPlace.campusId).lineCode,
+              badgeColor: ShuYoSignageHelpers.campusBadgeColor(this.selectedPlace.campusId),
+              diameter: 28
+            })
+            Column({ space: 2 }) {
+              Text(this.selectedPlace.name)
+                .fontSize(21)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.store.colors.textPrimary)
+              if (this.selectedPlace.address.length > 0) {
+                Text(this.selectedPlace.address)
+                  .fontSize(12)
+                  .fontColor(this.store.colors.textTertiary)
+              }
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+
             if (this.selectedPlace.kind.length > 0) {
-              Text(this.selectedPlace.kind)
-                .fontSize(12)
-                .fontColor(this.store.colors.accent)
-                .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                .borderRadius(8)
-                .backgroundColor(this.store.colors.accentSoft)
+              ShuYoRoomBoxBadge({
+                text: this.selectedPlace.kind,
+                sizeMode: 'normal',
+                accentStripeColor: ShuYoSignageHelpers.campusBadgeColor(this.selectedPlace.campusId)
+              })
             }
           }
           .width('100%')
+          .alignItems(VerticalAlign.Center)
 
-          if (this.selectedPlace.address.length > 0) {
-            Text(this.selectedPlace.address)
-              .fontSize(13)
+          // 轨交接驳元数据行
+          Row({ space: 8 }) {
+            Text('轨交接驳')
+              .width(78)
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
               .fontColor(this.store.colors.textTertiary)
+            Row({ space: 6 }) {
+              ShuYoLineCircleBadge({
+                label: ShuYoSignageHelpers.campusTransitMeta(this.selectedPlace.campusId).lineCode,
+                badgeColor: ShuYoSignageHelpers.campusBadgeColor(this.selectedPlace.campusId),
+                diameter: 16
+              })
+              Text(`${ShuYoSignageHelpers.campusTransitMeta(this.selectedPlace.campusId).lineLabel}（${ShuYoSignageHelpers.campusTransitMeta(this.selectedPlace.campusId).stationsText}）`)
+                .layoutWeight(1)
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.store.colors.textPrimary)
+            }
+            .layoutWeight(1)
+            .alignItems(VerticalAlign.Center)
           }
+          .width('100%')
+          .padding({ top: 6, bottom: 6 })
+          .border({ width: { bottom: 0.6 }, color: this.store.colors.gridLine })
+
           if (this.selectedPlace.description.length > 0) {
             Text(this.selectedPlace.description)
-              .fontSize(14)
+              .fontSize(13.5)
+              .lineHeight(20)
               .fontColor(this.store.colors.textSecondary)
+              .width('100%')
           }
           ForEach(this.selectedPlace.facts, (fact: ShuYoMapFact, idx: number) => {
             Row({ space: 8 }) {
               Text(fact.factLabel)
                 .width(78)
                 .fontSize(12)
+                .fontWeight(FontWeight.Medium)
                 .fontColor(this.store.colors.textTertiary)
               Text(fact.factValue)
                 .layoutWeight(1)
@@ -377,6 +474,8 @@ export struct CampusMapPage {
                 .fontColor(this.store.colors.textPrimary)
             }
             .width('100%')
+            .padding({ top: 6, bottom: 6 })
+            .border({ width: { bottom: 0.6 }, color: this.store.colors.gridLine })
           }, (fact: ShuYoMapFact, idx: number): string => `fact-${idx}`)
         }
       }
@@ -395,7 +494,9 @@ export struct CampusMapPage {
       Column({ space: 8 }) {
         ShuYoTopBar({
           headerTitle: '校园地图',
-          subtitleText: `离线矢量地图 ${this.mapData.version}`,
+          subtitleText: `${this.currentCampusTransit.lineTag} · ${this.currentCampusTransit.stationsText}`,
+          lineColor: this.currentCampusTransit.lineColor,
+          iconKind: 'map',
           showBack: true,
           rightLabel: this.showPlaceList ? '看地图' : '地点列表',
           rightSymbolName: '',
@@ -407,23 +508,78 @@ export struct CampusMapPage {
           }
         })
 
-        // Campus tabs
+        // 上海地铁 7/1/11 号线校区切换条
         Row({ space: 8 }) {
           ForEach(this.mapData.campuses, (campus: ShuYoCampusInfo, idx: number) => {
-            Button(campus.name)
+            Button() {
+              Row({ space: 6 }) {
+                ShuYoLineCircleBadge({
+                  label: ShuYoSignageHelpers.campusTransitMeta(campus.id).lineCode,
+                  badgeColor: this.selectedCampusId === campus.id
+                    ? '#FFFFFF'
+                    : ShuYoSignageHelpers.campusBadgeColor(campus.id),
+                  textColor: this.selectedCampusId === campus.id
+                    ? ShuYoSignageHelpers.campusBadgeColor(campus.id)
+                    : '#FFFFFF',
+                  diameter: 19
+                })
+                Text(campus.name)
+                  .fontSize(12)
+                  .fontWeight(this.selectedCampusId === campus.id ? FontWeight.Bold : FontWeight.Medium)
+                  .fontColor(this.getCampusBtnText(campus.id))
+                  .maxLines(1)
+              }
+            }
+            .layoutWeight(1)
+            .height(34)
+            .backgroundColor(this.getCampusBtnBg(campus.id))
+            .borderRadius(8)
+            .border({ width: 0.8, color: this.selectedCampusId === campus.id ? Color.Transparent : this.store.colors.gridLine })
+            .onClick(() => {
+              this.selectedCampusId = campus.id;
+              this.selectedPlace = undefined;
+              this.showPlaceSheet = false;
+              this.syncCampusToWeb(false);
+            })
+          }, (campus: ShuYoCampusInfo, idx: number): string => `map-cmp-${campus.id}-${this.selectedCampusId}`)
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16 })
+
+        // 轨交接驳灯箱带（Metro Access Strip）
+        Row() {
+          Row({ space: 8 }) {
+            Column()
+              .width(3)
+              .height(16)
+              .borderRadius(1.5)
+              .backgroundColor(this.currentCampusTransit.lineColor)
+            ShuYoLineCircleBadge({
+              label: this.currentCampusTransit.lineCode,
+              badgeColor: this.currentCampusTransit.lineColor,
+              diameter: 18
+            })
+            Text(`${this.currentCampusTransit.lineLabel} · ${this.currentCampusTransit.stationsText}`)
+              .fontSize(11.5)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.store.colors.textPrimary)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
-              .height(32)
-              .fontSize(12)
-              .fontColor(this.getCampusBtnText(campus.id))
-              .backgroundColor(this.getCampusBtnBg(campus.id))
-              .borderRadius(12)
-              .onClick(() => {
-                this.selectedCampusId = campus.id;
-                this.selectedPlace = undefined;
-                this.showPlaceSheet = false;
-                this.syncCampusToWeb(false);
-              })
-          }, (campus: ShuYoCampusInfo, idx: number): string => `map-cmp-${campus.id}`)
+            Text(`${this.filteredPlaces.length} 处地标`)
+              .fontSize(10.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.store.colors.textTertiary)
+              .fontFeature('"tnum" 1')
+              .flexShrink(0)
+          }
+          .width('100%')
+          .height(30)
+          .padding({ left: 8, right: 10 })
+          .borderRadius(7)
+          .backgroundColor(this.store.colors.surface)
+          .border({ width: 0.8, color: this.store.colors.gridLine })
+          .alignItems(VerticalAlign.Center)
         }
         .width('100%')
         .padding({ left: 16, right: 16 })
@@ -513,14 +669,14 @@ export struct CampusMapPage {
                     .minFontScale(1)
                     .constraintSize({ minWidth: 16, minHeight: 16 })
                     .flexShrink(0)
-                    .fontColor([this.hasDeviceLocation ? this.store.colors.onAccent : this.store.colors.accent])
+                    .fontColor([this.hasDeviceLocation ? '#FFFFFF' : this.currentCampusTransit.lineColor])
                 }
                 Text(this.isLocating ? '定位中' : '定位')
                   .fontSize(13)
                   .fontWeight(FontWeight.Medium)
                   .fontColor(
                     this.isLocating || this.hasDeviceLocation
-                      ? this.store.colors.onAccent
+                      ? '#FFFFFF'
                       : this.store.colors.textPrimary
                   )
               }
@@ -530,12 +686,12 @@ export struct CampusMapPage {
             .borderRadius(19)
             .backgroundColor(
               this.isLocating || this.hasDeviceLocation
-                ? this.store.colors.accent
+                ? this.currentCampusTransit.lineColor
                 : this.store.colors.surface
             )
             .border({
               width: 1,
-              color: this.hasDeviceLocation ? this.store.colors.accent : this.store.colors.borderStrong
+              color: this.hasDeviceLocation ? this.currentCampusTransit.lineColor : this.store.colors.borderStrong
             })
             .shadow({ radius: 10, color: '#26000000', offsetX: 0, offsetY: 3 })
             .margin({ right: 16, bottom: 22 })
@@ -550,6 +706,13 @@ export struct CampusMapPage {
                 .each((ri: RepeatItem<ShuYoCampusMapPlace>) => {
                   ListItem() {
                     Row({ space: 10 }) {
+                      Column()
+                        .width(3.5)
+                        .height(28)
+                        .borderRadius(2)
+                        .backgroundColor(ShuYoSignageHelpers.buildingTransitColor(ri.item.name, ri.item.campusId))
+                        .flexShrink(0)
+
                       Column({ space: 2 }) {
                         Text(ri.item.name)
                           .fontSize(15)
@@ -566,7 +729,8 @@ export struct CampusMapPage {
 
                       Text('定位')
                         .fontSize(12)
-                        .fontColor(this.store.colors.accent)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.currentCampusTransit.lineColor)
                     }
                     .width('100%')
                     .padding(12)
@@ -617,6 +781,14 @@ export struct CampusMapPage {
     })
     .onReady((ctx: NavDestinationContext) => {
       this.navStack = ctx.pathStack;
+      const rawParam = ctx.pathInfo.param as ShuYoCampusMapParam | undefined;
+      if (rawParam !== undefined &&
+        ((rawParam.placeId !== undefined && rawParam.placeId.length > 0) ||
+          (rawParam.queryLocation !== undefined && rawParam.queryLocation.trim().length > 0))) {
+        this.pendingParam = rawParam;
+        this.pendingRouteApplied = false;
+        this.applyPendingRouteParam();
+      }
     })
   }
 }

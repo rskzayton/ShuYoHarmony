@@ -8,57 +8,79 @@ struct ScheduleWidgetCard {
   @LocalStorageProp('summaryText') summaryText: string = '打开 SHU友 查看课表';
   @LocalStorageProp('moreCountText') moreCountText: string = '';
   @LocalStorageProp('updatedAt') updatedAt: string = '--:--';
-  @LocalStorageProp('cardAccentColor') cardAccentColor: string = '#2563EB';
+  @LocalStorageProp('cardAccentColor') cardAccentColor: string = '#1A5FD0';
   @LocalStorageProp('cardBgColor') cardBgColor: string = '#FFFFFF';
-  @LocalStorageProp('cardSubBgColor') cardSubBgColor: string = '#F3F6FA';
-  @LocalStorageProp('cardTextColor') cardTextColor: string = '#111827';
-  @LocalStorageProp('cardSubTextColor') cardSubTextColor: string = '#6B7280';
+  @LocalStorageProp('cardSubBgColor') cardSubBgColor: string = '#ECEFF4';
+  @LocalStorageProp('cardTextColor') cardTextColor: string = '#111419';
+  @LocalStorageProp('cardSubTextColor') cardSubTextColor: string = '#616C7B';
+  @LocalStorageProp('cardBoxBgColor') cardBoxBgColor: string = '#14181F';
+  @LocalStorageProp('cardBoxTextColor') cardBoxTextColor: string = '#FFFFFF';
   @LocalStorageProp('isCompact') isCompact: boolean = false;
 
   @LocalStorageProp('hasCourse1') hasCourse1: boolean = false;
   @LocalStorageProp('course1Name') course1Name: string = '';
   @LocalStorageProp('course1Meta') course1Meta: string = '';
-  @LocalStorageProp('course1Color') course1Color: string = '#2563EB';
+  @LocalStorageProp('course1Room') course1Room: string = '';
+  @LocalStorageProp('course1Time') course1Time: string = '';
+  @LocalStorageProp('course1Color') course1Color: string = '#1A5FD0';
 
   @LocalStorageProp('hasCourse2') hasCourse2: boolean = false;
   @LocalStorageProp('course2Name') course2Name: string = '';
   @LocalStorageProp('course2Meta') course2Meta: string = '';
-  @LocalStorageProp('course2Color') course2Color: string = '#059669';
+  @LocalStorageProp('course2Room') course2Room: string = '';
+  @LocalStorageProp('course2Time') course2Time: string = '';
+  @LocalStorageProp('course2Color') course2Color: string = '#0D9488';
 
   @LocalStorageProp('hasCourse3') hasCourse3: boolean = false;
   @LocalStorageProp('course3Name') course3Name: string = '';
   @LocalStorageProp('course3Meta') course3Meta: string = '';
+  @LocalStorageProp('course3Room') course3Room: string = '';
+  @LocalStorageProp('course3Time') course3Time: string = '';
   @LocalStorageProp('course3Color') course3Color: string = '#D97706';
 
   @Builder
-  private courseItem(titleText: string, metaText: string, barColor: string) {
-    Row({ space: 8 }) {
+  private courseItem(titleText: string, metaText: string, roomCode: string, timeText: string, barColor: string) {
+    Row({ space: 6 }) {
       Column()
         .width(3)
-        .height(24)
-        .borderRadius(2)
+        .height(this.isCompact ? 22 : 26)
+        .borderRadius(1.5)
         .backgroundColor(barColor)
 
       Column({ space: 1 }) {
         Text(titleText)
-          .fontSize(12)
-          .fontWeight(FontWeight.Medium)
+          .fontSize(this.isCompact ? 11.5 : 12)
+          .fontWeight(FontWeight.Bold)
           .fontColor(this.cardTextColor)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(metaText)
-          .fontSize(10)
+        Text(timeText.length > 0 ? timeText : metaText)
+          .fontSize(9.5)
           .fontColor(this.cardSubTextColor)
+          .fontFeature('"tnum" 1')
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
+
+      if (roomCode.length > 0) {
+        Text(roomCode)
+          .fontSize(this.isCompact ? 8.5 : 9.5)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.cardBoxTextColor)
+          .fontFeature('"tnum" 1')
+          .maxLines(1)
+          .padding({ left: 5, right: 5, top: 2.5, bottom: 2.5 })
+          .borderRadius(4)
+          .backgroundColor(this.cardBoxBgColor)
+      }
     }
     .width('100%')
-    .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-    .borderRadius(8)
+    .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+    .borderRadius(6)
     .backgroundColor(this.cardSubBgColor)
+    .alignItems(VerticalAlign.Center)
   }
 
   build() {
@@ -66,7 +88,7 @@ struct ScheduleWidgetCard {
       Row({ space: 6 }) {
         Column({ space: 1 }) {
           Text(this.headerTitle)
-            .fontSize(this.isCompact ? 11.5 : 13)
+            .fontSize(this.isCompact ? 11 : 12.5)
             .fontWeight(FontWeight.Bold)
             .fontColor(this.cardTextColor)
             .maxLines(1)
@@ -74,6 +96,7 @@ struct ScheduleWidgetCard {
           Text(this.dateLabel)
             .fontSize(this.isCompact ? 9 : 10)
             .fontColor(this.cardSubTextColor)
+            .fontFeature('"tnum" 1')
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
@@ -82,12 +105,13 @@ struct ScheduleWidgetCard {
 
         if (!this.isCompact) {
           Button('刷新')
-            .height(22)
-            .fontSize(10)
-            .fontColor(this.cardAccentColor)
-            .backgroundColor(this.cardSubBgColor)
-            .borderRadius(11)
-            .padding({ left: 8, right: 8 })
+            .height(20)
+            .fontSize(9.5)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.cardBoxTextColor)
+            .backgroundColor(this.cardBoxBgColor)
+            .borderRadius(5)
+            .padding({ left: 7, right: 7 })
             .onClick(() => {
               postCardAction(this, {
                 action: 'message',
@@ -113,12 +137,12 @@ struct ScheduleWidgetCard {
         .alignItems(HorizontalAlign.Center)
       } else {
         Column({ space: this.isCompact ? 3 : 4 }) {
-          this.courseItem(this.course1Name, this.course1Meta, this.course1Color)
+          this.courseItem(this.course1Name, this.course1Meta, this.course1Room, this.course1Time, this.course1Color)
           if (this.hasCourse2) {
-            this.courseItem(this.course2Name, this.course2Meta, this.course2Color)
+            this.courseItem(this.course2Name, this.course2Meta, this.course2Room, this.course2Time, this.course2Color)
           }
           if (!this.isCompact && this.hasCourse3) {
-            this.courseItem(this.course3Name, this.course3Meta, this.course3Color)
+            this.courseItem(this.course3Name, this.course3Meta, this.course3Room, this.course3Time, this.course3Color)
           }
         }
         .width('100%')
@@ -128,7 +152,9 @@ struct ScheduleWidgetCard {
       Row() {
         Text(this.moreCountText)
           .fontSize(this.isCompact ? 9 : 10)
+          .fontWeight(FontWeight.Bold)
           .fontColor(this.cardAccentColor)
+          .fontFeature('"tnum" 1')
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
@@ -136,13 +162,14 @@ struct ScheduleWidgetCard {
           Text(`更新 ${this.updatedAt}`)
             .fontSize(9)
             .fontColor(this.cardSubTextColor)
+            .fontFeature('"tnum" 1')
         }
       }
       .width('100%')
     }
     .width('100%')
     .height('100%')
-    .padding(this.isCompact ? 9 : 12)
+    .padding(this.isCompact ? 9 : 11)
     .backgroundColor(this.cardBgColor)
     .onClick(() => {
       postCardAction(this, {

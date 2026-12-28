@@ -293,6 +293,12 @@ export interface ShuYoCampusMapData {
   places: ShuYoCampusMapPlace[];
 }
 
+export interface ShuYoCampusMapParam {
+  queryLocation?: string;
+  campusHint?: string;
+  placeId?: string;
+}
+
 export interface ShuYoOtpToken {
   code: string;
   account: string;

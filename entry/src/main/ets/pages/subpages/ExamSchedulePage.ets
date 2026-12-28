@@ -1,5 +1,7 @@
 import { ShuYoGlass, ShuYoMotion } from '../../core/ShuYoMotionGlass';
+import { ShuYoSignageHelpers } from '../../core/ShuYoSignageHelpers';
 import {
+  ShuYoCampusMapParam,
   ShuYoCampusSystem,
   ShuYoExamItem,
   ShuYoExamTermOption,
@@ -10,6 +12,13 @@ import { NativeSystemService } from '../../services/NativeSystemService';
 import { ShuYoWindowState } from '../../core/WindowAdaptiveState';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { ShuYoTopBar } from '../../components/ShuYoCommonViews';
+import {
+  ShuYoLineCircleBadge,
+  ShuYoPeriodPill,
+  ShuYoRoomBoxBadge,
+  ShuYoTransitAlertBanner
+} from '../../components/ShuYoSignageBadges';
+import { ShuYoFlipCounter } from '../../components/ShuYoTransitMotion';
 
 @Builder
 export function ExamSchedulePageBuilder(): void {
@@ -136,6 +145,24 @@ export struct ExamSchedulePage {
 
   private statusOf(item: ShuYoExamItem): ShuYoExamStatusInfo {
     return ExamQueryService.evaluateExamStatus(item);
+  }
+
+  private openExamMap(item: ShuYoExamItem): void {
+    const param: ShuYoCampusMapParam = {
+      queryLocation: item.location,
+      campusHint: item.campus
+    };
+    this.navStack.pushDestination({ name: 'CampusMapPage', param: param });
+  }
+
+  private hasImminentExam(): boolean {
+    for (let i = 0; i < this.exams.length; i++) {
+      const st = ExamQueryService.evaluateExamStatus(this.exams[i]);
+      if (st.status === 'ongoing' || st.badgeText.includes('今天') || st.badgeText.includes('明天') || st.badgeText.includes('1天')) {
+        return true;
+      }
+    }
+    return false;
   }
 
   @Computed
@@ -370,6 +397,8 @@ export struct ExamSchedulePage {
         ShuYoTopBar({
           headerTitle: '考试信息查询',
           subtitleText: this.getTopBarSubtitle(),
+          lineColor: '#0D9488',
+          iconKind: 'exam',
           showBack: true,
           rightLabel: this.isLoading ? '同步中' : '刷新',
           rightSymbolName: '',
@@ -516,15 +545,27 @@ export struct ExamSchedulePage {
             .height(34)
           }
 
+          if (this.hasImminentExam()) {
+            Row() {
+              ShuYoTransitAlertBanner({
+                title: '近期有待考科目',
+                subtitle: '点击考场黑盒牌可直接在校园地图定位教学楼'
+              })
+            }
+            .width('100%')
+            .padding({ left: 16, right: 16 })
+          }
+
           // 汇总卡片
           Column() {
             Column({ space: 8 }) {
               Row({ space: 10 }) {
                 Column({ space: 2 }) {
-                  Text(`${this.exams.length}`)
-                    .fontSize(20)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor(this.store.colors.textPrimary)
+                  ShuYoFlipCounter({
+                    valueText: `${this.exams.length}`,
+                    fontSize: 22,
+                    fontColor: this.store.colors.textPrimary
+                  })
                   Text('总场次')
                     .fontSize(11)
                     .fontColor(this.store.colors.textTertiary)
@@ -533,10 +574,11 @@ export struct ExamSchedulePage {
                 .alignItems(HorizontalAlign.Center)
 
                 Column({ space: 2 }) {
-                  Text(`${this.upcomingCount}`)
-                    .fontSize(20)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor(this.store.colors.accent)
+                  ShuYoFlipCounter({
+                    valueText: `${this.upcomingCount}`,
+                    fontSize: 22,
+                    fontColor: this.store.colors.accent
+                  })
                   Text('待考')
                     .fontSize(11)
                     .fontColor(this.store.colors.textTertiary)
@@ -545,10 +587,11 @@ export struct ExamSchedulePage {
                 .alignItems(HorizontalAlign.Center)
 
                 Column({ space: 2 }) {
-                  Text(`${this.finishedCount}`)
-                    .fontSize(20)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor(this.store.colors.textSecondary)
+                  ShuYoFlipCounter({
+                    valueText: `${this.finishedCount}`,
+                    fontSize: 22,
+                    fontColor: this.store.colors.textSecondary
+                  })
                   Text('已结束')
                     .fontSize(11)
                     .fontColor(this.store.colors.textTertiary)
@@ -752,8 +795,51 @@ export struct ExamSchedulePage {
                       .width('100%')
                       .alignItems(VerticalAlign.Top)
 
+                      // 莫斯科双黑盒醒目锚点：考场编号牌 + 独立座号黑盒牌
+                      Row({ space: 8 }) {
+                        ShuYoLineCircleBadge({
+                          label: ShuYoSignageHelpers.campusShortLabel(ri.item.campus),
+                          badgeColor: ShuYoSignageHelpers.campusBadgeColor(ri.item.campus),
+                          diameter: 20
+                        })
+                        Row() {
+                          ShuYoRoomBoxBadge({
+                            text: ShuYoSignageHelpers.parseRoomBadge(ri.item.location, ri.item.campus).code,
+                            sizeMode: 'normal',
+                            accentStripeColor: ShuYoSignageHelpers.campusBadgeColor(ri.item.campus)
+                          })
+                        }
+                        .clickEffect(ShuYoMotion.snappyClick)
+                        .onClick(() => {
+                          this.openExamMap(ri.item);
+                        })
+
+                        ShuYoRoomBoxBadge({
+                          text: ri.item.seatNumber.length > 0 ? `座 ${ri.item.seatNumber}` : '座 待定',
+                          sizeMode: 'normal',
+                          customBgColor: ri.item.seatNumber.length > 0
+                            ? this.store.colors.accent
+                            : this.store.colors.surfaceAlt,
+                          customTextColor: ri.item.seatNumber.length > 0
+                            ? this.store.colors.onAccent
+                            : this.store.colors.textMuted
+                        })
+
+                        Blank()
+
+                        Text('定位考场')
+                          .fontSize(11)
+                          .fontWeight(FontWeight.Bold)
+                          .fontColor(this.store.colors.accent)
+                          .onClick(() => {
+                            this.openExamMap(ri.item);
+                          })
+                      }
+                      .width('100%')
+                      .alignItems(VerticalAlign.Center)
+
                       Row({ space: 10 }) {
-                        Column({ space: 6 }) {
+                        Column({ space: 4 }) {
                           Row({ space: 6 }) {
                             SymbolGlyph($r('sys.symbol.calendar'))
                               .fontSize(16)
@@ -765,48 +851,24 @@ export struct ExamSchedulePage {
                               .fontSize(13)
                               .fontWeight(FontWeight.Medium)
                               .fontColor(this.store.colors.textPrimary)
+                              .fontFeature('"tnum" 1')
                               .maxLines(1)
                               .textOverflow({ overflow: TextOverflow.Ellipsis })
                               .layoutWeight(1)
                           }
                           .width('100%')
 
-                          Row({ space: 6 }) {
-                            SymbolGlyph($r('sys.symbol.building'))
-                              .fontSize(16)
-                              .minFontScale(1)
-                              .constraintSize({ minWidth: 16, minHeight: 16 })
-                              .flexShrink(0)
-                              .fontColor([this.store.colors.textTertiary])
-                            Text(`${ri.item.campus} ${ri.item.location}`.trim().length > 0
-                              ? `${ri.item.campus} ${ri.item.location}`.trim()
-                              : '考场地点待定')
-                              .fontSize(13)
-                              .fontColor(this.store.colors.textSecondary)
-                              .maxLines(1)
-                              .textOverflow({ overflow: TextOverflow.Ellipsis })
-                              .layoutWeight(1)
-                          }
-                          .width('100%')
+                          Text(`${ri.item.campus} ${ri.item.location}`.trim().length > 0
+                            ? `${ri.item.campus} ${ri.item.location}`.trim()
+                            : '考场地点待定')
+                            .fontSize(11.5)
+                            .fontColor(this.store.colors.textTertiary)
+                            .maxLines(1)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis })
+                            .width('100%')
                         }
                         .layoutWeight(1)
                         .alignItems(HorizontalAlign.Start)
-
-                        // 座号高亮铭牌
-                        Column({ space: 1 }) {
-                          Text('座号')
-                            .fontSize(10)
-                            .fontColor(this.store.colors.textTertiary)
-                          Text(ri.item.seatNumber.length > 0 ? ri.item.seatNumber : '待定')
-                            .fontSize(ri.item.seatNumber.length > 0 ? 18 : 12)
-                            .fontWeight(FontWeight.Bold)
-                            .fontColor(ri.item.seatNumber.length > 0 ? this.store.colors.accent : this.store.colors.textMuted)
-                        }
-                        .width(62)
-                        .padding({ top: 6, bottom: 6 })
-                        .borderRadius(10)
-                        .backgroundColor(ri.item.seatNumber.length > 0 ? this.store.colors.accentSoft : this.store.colors.surfaceAlt)
-                        .alignItems(HorizontalAlign.Center)
                       }
                       .width('100%')
                       .alignItems(VerticalAlign.Center)

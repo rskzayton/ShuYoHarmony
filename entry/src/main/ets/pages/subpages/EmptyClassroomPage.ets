@@ -1,5 +1,7 @@
 import { ShuYoConstants } from '../../core/ShuYoConstants';
+import { ShuYoSignageHelpers } from '../../core/ShuYoSignageHelpers';
 import {
+  ShuYoCampusMapParam,
   ShuYoClassroomBuilding,
   ShuYoClassroomRoom,
   ShuYoClassroomSection
@@ -7,6 +9,12 @@ import {
 import { ClassroomService } from '../../services/ClassroomService';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { ShuYoEmptyState, ShuYoTopBar } from '../../components/ShuYoCommonViews';
+import {
+  ShuYoLineCircleBadge,
+  ShuYoPeriodPill,
+  ShuYoRoomBoxBadge,
+  ShuYoSectionGridStrip
+} from '../../components/ShuYoSignageBadges';
 
 @Builder
 export function EmptyClassroomPageBuilder(): void {
@@ -170,6 +178,8 @@ export struct EmptyClassroomPage {
         ShuYoTopBar({
           headerTitle: '空教室查询',
           subtitleText: this.store.isDemoMode ? '2026-09-01 演示数据' : (ShuYoConstants.isClassroomExternalAccessOpen() ? '实时可用 (07:00-23:00)' : '外网夜间维护时段'),
+          lineColor: '#16A34A',
+          iconKind: 'classroom',
           showBack: true,
           rightLabel: '',
           rightSymbolName: 'refresh',
@@ -323,42 +333,62 @@ export struct EmptyClassroomPage {
             Repeat<ShuYoClassroomRoom>(this.displayedRooms)
               .each((ri: RepeatItem<ShuYoClassroomRoom>) => {
                 ListItem() {
-                  Column({ space: 6 }) {
-                    Row() {
-                      Text(ri.item.name)
-                        .fontSize(16)
-                        .fontWeight(FontWeight.Bold)
-                        .fontColor(this.store.colors.textPrimary)
-                      Text(` · ${ri.item.floorName}`)
+                  Column({ space: 8 }) {
+                    Row({ space: 8 }) {
+                      ShuYoRoomBoxBadge({
+                        text: ShuYoSignageHelpers.parseRoomBadge(ri.item.name, this.selectedCampus).code,
+                        sizeMode: 'normal',
+                        accentStripeColor: ShuYoSignageHelpers.campusBadgeColor(this.selectedCampus)
+                      })
+                      Text(ri.item.floorName)
                         .fontSize(12)
                         .fontColor(this.store.colors.textTertiary)
-                      Blank()
-                      Text(this.isRoomFree(ri.item) ? '空闲' : '有课')
-                        .fontSize(12)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(this.isRoomFree(ri.item) ? this.store.colors.success : this.store.colors.warning)
-                        .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                        .borderRadius(8)
-                        .backgroundColor(this.store.colors.surfaceAlt)
+                        .maxLines(1)
+                        .layoutWeight(1)
+                      ShuYoPeriodPill({
+                        text: this.isRoomFree(ri.item) ? '空闲' : '有课',
+                        bgColor: this.isRoomFree(ri.item)
+                          ? (this.store.colors.isDark ? '#144432' : '#DCFCE7')
+                          : (this.store.colors.isDark ? '#423015' : '#FEF3C7'),
+                        fgColor: this.isRoomFree(ri.item)
+                          ? this.store.colors.success
+                          : this.store.colors.warning
+                      })
                     }
                     .width('100%')
+                    .alignItems(VerticalAlign.Center)
+
+                    // 莫斯科车厢编组风：1-12 节空闲/占用进度条
+                    ShuYoSectionGridStrip({
+                      occupiedMask: ShuYoSignageHelpers.buildRoomOccupancyMask(ri.item, 12),
+                      selectedSections: this.selectedSections
+                    })
 
                     if (ri.item.courseSlots.length > 0) {
                       Text(`当日排课：${ri.item.courseSlots.map((c) => `${c.startSection}-${c.endSection}节 ${c.courseName}`).join('；')}`)
-                        .fontSize(12)
+                        .fontSize(11)
                         .fontColor(this.store.colors.textTertiary)
+                        .maxLines(2)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
                     } else {
-                      Text('全天无排课安排')
-                        .fontSize(12)
-                        .fontColor(this.store.colors.textMuted)
+                      Text('全天 1-12 节均空闲')
+                        .fontSize(11)
+                        .fontColor(this.store.colors.success)
                     }
                   }
                   .width('100%')
-                  .padding(14)
+                  .padding(12)
                   .borderRadius(12)
                   .backgroundColor(this.store.colors.surface)
-                  .border({ width: 1, color: this.store.colors.border })
+                  .border({ width: 1, color: this.store.colors.gridLine })
                   .alignItems(HorizontalAlign.Start)
+                  .onClick(() => {
+                    const param: ShuYoCampusMapParam = {
+                      queryLocation: ri.item.name,
+                      campusHint: this.selectedCampus
+                    };
+                    this.navStack.pushDestination({ name: 'CampusMapPage', param: param });
+                  })
                 }
               })
               .key((room: ShuYoClassroomRoom): string => `rm-${room.id}`)

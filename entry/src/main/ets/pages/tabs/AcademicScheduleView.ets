@@ -1,14 +1,31 @@
 import { ShuYoConstants } from '../../core/ShuYoConstants';
 import { ShuYoGlass, ShuYoMotion } from '../../core/ShuYoMotionGlass';
+import { ShuYoRoomBadgeInfo, ShuYoSignageHelpers } from '../../core/ShuYoSignageHelpers';
 import { ShuYoThemes } from '../../core/ShuYoTheme';
 import { ShuYoWindowState } from '../../core/WindowAdaptiveState';
 import {
+  ShuYoCampusMapParam,
   ShuYoCourseSession,
   ShuYoScheduleEditorParam,
+  ShuYoTabId,
   ShuYoUntimedCourse
 } from '../../models/ShuYoModels';
 import { ScheduleService, ShuYoCalendarPreset } from '../../services/ScheduleService';
+import { NativeSystemService } from '../../services/NativeSystemService';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
+import {
+  ShuYoKineticArrow,
+  ShuYoLineCircleBadge,
+  ShuYoPeriodPill,
+  ShuYoRoomBoxBadge,
+  ShuYoTransitAlertBanner
+} from '../../components/ShuYoSignageBadges';
+import {
+  ShuYoSolariCharFlap,
+  ShuYoSolariCourseFlap,
+  ShuYoSolariDateFlap,
+  ShuYoSolariDayRowFlap
+} from '../../components/ShuYoSolariFlap';
 
 interface ShuYoScheduleDayHeader {
   dayNum: number;
@@ -26,6 +43,9 @@ export struct AcademicScheduleView {
   @Local showDayListMode: boolean = false;
   @Local showTermSwitchTip: boolean = true;
   @Local selectedDayFilter: number = 1;
+  @Local weekFlipToken: number = 0;
+  @Local dayFlipToken: number = 0;
+  @Local tabReplayToken: number = 0;
   @Local todayDateStr: string = ScheduleService.getTodayDateStr();
   @Local draftActualWeek: number = 1;
   @Local draftPickerDateStr: string = '2026-09-14';
@@ -38,10 +58,28 @@ export struct AcademicScheduleView {
   private readonly pickerMinDate: Date = ScheduleService.makeDate('2025-01-01');
   private readonly pickerMaxDate: Date = ScheduleService.makeDate('2028-12-31');
 
+  @Computed
+  get isScheduleActive(): boolean {
+    const tabs = this.store.supportedTabs;
+    const idx = this.store.activeTabIndex;
+    const curTab = idx >= 0 && idx < tabs.length ? tabs[idx] : undefined;
+    return this.store.isAppForeground && curTab === ShuYoTabId.SCHEDULE;
+  }
+
   aboutToAppear(): void {
     this.todayDateStr = ScheduleService.getTodayDateStr();
     const jsDay = new Date().getDay();
     this.selectedDayFilter = jsDay === 0 ? 7 : jsDay;
+    if (this.isScheduleActive && !this.store.reducedMotion) {
+      this.tabReplayToken++;
+    }
+  }
+
+  @Monitor('isScheduleActive')
+  onScheduleActiveChanged(): void {
+    if (this.isScheduleActive && !this.store.reducedMotion) {
+      this.tabReplayToken++;
+    }
   }
 
   @Computed
@@ -185,11 +223,83 @@ export struct AcademicScheduleView {
   }
 
   private getWeekChipBg(w: number): string {
-    return this.store.currentWeek === w ? this.store.colors.accent : this.store.colors.chipFill;
+    return this.store.currentWeek === w ? this.store.colors.signageBoxBg : this.store.colors.chipFill;
   }
 
   private getWeekChipText(w: number): string {
-    return this.store.currentWeek === w ? this.store.colors.onAccent : this.store.colors.textSecondary;
+    return this.store.currentWeek === w ? this.store.colors.signageBoxText : this.store.colors.textSecondary;
+  }
+
+  private badgeOf(session: ShuYoCourseSession): ShuYoRoomBadgeInfo {
+    return ShuYoSignageHelpers.parseRoomBadge(session.location, session.campus);
+  }
+
+  private openMapForSession(session: ShuYoCourseSession): void {
+    const param: ShuYoCampusMapParam = {
+      queryLocation: session.location,
+      campusHint: session.campus
+    };
+    this.navStack.pushDestination({ name: 'CampusMapPage', param: param });
+  }
+
+  private copyDetailField(label: string, text: string): void {
+    const trimmed = text.trim();
+    if (trimmed.length === 0 || trimmed === '未指定') {
+      return;
+    }
+    NativeSystemService.copyToClipboard(trimmed);
+    try {
+      this.getUIContext().getPromptAction().showToast({ message: `已复制${label}：${trimmed}` });
+    } catch (_err) {
+      // 忽略弹窗关闭后的提示异常
+    }
+  }
+
+  private buildFullSessionCopyText(s: ShuYoCourseSession): string {
+    const parts: string[] = [s.courseName];
+    if (s.courseCode.trim().length > 0) {
+      parts.push(`课程代码：${s.courseCode.trim()}`);
+    }
+    if (s.teacherName.trim().length > 0) {
+      parts.push(`授课教师：${s.teacherName.trim()}`);
+    }
+    const dayLabel = ShuYoConstants.weekdayLabels[Math.max(0, Math.min(6, s.weekday - 1))];
+    const periodText = ShuYoConstants.getPeriodTimeText(s.startSection, s.endSection);
+    parts.push(`上课时间：${dayLabel} 第${s.startSection}-${s.endSection}节 (${periodText})`);
+    const loc = `${s.campus} ${s.location}`.trim();
+    if (loc.length > 0) {
+      parts.push(`上课地点：${loc}`);
+    }
+    if (s.weekText.trim().length > 0) {
+      parts.push(`上课周次：${s.weekText.trim()}`);
+    }
+    if (s.teachingClassId.trim().length > 0) {
+      parts.push(`教学班号：${s.teachingClassId.trim()}`);
+    }
+    return parts.join('\n');
+  }
+
+  private getSessionTimeText(s: ShuYoCourseSession): string {
+    const dayLabel = ShuYoConstants.weekdayLabels[Math.max(0, Math.min(6, s.weekday - 1))];
+    return `${dayLabel} 第${s.startSection}-${s.endSection}节 (${ShuYoConstants.getPeriodTimeText(s.startSection, s.endSection)})`;
+  }
+
+  private getSessionLocationText(s: ShuYoCourseSession): string {
+    return s.location.length > 0 ? `${s.campus} ${s.location}`.trim() : '未指定';
+  }
+
+  private selectWeekWithFlip(targetWeek: number): void {
+    const maxW = this.store.getEffectiveMaxWeek();
+    const clamped = Math.max(1, Math.min(maxW, targetWeek));
+    if (clamped !== this.store.currentWeek) {
+      this.store.setCurrentWeek(clamped);
+      this.weekFlipToken++;
+    }
+  }
+
+  private weekDigit(idx: number): string {
+    const digits = ShuYoSignageHelpers.splitWeekDigits(this.store.currentWeek);
+    return idx >= 0 && idx < digits.length ? digits[idx] : '0';
   }
 
   private getDayTabBg(d: number): string {
@@ -474,135 +584,499 @@ export struct AcademicScheduleView {
 
   @Builder
   private courseDetailSheetBuilder() {
-    Column({ space: 14 }) {
-      if (this.selectedSession !== undefined) {
-        Text(this.selectedSession.courseName)
-          .fontSize(20)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.store.colors.textPrimary)
+    Scroll() {
+      Column({ space: 14 }) {
+        if (this.selectedSession !== undefined) {
+          Text(this.selectedSession.courseName)
+            .fontSize(20)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.store.colors.textPrimary)
 
-        Column({ space: 8 }) {
-          this.detailRow('上课时间',
-            `${ShuYoConstants.weekdayLabels[Math.max(0, Math.min(6, this.selectedSession.weekday - 1))]} 第${this.selectedSession.startSection}-${this.selectedSession.endSection}节 (${ShuYoConstants.getPeriodTimeText(this.selectedSession.startSection, this.selectedSession.endSection)})`)
-          this.detailRow('上课地点',
-            this.selectedSession.location.length > 0 ? `${this.selectedSession.campus} ${this.selectedSession.location}` : '未指定')
-          this.detailRow('授课教师', this.selectedSession.teacherName.length > 0 ? this.selectedSession.teacherName : '未指定')
-          this.detailRow('上课周次', this.selectedSession.weekText.length > 0 ? this.selectedSession.weekText : '全学期')
-          if (this.selectedSession.courseCode.length > 0) {
-            this.detailRow('课程代码', this.selectedSession.courseCode)
-          }
-          if (this.selectedSession.credit.length > 0) {
-            this.detailRow('学分', this.selectedSession.credit)
-          }
-          if (this.selectedSession.note.length > 0) {
-            this.detailRow('备注', this.selectedSession.note)
-          }
-        }
-        .width('100%')
-        .padding(14)
-        .borderRadius(14)
-        .backgroundColor(this.store.colors.surfaceAlt)
+          // 快捷复制胶囊区
+          Flex({ wrap: FlexWrap.Wrap }) {
+            Button('复制课程名')
+              .height(28)
+              .fontSize(11.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.store.colors.accent)
+              .backgroundColor(this.store.colors.accentSoft)
+              .border({ width: 0.7, color: this.store.colors.gridLine })
+              .borderRadius(14)
+              .padding({ left: 10, right: 10 })
+              .margin({ right: 8, bottom: 8 })
+              .clickEffect(ShuYoMotion.snappyClick)
+              .onClick(() => {
+                if (this.selectedSession !== undefined) {
+                  this.copyDetailField('课程名', this.selectedSession.courseName);
+                }
+              })
 
-        Row({ space: 12 }) {
-          Button('编辑课程')
-            .layoutWeight(1)
-            .height(42)
-            .fontSize(14)
-            .fontColor(this.store.colors.onAccent)
-            .backgroundColor(this.store.colors.accent)
-            .borderRadius(12)
-            .onClick(() => {
-              if (this.selectedSession !== undefined) {
-                this.openEditCourse(this.selectedSession.id, this.selectedSession.weekday);
+            if (this.selectedSession.courseCode.trim().length > 0) {
+              Button('复制课程代码')
+                .height(28)
+                .fontSize(11.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.store.colors.accent)
+                .backgroundColor(this.store.colors.accentSoft)
+                .border({ width: 0.7, color: this.store.colors.gridLine })
+                .borderRadius(14)
+                .padding({ left: 10, right: 10 })
+                .margin({ right: 8, bottom: 8 })
+                .clickEffect(ShuYoMotion.snappyClick)
+                .onClick(() => {
+                  if (this.selectedSession !== undefined) {
+                    this.copyDetailField('课程代码', this.selectedSession.courseCode);
+                  }
+                })
+            }
+
+            if (this.selectedSession.teacherName.trim().length > 0) {
+              Button('复制教师')
+                .height(28)
+                .fontSize(11.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.store.colors.accent)
+                .backgroundColor(this.store.colors.accentSoft)
+                .border({ width: 0.7, color: this.store.colors.gridLine })
+                .borderRadius(14)
+                .padding({ left: 10, right: 10 })
+                .margin({ right: 8, bottom: 8 })
+                .clickEffect(ShuYoMotion.snappyClick)
+                .onClick(() => {
+                  if (this.selectedSession !== undefined) {
+                    this.copyDetailField('授课教师', this.selectedSession.teacherName);
+                  }
+                })
+            }
+
+            if (this.selectedSession.location.trim().length > 0) {
+              Button('复制上课地点')
+                .height(28)
+                .fontSize(11.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.store.colors.accent)
+                .backgroundColor(this.store.colors.accentSoft)
+                .border({ width: 0.7, color: this.store.colors.gridLine })
+                .borderRadius(14)
+                .padding({ left: 10, right: 10 })
+                .margin({ right: 8, bottom: 8 })
+                .clickEffect(ShuYoMotion.snappyClick)
+                .onClick(() => {
+                  if (this.selectedSession !== undefined) {
+                    this.copyDetailField('上课地点', this.getSessionLocationText(this.selectedSession));
+                  }
+                })
+            }
+
+            Button('复制全部')
+              .height(28)
+              .fontSize(11.5)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.store.colors.signageBoxText)
+              .backgroundColor(this.store.colors.signageBoxBg)
+              .borderRadius(14)
+              .padding({ left: 10, right: 10 })
+              .margin({ right: 8, bottom: 8 })
+              .clickEffect(ShuYoMotion.snappyClick)
+              .onClick(() => {
+                if (this.selectedSession !== undefined) {
+                  this.copyDetailField('课程信息', this.buildFullSessionCopyText(this.selectedSession));
+                }
+              })
+          }
+          .width('100%')
+
+          Column({ space: 10 }) {
+            // 上课时间
+            Row({ space: 8 }) {
+              Text('上课时间')
+                .width(68)
+                .fontSize(13)
+                .fontColor(this.store.colors.textTertiary)
+              Text(this.getSessionTimeText(this.selectedSession))
+                .layoutWeight(1)
+                .fontSize(14)
+                .fontColor(this.store.colors.textPrimary)
+              Button('复制')
+                .height(24)
+                .fontSize(11)
+                .fontColor(this.store.colors.accent)
+                .backgroundColor(this.store.colors.surface)
+                .border({ width: 0.6, color: this.store.colors.gridLine })
+                .borderRadius(6)
+                .padding({ left: 8, right: 8 })
+                .flexShrink(0)
+                .onClick(() => {
+                  if (this.selectedSession !== undefined) {
+                    this.copyDetailField('上课时间', this.getSessionTimeText(this.selectedSession));
+                  }
+                })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            // 上课地点（含复制 + 直达地图）
+            Row({ space: 8 }) {
+              Text('上课地点')
+                .width(68)
+                .fontSize(13)
+                .fontColor(this.store.colors.textTertiary)
+              Text(this.getSessionLocationText(this.selectedSession))
+                .layoutWeight(1)
+                .fontSize(14)
+                .fontColor(this.store.colors.textPrimary)
+              if (this.selectedSession.location.trim().length > 0) {
+                Button('复制')
+                  .height(24)
+                  .fontSize(11)
+                  .fontColor(this.store.colors.accent)
+                  .backgroundColor(this.store.colors.surface)
+                  .border({ width: 0.6, color: this.store.colors.gridLine })
+                  .borderRadius(6)
+                  .padding({ left: 8, right: 8 })
+                  .flexShrink(0)
+                  .onClick(() => {
+                    if (this.selectedSession !== undefined) {
+                      this.copyDetailField('上课地点', this.getSessionLocationText(this.selectedSession));
+                    }
+                  })
+                Button('地图')
+                  .height(24)
+                  .fontSize(11)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor('#FFFFFF')
+                  .backgroundColor(this.badgeOf(this.selectedSession).campusColor)
+                  .borderRadius(6)
+                  .padding({ left: 8, right: 8 })
+                  .flexShrink(0)
+                  .onClick(() => {
+                    if (this.selectedSession !== undefined) {
+                      const target = this.selectedSession;
+                      this.showDetailSheet = false;
+                      this.openMapForSession(target);
+                    }
+                  })
               }
-            })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
 
-          Button('删除')
-            .width(96)
-            .height(42)
-            .fontSize(14)
-            .fontColor(this.store.colors.onDanger)
-            .backgroundColor(this.store.colors.danger)
-            .borderRadius(12)
-            .onClick(() => {
-              if (this.selectedSession !== undefined) {
-                this.store.deleteCourseSession(this.selectedSession.id);
-                this.showDetailSheet = false;
-                this.getUIContext().getPromptAction().showToast({ message: '已删除该课程安排' });
+            // 授课教师
+            Row({ space: 8 }) {
+              Text('授课教师')
+                .width(68)
+                .fontSize(13)
+                .fontColor(this.store.colors.textTertiary)
+              Text(this.selectedSession.teacherName.length > 0 ? this.selectedSession.teacherName : '未指定')
+                .layoutWeight(1)
+                .fontSize(14)
+                .fontColor(this.store.colors.textPrimary)
+              if (this.selectedSession.teacherName.trim().length > 0) {
+                Button('复制')
+                  .height(24)
+                  .fontSize(11)
+                  .fontColor(this.store.colors.accent)
+                  .backgroundColor(this.store.colors.surface)
+                  .border({ width: 0.6, color: this.store.colors.gridLine })
+                  .borderRadius(6)
+                  .padding({ left: 8, right: 8 })
+                  .flexShrink(0)
+                  .onClick(() => {
+                    if (this.selectedSession !== undefined) {
+                      this.copyDetailField('授课教师', this.selectedSession.teacherName);
+                    }
+                  })
               }
-            })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            // 上课周次
+            Row({ space: 8 }) {
+              Text('上课周次')
+                .width(68)
+                .fontSize(13)
+                .fontColor(this.store.colors.textTertiary)
+              Text(this.selectedSession.weekText.length > 0 ? this.selectedSession.weekText : '全学期')
+                .layoutWeight(1)
+                .fontSize(14)
+                .fontColor(this.store.colors.textPrimary)
+              Button('复制')
+                .height(24)
+                .fontSize(11)
+                .fontColor(this.store.colors.accent)
+                .backgroundColor(this.store.colors.surface)
+                .border({ width: 0.6, color: this.store.colors.gridLine })
+                .borderRadius(6)
+                .padding({ left: 8, right: 8 })
+                .flexShrink(0)
+                .onClick(() => {
+                  if (this.selectedSession !== undefined) {
+                    const weekLabel = this.selectedSession.weekText.length > 0 ? this.selectedSession.weekText : '全学期';
+                    this.copyDetailField('上课周次', weekLabel);
+                  }
+                })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            // 课程代码
+            if (this.selectedSession.courseCode.length > 0) {
+              Row({ space: 8 }) {
+                Text('课程代码')
+                  .width(68)
+                  .fontSize(13)
+                  .fontColor(this.store.colors.textTertiary)
+                Text(this.selectedSession.courseCode)
+                  .layoutWeight(1)
+                  .fontSize(14)
+                  .fontFeature('"tnum" 1')
+                  .fontColor(this.store.colors.textPrimary)
+                Button('复制')
+                  .height(24)
+                  .fontSize(11)
+                  .fontColor(this.store.colors.accent)
+                  .backgroundColor(this.store.colors.surface)
+                  .border({ width: 0.6, color: this.store.colors.gridLine })
+                  .borderRadius(6)
+                  .padding({ left: 8, right: 8 })
+                  .flexShrink(0)
+                  .onClick(() => {
+                    if (this.selectedSession !== undefined) {
+                      this.copyDetailField('课程代码', this.selectedSession.courseCode);
+                    }
+                  })
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+            }
+
+            // 教学班号（若有）
+            if (this.selectedSession.teachingClassId.length > 0) {
+              Row({ space: 8 }) {
+                Text('教学班号')
+                  .width(68)
+                  .fontSize(13)
+                  .fontColor(this.store.colors.textTertiary)
+                Text(this.selectedSession.teachingClassId)
+                  .layoutWeight(1)
+                  .fontSize(14)
+                  .fontFeature('"tnum" 1')
+                  .fontColor(this.store.colors.textPrimary)
+                Button('复制')
+                  .height(24)
+                  .fontSize(11)
+                  .fontColor(this.store.colors.accent)
+                  .backgroundColor(this.store.colors.surface)
+                  .border({ width: 0.6, color: this.store.colors.gridLine })
+                  .borderRadius(6)
+                  .padding({ left: 8, right: 8 })
+                  .flexShrink(0)
+                  .onClick(() => {
+                    if (this.selectedSession !== undefined) {
+                      this.copyDetailField('教学班号', this.selectedSession.teachingClassId);
+                    }
+                  })
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+            }
+
+            // 学分
+            if (this.selectedSession.credit.length > 0) {
+              Row({ space: 8 }) {
+                Text('学分')
+                  .width(68)
+                  .fontSize(13)
+                  .fontColor(this.store.colors.textTertiary)
+                Text(this.selectedSession.credit)
+                  .layoutWeight(1)
+                  .fontSize(14)
+                  .fontFeature('"tnum" 1')
+                  .fontColor(this.store.colors.textPrimary)
+                Button('复制')
+                  .height(24)
+                  .fontSize(11)
+                  .fontColor(this.store.colors.accent)
+                  .backgroundColor(this.store.colors.surface)
+                  .border({ width: 0.6, color: this.store.colors.gridLine })
+                  .borderRadius(6)
+                  .padding({ left: 8, right: 8 })
+                  .flexShrink(0)
+                  .onClick(() => {
+                    if (this.selectedSession !== undefined) {
+                      this.copyDetailField('学分', this.selectedSession.credit);
+                    }
+                  })
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+            }
+
+            // 备注
+            if (this.selectedSession.note.length > 0) {
+              Row({ space: 8 }) {
+                Text('备注')
+                  .width(68)
+                  .fontSize(13)
+                  .fontColor(this.store.colors.textTertiary)
+                Text(this.selectedSession.note)
+                  .layoutWeight(1)
+                  .fontSize(14)
+                  .fontColor(this.store.colors.textPrimary)
+                Button('复制')
+                  .height(24)
+                  .fontSize(11)
+                  .fontColor(this.store.colors.accent)
+                  .backgroundColor(this.store.colors.surface)
+                  .border({ width: 0.6, color: this.store.colors.gridLine })
+                  .borderRadius(6)
+                  .padding({ left: 8, right: 8 })
+                  .flexShrink(0)
+                  .onClick(() => {
+                    if (this.selectedSession !== undefined) {
+                      this.copyDetailField('备注', this.selectedSession.note);
+                    }
+                  })
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+            }
+          }
+          .width('100%')
+          .padding(14)
+          .borderRadius(14)
+          .backgroundColor(this.store.colors.surfaceAlt)
+
+          Row({ space: 12 }) {
+            Button('编辑课程')
+              .layoutWeight(1)
+              .height(42)
+              .fontSize(14)
+              .fontColor(this.store.colors.onAccent)
+              .backgroundColor(this.store.colors.accent)
+              .borderRadius(12)
+              .onClick(() => {
+                if (this.selectedSession !== undefined) {
+                  this.openEditCourse(this.selectedSession.id, this.selectedSession.weekday);
+                }
+              })
+
+            Button('删除')
+              .width(96)
+              .height(42)
+              .fontSize(14)
+              .fontColor(this.store.colors.onDanger)
+              .backgroundColor(this.store.colors.danger)
+              .borderRadius(12)
+              .onClick(() => {
+                if (this.selectedSession !== undefined) {
+                  this.store.deleteCourseSession(this.selectedSession.id);
+                  this.showDetailSheet = false;
+                  this.getUIContext().getPromptAction().showToast({ message: '已删除该课程安排' });
+                }
+              })
+          }
+          .width('100%')
         }
-        .width('100%')
       }
+      .width('100%')
+      .padding({ left: 20, right: 20, top: 8, bottom: 28 })
+      .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
     .height('100%')
-    .padding({ left: 20, right: 20, top: 8, bottom: 28 })
-    .alignItems(HorizontalAlign.Start)
+    .align(Alignment.TopStart)
     .backgroundColor(Color.Transparent)
-  }
-
-  @Builder
-  private detailRow(label: string, val: string) {
-    Row({ space: 10 }) {
-      Text(label)
-        .width(72)
-        .fontSize(13)
-        .fontColor(this.store.colors.textTertiary)
-      Text(val)
-        .layoutWeight(1)
-        .fontSize(14)
-        .fontColor(this.store.colors.textPrimary)
-    }
-    .width('100%')
-    .alignItems(VerticalAlign.Top)
   }
 
   build() {
     Column({ space: 8 }) {
-      // Top Header
+      // 顶部 Solari 机械发车控制头（W | 0 | 8 三格独立彩色翻页槽）
       Row({ space: 6 }) {
-        Column({ space: 2 }) {
-          Row({ space: 6 }) {
-            Text(`第 ${this.store.currentWeek} 周`)
-              .fontSize(20)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.store.colors.textPrimary)
+        Column({ space: 3 }) {
+          Row({ space: 4 }) {
+            Button({ type: ButtonType.Normal }) {
+              SymbolGlyph($r('sys.symbol.chevron_left'))
+                .fontSize(14)
+                .minFontScale(1)
+                .constraintSize({ minWidth: 14, minHeight: 14 })
+                .fontColor([this.store.colors.textPrimary])
+            }
+            .width(24)
+            .height(32)
+            .borderRadius(4)
+            .backgroundColor(this.store.colors.surfaceAlt)
+            .border({ width: 0.7, color: this.store.colors.gridLine })
+            .enabled(this.store.currentWeek > 1)
+            .clickEffect(ShuYoMotion.snappyClick)
+            .onClick(() => {
+              this.selectWeekWithFlip(this.store.currentWeek - 1);
+            })
+
+            ShuYoSolariCharFlap({
+              charText: 'W',
+              flapBg: this.isExamWeek() ? this.store.colors.alertBannerBg : this.store.colors.accent,
+              flapTextColor: this.isExamWeek() ? this.store.colors.alertBannerText : '#FFFFFF',
+              flapWidth: 24,
+              flapHeight: 32,
+              fontSize: 14,
+              delayMs: 0,
+              replayTrigger: this.tabReplayToken
+            })
+            ShuYoSolariCharFlap({
+              charText: this.weekDigit(0),
+              flapBg: this.isExamWeek() ? this.store.colors.alertBannerBg : this.store.colors.signageBoxBg,
+              flapTextColor: this.isExamWeek() ? this.store.colors.alertBannerText : this.store.colors.signageBoxText,
+              flapWidth: 24,
+              flapHeight: 32,
+              fontSize: 17,
+              delayMs: 35,
+              replayTrigger: this.tabReplayToken
+            })
+            ShuYoSolariCharFlap({
+              charText: this.weekDigit(1),
+              flapBg: this.isExamWeek() ? this.store.colors.alertBannerBg : this.store.colors.signageBoxBg,
+              flapTextColor: this.isExamWeek() ? this.store.colors.alertBannerText : this.store.colors.signageBoxText,
+              flapWidth: 24,
+              flapHeight: 32,
+              fontSize: 17,
+              delayMs: 75,
+              replayTrigger: this.tabReplayToken
+            })
+
+            Button({ type: ButtonType.Normal }) {
+              SymbolGlyph($r('sys.symbol.chevron_right'))
+                .fontSize(14)
+                .minFontScale(1)
+                .constraintSize({ minWidth: 14, minHeight: 14 })
+                .fontColor([this.store.colors.textPrimary])
+            }
+            .width(24)
+            .height(32)
+            .borderRadius(4)
+            .backgroundColor(this.store.colors.surfaceAlt)
+            .border({ width: 0.7, color: this.store.colors.gridLine })
+            .enabled(this.store.currentWeek < this.store.getEffectiveMaxWeek())
+            .clickEffect(ShuYoMotion.snappyClick)
+            .onClick(() => {
+              this.selectWeekWithFlip(this.store.currentWeek + 1);
+            })
 
             if (this.isViewingActualWeek()) {
               Text('本周')
-                .fontSize(10)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.store.colors.onAccent)
-                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                .borderRadius(8)
-                .backgroundColor(this.store.colors.accent)
-            } else {
-              Text('回本周')
-                .fontSize(10)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.store.colors.accent)
-                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                .borderRadius(8)
-                .backgroundColor(this.store.colors.accentSoft)
-                .onClick(() => {
-                  this.store.setCurrentWeek(this.store.computeActualCurrentWeek());
-                })
-            }
-
-            if (this.isExamWeek()) {
-              Text('考试周')
-                .fontSize(10)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.store.colors.warning)
-                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                .borderRadius(8)
-                .backgroundColor(this.store.colors.surfaceAlt)
+                .fontSize(9.5)
+                .fontWeight(FontWeight.Bold)
+                .fontColor('#FFFFFF')
+                .padding({ left: 5, right: 5, top: 2, bottom: 2 })
+                .borderRadius(4)
+                .backgroundColor(this.store.colors.transitTeal)
             }
           }
+          .alignItems(VerticalAlign.Center)
 
           Text(this.getSubtitleSummary())
-            .fontSize(11)
+            .fontSize(10.5)
             .fontColor(this.store.colors.textTertiary)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -697,29 +1171,64 @@ export struct AcademicScheduleView {
         systemMaterial: ShuYoGlass.sheetMaterial()
       })
 
-      // Week Selector Strip + Exam Query Entry
-      Row({ space: 8 }) {
+      // 莫斯科站序风格周次条 + 考试周暖黄警示 + 大阪 U 形弯箭头「回本周」
+      Row({ space: 6 }) {
+        if (!this.isViewingActualWeek()) {
+          Button() {
+            Row({ space: 3 }) {
+              ShuYoKineticArrow({
+                arrowColor: this.store.colors.signageBoxText,
+                arrowSize: 15,
+                variant: 'uturn'
+              })
+              Text('本周')
+                .fontSize(11)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.store.colors.signageBoxText)
+            }
+          }
+          .height(28)
+          .padding({ left: 8, right: 8 })
+          .borderRadius(6)
+          .backgroundColor(this.store.colors.signageBoxBg)
+          .margin({ left: 16 })
+          .clickEffect(ShuYoMotion.snappyClick)
+          .onClick(() => {
+            const actual = this.store.getRawActualWeek();
+            this.selectWeekWithFlip(actual);
+          })
+        }
+
         Scroll() {
           Row({ space: 6 }) {
             ForEach(this.weekNumbersList, (w: number, idx: number) => {
-              Button(`第${w}周`)
-                .height(28)
-                .fontSize(12)
-                .fontColor(this.getWeekChipText(w))
-                .backgroundColor(this.getWeekChipBg(w))
-                .borderRadius(14)
-                .padding({ left: 10, right: 10 })
-                .onClick(() => {
-                  this.store.setCurrentWeek(w);
-                })
+              Column({ space: 2 }) {
+                Button(ShuYoSignageHelpers.formatWeekCode(w))
+                  .height(26)
+                  .fontSize(11)
+                  .fontWeight(this.store.currentWeek === w ? FontWeight.Bold : FontWeight.Medium)
+                  .fontColor(this.getWeekChipText(w))
+                  .backgroundColor(this.getWeekChipBg(w))
+                  .borderRadius(5)
+                  .padding({ left: 9, right: 9 })
+                  .clickEffect(ShuYoMotion.snappyClick)
+                  .onClick(() => {
+                    this.selectWeekWithFlip(w);
+                  })
+                Circle()
+                  .width(4)
+                  .height(4)
+                  .fill(this.store.getRawActualWeek() === w ? this.store.colors.transitTeal : Color.Transparent)
+              }
+              .alignItems(HorizontalAlign.Center)
             }, (w: number, idx: number): string => `week-${w}-${this.store.getEffectiveMaxWeek()}`)
           }
-          .padding({ left: 16, right: 4 })
+          .padding({ left: this.isViewingActualWeek() ? 16 : 2, right: 4 })
         }
         .scrollable(ScrollDirection.Horizontal)
         .scrollBar(BarState.Off)
         .layoutWeight(1)
-        .height(32)
+        .height(34)
 
         Button() {
           Row({ space: 4 }) {
@@ -729,17 +1238,17 @@ export struct AcademicScheduleView {
               .constraintSize({ minWidth: 16, minHeight: 16 })
               .flexShrink(0)
               .fontColor([this.store.colors.accent])
-            Text('考试查询')
+            Text('考场')
               .fontSize(11)
-              .fontWeight(FontWeight.Medium)
+              .fontWeight(FontWeight.Bold)
               .fontColor(this.store.colors.accent)
           }
         }
         .height(28)
-        .padding({ left: 10, right: 10 })
+        .padding({ left: 9, right: 9 })
         .backgroundColor(this.store.colors.accentSoft)
-        .border({ width: 0.8, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
-        .borderRadius(14)
+        .border({ width: 0.8, color: this.store.colors.gridLine })
+        .borderRadius(6)
         .margin({ right: 16 })
         .clickEffect(ShuYoMotion.snappyClick)
         .onClick(() => {
@@ -748,6 +1257,21 @@ export struct AcademicScheduleView {
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
+
+      if (this.isExamWeek()) {
+        Row() {
+          ShuYoTransitAlertBanner({
+            title: `当前为第 ${this.store.currentWeek} 周（考试周）`,
+            subtitle: '请核对考场教室号与座位号',
+            actionLabel: '查考场',
+            onActionTap: () => {
+              this.navStack.pushDestination({ name: 'ExamSchedulePage' });
+            }
+          })
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16 })
+      }
 
       // 学期课表切换小提示
       if (this.showTermSwitchTip) {
@@ -946,7 +1470,10 @@ export struct AcademicScheduleView {
               .backgroundColor(this.getDayTabBg(dayNum))
               .borderRadius(10)
               .onClick(() => {
-                this.selectedDayFilter = dayNum;
+                if (this.selectedDayFilter !== dayNum) {
+                  this.selectedDayFilter = dayNum;
+                  this.dayFlipToken++;
+                }
               })
           }, (dayNum: number, idx: number): string => `daybtn-${dayNum}`)
         }
@@ -956,73 +1483,50 @@ export struct AcademicScheduleView {
         List({ space: 10 }) {
           ForEach(this.getSessionsForDay(this.selectedDayFilter), (s: ShuYoCourseSession, idx: number) => {
             ListItem() {
-              Row({ space: 12 }) {
-                Column()
-                  .width(5)
-                  .height(44)
-                  .borderRadius(3)
-                  .backgroundColor(ShuYoThemes.courseColorFor(s.courseName))
-                Column({ space: 3 }) {
-                  Text(s.courseName)
-                    .fontSize(15)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor(this.store.colors.textPrimary)
-                  Text(`${s.location.length > 0 ? s.location : '待定教室'} · ${s.teacherName}`)
-                    .fontSize(12)
-                    .fontColor(this.store.colors.textTertiary)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+              ShuYoSolariDayRowFlap({
+                session: s,
+                courseColor: ShuYoThemes.courseColorFor(s.courseName),
+                roomCode: this.badgeOf(s).code,
+                campusColor: this.badgeOf(s).campusColor,
+                periodTime: ShuYoConstants.getPeriodTimeText(s.startSection, s.endSection),
+                cascadeDelayMs: idx * 48,
+                animateOnAppear: this.weekFlipToken > 0 || this.dayFlipToken > 0 || this.tabReplayToken > 0,
+                replayTrigger: this.tabReplayToken,
+                onCardTap: () => {
+                  this.selectedSession = s;
+                  this.showDetailSheet = true;
+                },
+                onRoomTap: () => {
+                  this.openMapForSession(s);
                 }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1)
-
-                Column({ space: 2 }) {
-                  Text(`第${s.startSection}-${s.endSection}节`)
-                    .fontSize(12)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.store.colors.accent)
-                  Text(ShuYoConstants.getPeriodTimeText(s.startSection, s.endSection))
-                    .fontSize(11)
-                    .fontColor(this.store.colors.textMuted)
-                }
-                .alignItems(HorizontalAlign.End)
-              }
-              .width('100%')
-              .padding(14)
-              .borderRadius(14)
-              .backgroundColor(this.store.colors.surface)
-              .border({ width: 1, color: this.store.colors.border })
-              .onClick(() => {
-                this.selectedSession = s;
-                this.showDetailSheet = true;
               })
             }
-          }, (s: ShuYoCourseSession): string => `list-${s.id}-${this.store.currentWeek}`)
+          }, (s: ShuYoCourseSession): string => `list-${s.id}-${this.selectedDayFilter}-${this.store.currentWeek}-${this.weekFlipToken}-${this.dayFlipToken}`)
         }
         .width('100%')
         .layoutWeight(1)
         .padding({ left: 16, right: 16, bottom: 94 })
       } else {
-        // 7-day Timetable Grid Header with actual calendar dates
-        Row() {
+        // 7 列星期日期 Solari 机械翻页顶栏
+        Row({ space: 3 }) {
           Text('节')
-            .width(38)
-            .fontSize(11)
+            .width(32)
+            .fontSize(10.5)
+            .fontWeight(FontWeight.Bold)
             .textAlign(TextAlign.Center)
             .fontColor(this.store.colors.textMuted)
-          ForEach(this.weekDayHeaders, (hdr: ShuYoScheduleDayHeader) => {
-            Column({ space: 1 }) {
-              Text(hdr.weekdayLabel)
-                .fontSize(12)
-                .fontWeight(hdr.isToday ? FontWeight.Bold : FontWeight.Medium)
-                .fontColor(hdr.isToday ? this.store.colors.accent : this.store.colors.textSecondary)
-              Text(hdr.dateLabel)
-                .fontSize(9)
-                .fontColor(hdr.isToday ? this.store.colors.accent : this.store.colors.textMuted)
+          ForEach(this.weekdayNumbers, (dayNum: number, idx: number) => {
+            Column() {
+              ShuYoSolariDateFlap({
+                weekdayLabel: ShuYoConstants.weekdayLabels[dayNum - 1],
+                dateLabel: this.getHeaderDayDateLabel(dayNum),
+                isToday: this.isTodayCell(dayNum),
+                flipToken: this.weekFlipToken + this.tabReplayToken,
+                cascadeDelayMs: idx * 32
+              })
             }
             .layoutWeight(1)
-            .alignItems(HorizontalAlign.Center)
-          }, (hdr: ShuYoScheduleDayHeader): string => `hdr-${hdr.dayNum}`)
+          }, (dayNum: number): string => `hdr-day-${dayNum}`)
         }
         .width('100%')
         .padding({ left: 6, right: 6, top: 4, bottom: 4 })
@@ -1058,55 +1562,41 @@ export struct AcademicScheduleView {
               // 7 Day Columns
               ForEach(this.weekdayNumbers, (dayNum: number) => {
                 Stack({ alignContent: Alignment.TopStart }) {
-                  // Background grid cells
+                  // Solari 机械暗槽底板（每格精简为单 Row 并开启列级 renderGroup，立砍 168 节点）
                   Column() {
                     ForEach(this.sectionNumbers, (sec: number) => {
                       Row()
                         .width('100%')
                         .height(this.rowHeight)
-                        .border({ width: { bottom: 0.5, right: 0.5 }, color: this.store.colors.border })
+                        .backgroundColor(this.store.colors.isDark ? '#0B0F14' : '#F4F6FA')
+                        .border({ width: { bottom: 0.6, right: 0.6 }, color: this.store.colors.gridLine })
                     }, (sec: number): string => `bg-${dayNum}-${sec}`)
                   }
                   .width('100%')
+                  .renderGroup(true)
 
-                  // Course Blocks
+                  // 彩色 Solari 课程翻页叶片（仅在切周时触发二维对角线级联 3D 翻叶，首帧零延迟）
                   ForEach(this.getSessionsForDay(dayNum), (session: ShuYoCourseSession) => {
-                    Column({ space: 2 }) {
-                      Text(session.courseName)
-                        .fontSize(this.win.isWideScreen ? 12 : 10)
-                        .fontWeight(FontWeight.Bold)
-                        .fontColor('#FFFFFF')
-                        .maxLines(3)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      if (session.location.length > 0) {
-                        Text(session.location)
-                          .fontSize(this.win.isWideScreen ? 10 : 9)
-                          .fontColor('#FFFFFF')
-                          .opacity(0.92)
-                          .maxLines(2)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      }
+                    Column() {
+                      ShuYoSolariCourseFlap({
+                        courseName: session.courseName,
+                        roomCode: this.badgeOf(session).code,
+                        courseColor: ShuYoThemes.courseColorFor(session.courseName),
+                        flapHeight: this.getCardHeight(session),
+                        cascadeDelayMs: dayNum * 30 + session.startSection * 10,
+                        animateOnAppear: this.weekFlipToken > 0 || this.tabReplayToken > 0,
+                        replayTrigger: this.tabReplayToken,
+                        onFlapTap: () => {
+                          this.selectedSession = session;
+                          this.showDetailSheet = true;
+                        }
+                      })
                     }
                     .width('94%')
                     .height(this.getCardHeight(session))
                     .margin({ left: '3%' })
                     .position({ x: 0, y: this.getCardTop(session) })
-                    .padding(4)
-                    .borderRadius(8)
-                    .backgroundColor(ShuYoThemes.courseColorFor(session.courseName))
-                    .shadow(ShadowStyle.OUTER_DEFAULT_XS)
-                    .alignItems(HorizontalAlign.Start)
-                    .clickEffect(ShuYoMotion.snappyClick)
-                    .transition(
-                      TransitionEffect.OPACITY
-                        .combine(TransitionEffect.scale({ x: 0.94, y: 0.94 }))
-                        .animation({ duration: 220, curve: ShuYoMotion.springCurve })
-                    )
-                    .onClick(() => {
-                      this.selectedSession = session;
-                      this.showDetailSheet = true;
-                    })
-                  }, (session: ShuYoCourseSession): string => `blk-${session.id}-${session.weekday}-${session.startSection}-${this.store.currentWeek}`)
+                  }, (session: ShuYoCourseSession): string => `blk-${session.id}-${session.weekday}-${session.startSection}-${this.store.currentWeek}-${this.weekFlipToken}`)
                 }
                 .layoutWeight(1)
                 .height(this.rowHeight * 12)
