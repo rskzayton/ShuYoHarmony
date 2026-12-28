@@ -22,6 +22,7 @@ struct Index {
   @Local navStack: NavPathStack = new NavPathStack();
   @Local selectedSystemOnboard: ShuYoCampusSystem = ShuYoCampusSystem.UNDERGRADUATE;
   @Local onboardPrivacyChecked: boolean = false;
+  @Local showV092ThemeNotice: boolean = false;
   @Local mountedHome: boolean = true;
   @Local mountedRate: boolean = false;
   @Local mountedProgress: boolean = false;
@@ -43,6 +44,9 @@ struct Index {
         this.store.switchToScheduleTab();
       }
       this.markTabMounted(this.getActiveTabId());
+      if (!this.store.hasSeenV092ThemeNotice) {
+        this.showV092ThemeNotice = true;
+      }
     } catch (err) {
       hilog.error(0x5348, 'ShuYo', 'Index aboutToAppear error: %{public}s', JSON.stringify(err));
       this.store.ensureSafeFallbackInitialized();
@@ -684,8 +688,109 @@ struct Index {
     .animation({ duration: this.store.reducedMotion ? 120 : 260, curve: ShuYoMotion.snappySpring })
   }
 
+  @Builder
+  private renderV092ThemeNoticeOverlay() {
+    Stack({ alignContent: Alignment.Center }) {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#73000000')
+        .onClick(() => {
+          // 强制用户通过「确认」或「切换主题」按钮关闭
+        })
+
+      Column({ space: 0 }) {
+        ShuYoStationAmbientBar({ barHeight: 4 })
+
+        Column({ space: 14 }) {
+          Row({ space: 8 }) {
+            ShuYoRoomBoxBadge({
+              text: 'v0.9.2',
+              sizeMode: 'compact',
+              accentStripeColor: '#1A5FD0'
+            })
+            Text('新版新主题')
+              .fontSize(19)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.store.colors.textPrimary)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+
+          Text('本版为新尝试的 SHU TRANSIT OS 数字导视主题，灵感源于莫斯科地铁与大阪轨道交通，并融合上海地铁、圣彼得堡/北京地铁配色以及 Solari 翻页屏、列车进站动效等其他交通元素。\n\n欢迎对新主题和风格提出更多改良建议！')
+            .fontSize(13.5)
+            .lineHeight(21)
+            .fontColor(this.store.colors.textSecondary)
+            .width('100%')
+
+          Row({ space: 10 }) {
+            Button('切换主题')
+              .layoutWeight(1)
+              .height(42)
+              .fontSize(14)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#FFFFFF')
+              .backgroundColor('#D0312D')
+              .borderRadius(9)
+              .clickEffect(ShuYoMotion.lightClick)
+              .onClick(() => {
+                this.showV092ThemeNotice = false;
+                this.store.markV092ThemeNoticeSeen();
+                if (this.store.hasCompletedOnboarding) {
+                  this.navStack.pushDestination({ name: 'SettingsPage' }).catch(() => {});
+                } else {
+                  this.store.setTheme('blue_light');
+                  try {
+                    this.getUIContext().getPromptAction().showToast({
+                      message: '已切换为经典蓝主题，完成引导后可在「设置与外观」随时调整'
+                    });
+                  } catch (_err) {
+                    // 忽略提示异常
+                  }
+                }
+              })
+
+            Button('确认')
+              .layoutWeight(1)
+              .height(42)
+              .fontSize(14)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#FFFFFF')
+              .backgroundColor('#1A5FD0')
+              .borderRadius(9)
+              .clickEffect(ShuYoMotion.lightClick)
+              .onClick(() => {
+                this.showV092ThemeNotice = false;
+                this.store.markV092ThemeNoticeSeen();
+              })
+          }
+          .width('100%')
+          .margin({ top: 4 })
+        }
+        .width('100%')
+        .padding({ left: 18, right: 18, top: 16, bottom: 18 })
+        .alignItems(HorizontalAlign.Start)
+      }
+      .width('86%')
+      .constraintSize({ maxWidth: 380 })
+      .borderRadius(14)
+      .backgroundColor(this.store.colors.surface)
+      .border({ width: 1, color: this.store.colors.gridLine })
+      .clip(true)
+      .shadow({
+        radius: 28,
+        color: '#4D000000',
+        offsetX: 0,
+        offsetY: 10
+      })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
   build() {
-    Navigation(this.navStack) {
+    Stack() {
+      Navigation(this.navStack) {
       if (!this.store.hasCompletedOnboarding) {
         this.renderOnboarding()
       } else {
@@ -755,10 +860,17 @@ struct Index {
         .backgroundColor(this.store.colors.background)
       }
     }
-    .mode(NavigationMode.Stack)
-    .hideTitleBar(true)
+      .mode(NavigationMode.Stack)
+      .hideTitleBar(true)
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.store.colors.background)
+
+      if (this.showV092ThemeNotice) {
+        this.renderV092ThemeNoticeOverlay()
+      }
+    }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.store.colors.background)
   }
 }

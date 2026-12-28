@@ -53,6 +53,7 @@ export class ShuYoAppStore {
   private static readonly keyFollowSystem: string = 'shuyo_follow_system';
   private static readonly keyReducedMotion: string = 'shuyo_reduced_motion';
   private static readonly keyShowerLowBalanceAlert: string = 'shuyo_shower_low_balance_alert';
+  private static readonly keySeenThemeNoticeV092: string = 'shuyo_seen_theme_notice_v092';
   private static readonly keyUseWebVpn: string = 'shuyo_use_webvpn';
   private static readonly keyHomeLayout: string = 'shuyo_home_layout_v1';
   private static readonly keyCollections: string = 'shuyo_schedule_collections_v1';
@@ -80,6 +81,7 @@ export class ShuYoAppStore {
   @Trace followSystemTheme: boolean = false;
   @Trace reducedMotion: boolean = false;
   @Trace showerLowBalanceAlertEnabled: boolean = true;
+  @Trace hasSeenV092ThemeNotice: boolean = false;
   @Trace systemIsDark: boolean = false;
   @Trace isAppForeground: boolean = NativeSystemService.isAppForeground();
   private hasRegisteredForegroundListener: boolean = false;
@@ -343,6 +345,7 @@ export class ShuYoAppStore {
       this.followSystemTheme = PreferencesService.getBoolean(ShuYoAppStore.keyFollowSystem, false);
       this.reducedMotion = PreferencesService.getBoolean(ShuYoAppStore.keyReducedMotion, false);
       this.showerLowBalanceAlertEnabled = PreferencesService.getBoolean(ShuYoAppStore.keyShowerLowBalanceAlert, true);
+      this.hasSeenV092ThemeNotice = PreferencesService.getBoolean(ShuYoAppStore.keySeenThemeNoticeV092, false);
       this.useWebVpn = PreferencesService.getBoolean(ShuYoAppStore.keyUseWebVpn, false);
       const sysRaw = PreferencesService.getString(ShuYoAppStore.keyCampusSystem, ShuYoCampusSystem.UNDERGRADUATE);
       this.campusSystem = sysRaw === ShuYoCampusSystem.GRADUATE
@@ -822,6 +825,11 @@ export class ShuYoAppStore {
   setShowerLowBalanceAlertEnabled(enabled: boolean): void {
     this.showerLowBalanceAlertEnabled = enabled;
     PreferencesService.setBoolean(ShuYoAppStore.keyShowerLowBalanceAlert, enabled);
+  }
+
+  markV092ThemeNoticeSeen(): void {
+    this.hasSeenV092ThemeNotice = true;
+    PreferencesService.setBoolean(ShuYoAppStore.keySeenThemeNoticeV092, true);
   }
 
   setUseWebVpn(enabled: boolean): void {
