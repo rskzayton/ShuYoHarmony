@@ -32,6 +32,12 @@ export interface ShuYoColorPalette {
   scheduleCourseFill: string;
   scheduleCourseText: string;
   scheduleCourseMetaText: string;
+  signageBoxBg: string;
+  signageBoxText: string;
+  alertBannerBg: string;
+  alertBannerText: string;
+  transitTeal: string;
+  gridLine: string;
 }
 
 export interface ShuYoThemeSpec {
@@ -41,8 +47,8 @@ export interface ShuYoThemeSpec {
 }
 
 export class ShuYoThemes {
-  static readonly defaultId: string = 'blue_light';
-  static readonly systemDarkId: string = 'default_dark';
+  static readonly defaultId: string = 'metro_day';
+  static readonly systemDarkId: string = 'metro_night';
 
   static readonly schedulePalette: string[] = [
     '#5DBA82',
@@ -64,6 +70,96 @@ export class ShuYoThemes {
   ];
 
   static readonly all: ShuYoThemeSpec[] = [
+    {
+      id: 'metro_day',
+      name: '数字导视 · 日间',
+      colors: {
+        isDark: false,
+        background: '#EFF2F7',
+        surface: '#FFFFFF',
+        surfaceAlt: '#E8ECF3',
+        surfaceMuted: '#DCE2EC',
+        border: '#D0D8E4',
+        borderStrong: '#AEB9CA',
+        textPrimary: '#0E1116',
+        textSecondary: '#313946',
+        textTertiary: '#5C6777',
+        textMuted: '#8590A2',
+        accent: '#1A5FD0',
+        accentAlt: '#0D9488',
+        accentSoft: '#E3EDFD',
+        largeAction: '#11151C',
+        onLargeAction: '#FFFFFF',
+        onAccent: '#FFFFFF',
+        onAccentSoft: '#0D3E8F',
+        navSelected: '#0E1116',
+        navUnselected: '#626E80',
+        selectedFill: '#11151C',
+        onSelectedFill: '#FFFFFF',
+        chipFill: '#E9EDF4',
+        chipBorder: '#CBD4E1',
+        danger: '#D0312D',
+        onDanger: '#FFFFFF',
+        warning: '#B45309',
+        success: '#15803D',
+        disabledFill: '#DFE5EE',
+        scheduleEmptyCell: '#E4E9F1',
+        scheduleCourseFill: '#FFFFFF',
+        scheduleCourseText: '#0E1116',
+        scheduleCourseMetaText: '#4F5A6B',
+        signageBoxBg: '#11151C',
+        signageBoxText: '#FFFFFF',
+        alertBannerBg: '#F5C400',
+        alertBannerText: '#111317',
+        transitTeal: '#14B8A6',
+        gridLine: '#D5DCE7'
+      }
+    },
+    {
+      id: 'metro_night',
+      name: '数字站台 · 暗夜',
+      colors: {
+        isDark: true,
+        background: '#07090C',
+        surface: '#11151C',
+        surfaceAlt: '#19202B',
+        surfaceMuted: '#222B38',
+        border: '#253040',
+        borderStrong: '#3A485C',
+        textPrimary: '#F4F7FB',
+        textSecondary: '#D0D8E4',
+        textTertiary: '#8E9BAE',
+        textMuted: '#637083',
+        accent: '#3B9EFF',
+        accentAlt: '#2DD4BF',
+        accentSoft: '#0E2640',
+        largeAction: '#F4F7FB',
+        onLargeAction: '#07090C',
+        onAccent: '#071526',
+        onAccentSoft: '#8EC5FF',
+        navSelected: '#F4F7FB',
+        navUnselected: '#7A8698',
+        selectedFill: '#F4F7FB',
+        onSelectedFill: '#0A0D12',
+        chipFill: '#161C25',
+        chipBorder: '#2C3747',
+        danger: '#F25C54',
+        onDanger: '#FFFFFF',
+        warning: '#F5C400',
+        success: '#34D399',
+        disabledFill: '#1D2430',
+        scheduleEmptyCell: '#1C232E',
+        scheduleCourseFill: '#F4F7FB',
+        scheduleCourseText: '#0B0D10',
+        scheduleCourseMetaText: '#475263',
+        signageBoxBg: '#F4F7FB',
+        signageBoxText: '#0A0D12',
+        alertBannerBg: '#F5C400',
+        alertBannerText: '#111317',
+        transitTeal: '#2DD4BF',
+        gridLine: '#232C3A'
+      }
+    },
     {
       id: 'blue_light',
       name: '浅色',
@@ -100,7 +196,13 @@ export class ShuYoThemes {
         scheduleEmptyCell: '#EBEBEB',
         scheduleCourseFill: '#FFFFFF',
         scheduleCourseText: '#202423',
-        scheduleCourseMetaText: '#59625D'
+        scheduleCourseMetaText: '#59625D',
+        signageBoxBg: '#1B2430',
+        signageBoxText: '#FFFFFF',
+        alertBannerBg: '#F5C400',
+        alertBannerText: '#111317',
+        transitTeal: '#14B8A6',
+        gridLine: '#E1E7EF'
       }
     },
     {
@@ -139,7 +241,13 @@ export class ShuYoThemes {
         scheduleEmptyCell: '#333D45',
         scheduleCourseFill: '#F0F4F7',
         scheduleCourseText: '#17202A',
-        scheduleCourseMetaText: '#435360'
+        scheduleCourseMetaText: '#435360',
+        signageBoxBg: '#F0F4F7',
+        signageBoxText: '#0D0D0D',
+        alertBannerBg: '#E5B800',
+        alertBannerText: '#111317',
+        transitTeal: '#2DD4BF',
+        gridLine: '#26313A'
       }
     },
     {
@@ -178,7 +286,13 @@ export class ShuYoThemes {
         scheduleEmptyCell: '#E6E8E3',
         scheduleCourseFill: '#FFFFFF',
         scheduleCourseText: '#202423',
-        scheduleCourseMetaText: '#59625D'
+        scheduleCourseMetaText: '#59625D',
+        signageBoxBg: '#1C221F',
+        signageBoxText: '#FFFFFF',
+        alertBannerBg: '#F2C100',
+        alertBannerText: '#161714',
+        transitTeal: '#1F9D85',
+        gridLine: '#DDDFDA'
       }
     },
     {
@@ -217,7 +331,13 @@ export class ShuYoThemes {
         scheduleEmptyCell: '#2B4039',
         scheduleCourseFill: '#EAF2EE',
         scheduleCourseText: '#14231F',
-        scheduleCourseMetaText: '#3B524A'
+        scheduleCourseMetaText: '#3B524A',
+        signageBoxBg: '#EAF2EE',
+        signageBoxText: '#071210',
+        alertBannerBg: '#E8BC1E',
+        alertBannerText: '#101412',
+        transitTeal: '#58C7B4',
+        gridLine: '#223730'
       }
     },
     {
@@ -256,7 +376,13 @@ export class ShuYoThemes {
         scheduleEmptyCell: '#4A4743',
         scheduleCourseFill: '#F4F0EC',
         scheduleCourseText: '#24201D',
-        scheduleCourseMetaText: '#5B524B'
+        scheduleCourseMetaText: '#5B524B',
+        signageBoxBg: '#F0EFED',
+        signageBoxText: '#101010',
+        alertBannerBg: '#E8B822',
+        alertBannerText: '#141210',
+        transitTeal: '#78B7A6',
+        gridLine: '#2E2E2E'
       }
     },
     {
@@ -295,7 +421,13 @@ export class ShuYoThemes {
         scheduleEmptyCell: '#ECE2DA',
         scheduleCourseFill: '#FFFFFF',
         scheduleCourseText: '#24201F',
-        scheduleCourseMetaText: '#665D56'
+        scheduleCourseMetaText: '#665D56',
+        signageBoxBg: '#24201F',
+        signageBoxText: '#FFFFFF',
+        alertBannerBg: '#F5C400',
+        alertBannerText: '#181412',
+        transitTeal: '#2A9D8F',
+        gridLine: '#E4DAD3'
       }
     },
     {
@@ -334,7 +466,13 @@ export class ShuYoThemes {
         scheduleEmptyCell: '#EDE7F6',
         scheduleCourseFill: '#FFFFFF',
         scheduleCourseText: '#1D1B20',
-        scheduleCourseMetaText: '#49454F'
+        scheduleCourseMetaText: '#49454F',
+        signageBoxBg: '#1D1B20',
+        signageBoxText: '#FFFFFF',
+        alertBannerBg: '#F5C400',
+        alertBannerText: '#1D1B20',
+        transitTeal: '#0F9D8A',
+        gridLine: '#E2DCE7'
       }
     },
     {
@@ -373,7 +511,13 @@ export class ShuYoThemes {
         scheduleEmptyCell: '#2B2930',
         scheduleCourseFill: '#211F26',
         scheduleCourseText: '#E6E0E9',
-        scheduleCourseMetaText: '#CAC4D0'
+        scheduleCourseMetaText: '#CAC4D0',
+        signageBoxBg: '#E6E0E9',
+        signageBoxText: '#141218',
+        alertBannerBg: '#E8BC1E',
+        alertBannerText: '#141218',
+        transitTeal: '#4FD1C5',
+        gridLine: '#3B3741'
       }
     }
   ];
@@ -387,11 +531,23 @@ export class ShuYoThemes {
     return ShuYoThemes.all[0];
   }
 
+  private static courseColorCache: Map<string, string> = new Map();
+  private static readonly maxCourseColorCache: number = 256;
+
   static courseColorFor(courseKey: string): string {
+    const cached = ShuYoThemes.courseColorCache.get(courseKey);
+    if (cached !== undefined) {
+      return cached;
+    }
     let hash = 0;
     for (let i = 0; i < courseKey.length; i++) {
       hash = (hash * 31 + courseKey.charCodeAt(i)) & 0x7fffffff;
     }
-    return ShuYoThemes.schedulePalette[hash % ShuYoThemes.schedulePalette.length];
+    const color = ShuYoThemes.schedulePalette[hash % ShuYoThemes.schedulePalette.length];
+    if (ShuYoThemes.courseColorCache.size >= ShuYoThemes.maxCourseColorCache) {
+      ShuYoThemes.courseColorCache.clear();
+    }
+    ShuYoThemes.courseColorCache.set(courseKey, color);
+    return color;
   }
 }

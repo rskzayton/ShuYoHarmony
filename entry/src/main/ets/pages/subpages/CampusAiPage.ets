@@ -6,6 +6,7 @@ import {
 } from '../../core/PageLifecycleGuards';
 import { ShuYoConstants } from '../../core/ShuYoConstants';
 import { ShuYoGlass, ShuYoMotion } from '../../core/ShuYoMotionGlass';
+import { ShuYoStatusPulseDot } from '../../components/ShuYoTransitMotion';
 import { ShuYoLoginPageParam } from '../../models/ShuYoModels';
 import {
   CampusAiService,
@@ -282,6 +283,8 @@ export struct CampusAiPage {
         ShuYoTopBar({
           headerTitle: '上大 AI (Beta)',
           subtitleText: '校内 DeepSeek · WebVPN 持续访问',
+          lineColor: '#14B8A6',
+          iconKind: 'ai',
           showBack: true,
           rightLabel: '刷新会话',
           rightSymbolName: '',
@@ -302,9 +305,9 @@ export struct CampusAiPage {
                 .height(30)
                 .fontSize(12)
                 .fontWeight(this.selectedModel === m.key ? FontWeight.Bold : FontWeight.Medium)
-                .fontColor(this.selectedModel === m.key ? this.store.colors.onAccent : this.store.colors.textSecondary)
-                .backgroundColor(this.selectedModel === m.key ? this.store.colors.accent : this.store.colors.chipFill)
-                .borderRadius(15)
+                .fontColor(this.selectedModel === m.key ? this.store.colors.signageBoxText : this.store.colors.textSecondary)
+                .backgroundColor(this.selectedModel === m.key ? this.store.colors.signageBoxBg : this.store.colors.chipFill)
+                .borderRadius(7)
                 .padding({ left: 10, right: 10 })
                 .clickEffect(ShuYoMotion.lightClick)
                 .onClick(() => {
@@ -342,33 +345,37 @@ export struct CampusAiPage {
         .backgroundColor(this.store.colors.surface)
         .border({ width: { top: 0, bottom: 0.8, left: 0, right: 0 }, color: this.store.colors.border })
 
-        // 状态提示条
+        // 莫斯科数字车站风格：极简状态与保活脉冲指示条
         Row({ space: 6 }) {
           if (this.isPreparing || this.isWebLoading) {
             LoadingProgress()
               .width(13)
               .height(13)
-              .color(this.store.colors.accent)
+              .color(this.store.colors.transitTeal)
           } else {
-            Circle({ width: 7, height: 7 })
-              .fill(this.errorMessage.length > 0 || this.hasLoginRequired
-                ? this.store.colors.warning
-                : '#16A34A')
+            ShuYoStatusPulseDot({
+              dotColor: this.errorMessage.length > 0 || this.hasLoginRequired
+                ? this.store.colors.alertBannerBg
+                : this.store.colors.transitTeal,
+              dotSize: 6.5,
+              active: this.errorMessage.length === 0 && !this.hasLoginRequired
+            })
           }
           Text(this.statusText)
             .fontSize(11)
-            .fontColor(this.errorMessage.length > 0 ? this.store.colors.danger : this.store.colors.textTertiary)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.errorMessage.length > 0 ? this.store.colors.danger : this.store.colors.textSecondary)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
           if (this.errorMessage.length > 0 && !this.hasLoginRequired) {
             Text('重试')
               .fontSize(11)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.store.colors.accent)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.store.colors.signageBoxText)
               .padding({ left: 8, right: 8, top: 2, bottom: 2 })
-              .borderRadius(8)
-              .backgroundColor(this.store.colors.accentSoft)
+              .borderRadius(5)
+              .backgroundColor(this.store.colors.signageBoxBg)
               .onClick(() => {
                 this.recoveryCount = 0;
                 this.launchModelSession(this.useWebVpnMode);
@@ -377,7 +384,10 @@ export struct CampusAiPage {
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 6, bottom: 6 })
-        .backgroundColor(this.store.colors.background)
+        .linearGradient({
+          angle: 90,
+          colors: ShuYoGlass.stationWelcomeGradient(this.store.colors)
+        })
 
         if (this.hasLoginRequired) {
           Column({ space: 14 }) {

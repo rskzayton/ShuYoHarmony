@@ -1,3 +1,5 @@
+import { ShuYoMotion } from '../../core/ShuYoMotionGlass';
+import { ShuYoSignageHelpers } from '../../core/ShuYoSignageHelpers';
 import {
   ShuYoCampusCardBill,
   ShuYoDailySpending
@@ -5,6 +7,12 @@ import {
 import { CampusCardService } from '../../services/CampusCardService';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { ShuYoTopBar } from '../../components/ShuYoCommonViews';
+import {
+  ShuYoLineCircleBadge,
+  ShuYoRoomBoxBadge,
+  ShuYoTransitAlertBanner
+} from '../../components/ShuYoSignageBadges';
+import { ShuYoFlipCounter, ShuYoStationAmbientBar } from '../../components/ShuYoTransitMotion';
 
 @Builder
 export function CampusCardPageBuilder(): void {
@@ -188,39 +196,89 @@ export struct CampusCardPage {
         })
 
         List({ space: 12 }) {
-          // Balance card
+          // SHU Metro Card 实体交通卡灯箱票面
           ListItem() {
-            Column({ space: 10 }) {
-              Row() {
-                Text('当前卡内余额')
-                  .fontSize(13)
-                  .fontColor(this.store.colors.onAccent)
-                  .opacity(0.9)
-                Blank()
-                Text(this.store.cardInfo.cardStatus)
-                  .fontSize(12)
-                  .fontColor(this.store.colors.onAccent)
-                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                  .borderRadius(8)
-                  .backgroundColor('#33FFFFFF')
+            Column({ space: 0 }) {
+              ShuYoStationAmbientBar({
+                barHeight: 3.5,
+                primaryColor: '#D0312D',
+                secondaryColor: '#F5C400'
+              })
+              Column({ space: 12 }) {
+                Row({ space: 8 }) {
+                  ShuYoLineCircleBadge({
+                    label: 'L5',
+                    badgeColor: '#D0312D',
+                    diameter: 22
+                  })
+                  Text('SHU CARD · 校园一卡通')
+                    .fontSize(11.5)
+                    .fontWeight(FontWeight.Bold)
+                    .letterSpacing(0.8)
+                    .fontColor(this.store.colors.textSecondary)
+                  Blank()
+                  ShuYoRoomBoxBadge({
+                    text: this.store.cardInfo.cardStatus,
+                    sizeMode: 'compact',
+                    accentStripeColor: this.store.cardInfo.isLoaded
+                      ? this.store.colors.success
+                      : this.store.colors.textMuted
+                  })
+                }
+                .width('100%')
+                .alignItems(VerticalAlign.Center)
+
+                ShuYoFlipCounter({
+                  valueText: this.getBalanceDisplay(),
+                  fontSize: 36,
+                  fontColor: this.store.colors.textPrimary
+                })
+
+                Text(this.getCardMetaText())
+                  .fontSize(11)
+                  .fontColor(this.store.colors.textTertiary)
+                  .fontFeature('"tnum" 1')
               }
               .width('100%')
-
-              Text(this.getBalanceDisplay())
-                .fontSize(34)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.store.colors.onAccent)
-
-              Text(this.getCardMetaText())
-                .fontSize(11)
-                .fontColor(this.store.colors.onAccent)
-                .opacity(0.85)
+              .padding(18)
+              .alignItems(HorizontalAlign.Start)
             }
             .width('100%')
-            .padding(20)
-            .borderRadius(18)
-            .backgroundColor(this.store.colors.accent)
-            .alignItems(HorizontalAlign.Start)
+            .borderRadius(12)
+            .backgroundColor(this.store.colors.surface)
+            .border({ width: 1, color: this.store.colors.gridLine })
+            .clip(true)
+          }
+
+          // 上大淋浴低余额警告（< ¥10.00，默认开启、可关闭）
+          if (ShuYoSignageHelpers.shouldShowShowerPressureAlert(
+            this.store.showerLowBalanceAlertEnabled,
+            this.store.cardInfo.isLoaded,
+            this.store.cardInfo.balance
+          )) {
+            ListItem() {
+              ShuYoTransitAlertBanner({
+                title: '水箱压力过低，无法淋浴',
+                subtitle: `当前余额 ¥${this.store.cardInfo.balance.toFixed(2)}，低于 ¥10.00 上大淋浴门槛`,
+                actionLabel: this.store.betaLabEnabled ? '去充值' : '',
+                dismissible: true,
+                onActionTap: () => {
+                  if (this.store.betaLabEnabled) {
+                    this.navStack.pushDestination({ name: 'BetaCampusRechargePage' });
+                  }
+                },
+                onDismiss: () => {
+                  this.store.setShowerLowBalanceAlertEnabled(false);
+                  try {
+                    this.getUIContext().getPromptAction().showToast({
+                      message: '已关闭淋浴余额警告，可在设置页重新开启'
+                    });
+                  } catch (_err) {
+                    // 忽略提示异常
+                  }
+                }
+              })
+            }
           }
 
           if (this.store.betaLabEnabled) {

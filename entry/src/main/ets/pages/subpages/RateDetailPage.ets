@@ -7,6 +7,10 @@ import {
   ShuYoRateUnitItem
 } from '../../models/ShuYoModels';
 import { CourseReviewService } from '../../services/CourseReviewService';
+import {
+  ShuYoShanghaiMetroLineColor,
+  ShuYoSignageHelpers
+} from '../../core/ShuYoSignageHelpers';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { ShuYoEmptyState, ShuYoTopBar } from '../../components/ShuYoCommonViews';
 
@@ -75,6 +79,13 @@ export struct RateDetailPage {
     return this.unit.average.toFixed(1);
   }
 
+  private getScoreLineColor(): ShuYoShanghaiMetroLineColor {
+    if (this.unit === undefined) {
+      return { lineNumber: 0, bgColor: '', textColor: '' };
+    }
+    return ShuYoSignageHelpers.shanghaiMetroColorForScore(this.unit.average, this.unit.reviewCount);
+  }
+
   build() {
     NavDestination() {
       Column() {
@@ -115,16 +126,25 @@ export struct RateDetailPage {
           Scroll() {
             Column({ space: 14 }) {
               if (this.unit !== undefined) {
-                // Hero score card
+                // 上海地铁 1–10 号线评分铭牌头部卡
                 Row({ space: 14 }) {
-                  Column({ space: 4 }) {
+                  Column({ space: 6 }) {
                     Text(this.formatAverage())
-                      .fontSize(36)
+                      .fontSize(32)
                       .fontWeight(FontWeight.Bold)
-                      .fontColor(this.store.colors.accent)
+                      .fontFeature('"tnum" 1')
+                      .fontColor(this.getScoreLineColor().lineNumber > 0
+                        ? this.getScoreLineColor().textColor
+                        : this.store.colors.textMuted)
+                      .padding({ left: 14, right: 14, top: 6, bottom: 6 })
+                      .borderRadius(8)
+                      .backgroundColor(this.getScoreLineColor().lineNumber > 0
+                        ? this.getScoreLineColor().bgColor
+                        : this.store.colors.surfaceAlt)
                     Text(`满分 10.0 · ${this.unit.reviewCount} 人评课`)
                       .fontSize(12)
                       .fontColor(this.store.colors.textTertiary)
+                      .fontFeature('"tnum" 1')
                   }
                   .alignItems(HorizontalAlign.Start)
                   .layoutWeight(1)

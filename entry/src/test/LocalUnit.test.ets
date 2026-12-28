@@ -6,8 +6,15 @@ import {
 } from '../main/ets/core/PageLifecycleGuards';
 import { RsaEncryptor } from '../main/ets/core/RsaEncryptor';
 import { ShanghaiClock } from '../main/ets/core/ShanghaiClock';
+import { ShuYoSignageHelpers } from '../main/ets/core/ShuYoSignageHelpers';
 import { ShuYoThemes } from '../main/ets/core/ShuYoTheme';
-import { ShuYoCampusCardBill, ShuYoScheduleData } from '../main/ets/models/ShuYoModels';
+import {
+  ShuYoCampusCardBill,
+  ShuYoCampusMapPlace,
+  ShuYoClassroomRoom,
+  ShuYoCourseSession,
+  ShuYoScheduleData
+} from '../main/ets/models/ShuYoModels';
 import { AnnouncementService } from '../main/ets/services/AnnouncementService';
 import { AppUpdateService } from '../main/ets/services/AppUpdateService';
 import { AuthService } from '../main/ets/services/AuthService';
@@ -1225,6 +1232,384 @@ export default function localUnitTest() {
       const script = BetaCampusRechargeService.buildInjectedCustomAmountScript('10.50');
       expect(script.includes('pay.shu.edu.cn')).assertEqual(true);
       expect(script.includes('https-pay-shu-edu-cn-443.webvpn.shu.edu.cn')).assertEqual(true);
+    });
+
+    it('signageRoomBadgeParsingHandlesCampusesAndLongText', 0, () => {
+      const b1 = ShuYoSignageHelpers.parseRoomBadge('宝山AJ203', '宝山校区');
+      expect(b1.code).assertEqual('AJ 203');
+      expect(b1.buildingKey).assertEqual('AJ');
+      expect(b1.campusId).assertEqual('baoshan');
+      expect(b1.campusShort).assertEqual('宝');
+
+      const b2 = ShuYoSignageHelpers.parseRoomBadge('DJ 302', '');
+      expect(b2.code).assertEqual('DJ 302');
+      expect(b2.buildingKey).assertEqual('DJ');
+
+      const b3 = ShuYoSignageHelpers.parseRoomBadge('东区计401', '宝山');
+      expect(b3.code).assertEqual('东区 401');
+
+      const b4 = ShuYoSignageHelpers.parseRoomBadge('延长一教202', '');
+      expect(b4.campusId).assertEqual('yanchang');
+      expect(b4.campusShort).assertEqual('延');
+      expect(b4.code).assertEqual('一教 202');
+
+      const b5 = ShuYoSignageHelpers.parseRoomBadge('嘉定文德楼305', '');
+      expect(b5.campusId).assertEqual('jiading');
+      expect(b5.campusShort).assertEqual('嘉');
+
+      const bEmpty = ShuYoSignageHelpers.parseRoomBadge('', '');
+      expect(bEmpty.code).assertEqual('待定');
+
+      const bLong = ShuYoSignageHelpers.parseRoomBadge('超级非常非常长的一个实验室名称123456', '');
+      expect(bLong.code.length <= 8).assertEqual(true);
+    });
+
+    it('signageNextCourseTransitComputesAllStates', 0, () => {
+      const empty = ShuYoSignageHelpers.computeNextCourseTransit([], 600);
+      expect(empty.state).assertEqual('empty');
+      expect(empty.activeIndex).assertEqual(-1);
+
+      const s1: ShuYoCourseSession = {
+        id: 'c1', courseName: '高等数学', courseCode: 'M1', teachingClassId: 't1',
+        teacherName: '张老师', campus: '宝山校区', location: 'DJ302',
+        weekday: 1, startSection: 1, endSection: 2, sections: [1, 2],
+        weeks: [1], weekText: '1', credit: '4', note: '', isManual: false
+      };
+      const s2: ShuYoCourseSession = {
+        id: 'c2', courseName: '大学物理', courseCode: 'P1', teachingClassId: 't2',
+        teacherName: '李老师', campus: '宝山校区', location: 'AJ105',
+        weekday: 1, startSection: 5, endSection: 6, sections: [5, 6],
+        weeks: [1], weekText: '1', credit: '3', note: '', isManual: false
+      };
+
+      // 07:00 (420min) -> 距 08:00 (480min) 还有 60min，非紧急
+      const far = ShuYoSignageHelpers.computeNextCourseTransit([s1, s2], 420);
+      expect(far.state).assertEqual('upcoming');
+      expect(far.isUrgent).assertEqual(false);
+      expect(far.countdownMinutes).assertEqual(60);
+
+      // 07:45 (465min) -> 距 08:00 还有 15min，紧急
+      const urgent = ShuYoSignageHelpers.computeNextCourseTransit([s1, s2], 465);
+      expect(urgent.state).assertEqual('upcoming');
+      expect(urgent.isUrgent).assertEqual(true);
+      expect(urgent.countdownMinutes).assertEqual(15);
+
+      // 08:30 (510min) -> 第一节进行中 (08:00-09:40 -> 480..580)
+      const ongoing = ShuYoSignageHelpers.computeNextCourseTransit([s1, s2], 510);
+      expect(ongoing.state).assertEqual('ongoing');
+      expect(ongoing.activeIndex).assertEqual(0);
+      expect(ongoing.countdownMinutes).assertEqual(70);
+
+      // 16:00 (960min) -> 今日已全部结束
+      const done = ShuYoSignageHelpers.computeNextCourseTransit([s1, s2], 960);
+      expect(done.state).assertEqual('finished');
+      expect(done.completedCount).assertEqual(2);
+    });
+
+    it('signageMapMatchAndOccupancyMaskWorkCorrectly', 0, () => {
+      const places: ShuYoCampusMapPlace[] = [
+        {
+          id: 'place_baoshan_building-dj', campusId: 'baoshan', name: 'DJ 楼',
+          kind: '建筑', address: '', description: '', aliases: [], featureIds: [],
+          facts: [], hasPoint: false, pointX: 0, pointY: 0
+        },
+        {
+          id: 'place_baoshan_building-a', campusId: 'baoshan', name: 'A 楼',
+          kind: '建筑', address: '', description: '', aliases: [], featureIds: [],
+          facts: [], hasPoint: false, pointX: 0, pointY: 0
+        }
+      ];
+      const m1 = ShuYoSignageHelpers.matchMapPlace(places, 'DJ 302', '宝山校区');
+      expect(m1 !== undefined && m1.id === 'place_baoshan_building-dj').assertEqual(true);
+
+      const m2 = ShuYoSignageHelpers.matchMapPlace(places, 'A201', '');
+      expect(m2 !== undefined && m2.id === 'place_baoshan_building-a').assertEqual(true);
+
+      const mNone = ShuYoSignageHelpers.matchMapPlace(places, '未知地点999', '');
+      expect(mNone === undefined).assertEqual(true);
+
+      const room: ShuYoClassroomRoom = {
+        id: 1, name: 'DJ302', floorName: '3F',
+        courseSlots: [{ courseName: '高数', teacherName: '张', startSection: 3, endSection: 4 }]
+      };
+      const mask = ShuYoSignageHelpers.buildRoomOccupancyMask(room, 12);
+      expect(mask.length).assertEqual(12);
+      expect(mask[1]).assertEqual(false);
+      expect(mask[2]).assertEqual(true);
+      expect(mask[3]).assertEqual(true);
+      expect(mask[4]).assertEqual(false);
+    });
+
+    it('metroThemesAndWidgetSnapshotIncludeSignageFields', 0, () => {
+      const metroDay = ShuYoThemes.byId('metro_day');
+      const metroNight = ShuYoThemes.byId('metro_night');
+      expect(metroDay.id).assertEqual('metro_day');
+      expect(metroNight.id).assertEqual('metro_night');
+      expect(metroDay.colors.isDark).assertEqual(false);
+      expect(metroNight.colors.isDark).assertEqual(true);
+
+      for (let i = 0; i < ShuYoThemes.all.length; i++) {
+        const c = ShuYoThemes.all[i].colors;
+        expect(c.signageBoxBg.length > 0).assertEqual(true);
+        expect(c.signageBoxText.length > 0).assertEqual(true);
+        expect(c.alertBannerBg.length > 0).assertEqual(true);
+        expect(c.alertBannerText.length > 0).assertEqual(true);
+        expect(c.transitTeal.length > 0).assertEqual(true);
+        expect(c.gridLine.length > 0).assertEqual(true);
+      }
+
+      const sched = ScheduleService.loadDemoSchedule();
+      const snap = ScheduleWidgetService.buildSnapshot(sched, '2026-09-07', 16, metroDay.colors, true, 3);
+      expect(snap.cardBoxBgColor).assertEqual(metroDay.colors.signageBoxBg);
+      expect(snap.cardBoxTextColor).assertEqual(metroDay.colors.signageBoxText);
+    });
+
+    it('signageSplitNumericForFlipAndMarqueeWorkSafely', 0, () => {
+      const p1 = ShuYoSignageHelpers.splitNumericForFlip('¥128.50');
+      expect(p1.hasInteger).assertEqual(true);
+      expect(p1.prefix).assertEqual('¥');
+      expect(p1.intPart).assertEqual('128');
+      expect(p1.suffix).assertEqual('.50');
+
+      const p2 = ShuYoSignageHelpers.splitNumericForFlip('3.85');
+      expect(p2.hasInteger).assertEqual(true);
+      expect(p2.intPart).assertEqual('3');
+      expect(p2.suffix).assertEqual('.85');
+
+      const p3 = ShuYoSignageHelpers.splitNumericForFlip('18');
+      expect(p3.hasInteger).assertEqual(true);
+      expect(p3.intPart).assertEqual('18');
+      expect(p3.suffix).assertEqual('');
+
+      const p4 = ShuYoSignageHelpers.splitNumericForFlip('-12');
+      expect(p4.hasInteger).assertEqual(false);
+
+      const p5 = ShuYoSignageHelpers.splitNumericForFlip('读取中...');
+      expect(p5.hasInteger).assertEqual(false);
+
+      expect(ShuYoSignageHelpers.formatWeekCode(1)).assertEqual('W01');
+      expect(ShuYoSignageHelpers.formatWeekCode(16)).assertEqual('W16');
+
+      const emptyTransit = ShuYoSignageHelpers.computeNextCourseTransit([], 600);
+      const marqueeEmpty = ShuYoSignageHelpers.buildStationMarqueeText([], emptyTransit, '校史彩蛋');
+      expect(marqueeEmpty.includes('今日无排课')).assertEqual(true);
+      expect(marqueeEmpty.includes('校史彩蛋')).assertEqual(true);
+    });
+
+    it('shanghaiMetroScoreLineColorMapping', 0, () => {
+      const noReview = ShuYoSignageHelpers.shanghaiMetroColorForScore(9.5, 0);
+      expect(noReview.lineNumber).assertEqual(0);
+      expect(noReview.bgColor).assertEqual('');
+
+      const lowScore = ShuYoSignageHelpers.shanghaiMetroColorForScore(0.8, 3);
+      expect(lowScore.lineNumber).assertEqual(0);
+
+      const l1a = ShuYoSignageHelpers.shanghaiMetroColorForScore(1.0, 1);
+      expect(l1a.lineNumber).assertEqual(1);
+      expect(l1a.bgColor).assertEqual('#E4002B');
+      expect(l1a.textColor).assertEqual('#FFFFFF');
+
+      const l1b = ShuYoSignageHelpers.shanghaiMetroColorForScore(1.99, 5);
+      expect(l1b.lineNumber).assertEqual(1);
+      expect(l1b.bgColor).assertEqual('#E4002B');
+
+      const l2 = ShuYoSignageHelpers.shanghaiMetroColorForScore(2.0, 2);
+      expect(l2.lineNumber).assertEqual(2);
+      expect(l2.bgColor).assertEqual('#97D700');
+      expect(l2.textColor).assertEqual('#111419');
+
+      const l3 = ShuYoSignageHelpers.shanghaiMetroColorForScore(3.5, 2);
+      expect(l3.lineNumber).assertEqual(3);
+      expect(l3.bgColor).assertEqual('#FFD100');
+
+      const l4 = ShuYoSignageHelpers.shanghaiMetroColorForScore(4.0, 2);
+      expect(l4.lineNumber).assertEqual(4);
+      expect(l4.bgColor).assertEqual('#5F259F');
+
+      const l5 = ShuYoSignageHelpers.shanghaiMetroColorForScore(5.5, 2);
+      expect(l5.lineNumber).assertEqual(5);
+      expect(l5.bgColor).assertEqual('#AC4FC6');
+
+      const l6 = ShuYoSignageHelpers.shanghaiMetroColorForScore(6.0, 2);
+      expect(l6.lineNumber).assertEqual(6);
+      expect(l6.bgColor).assertEqual('#D9027D');
+
+      const l7 = ShuYoSignageHelpers.shanghaiMetroColorForScore(7.7, 2);
+      expect(l7.lineNumber).assertEqual(7);
+      expect(l7.bgColor).assertEqual('#FF6900');
+
+      const l8 = ShuYoSignageHelpers.shanghaiMetroColorForScore(8.8, 2);
+      expect(l8.lineNumber).assertEqual(8);
+      expect(l8.bgColor).assertEqual('#00A3E0');
+
+      const l9 = ShuYoSignageHelpers.shanghaiMetroColorForScore(9.4, 2);
+      expect(l9.lineNumber).assertEqual(9);
+      expect(l9.bgColor).assertEqual('#71C5E8');
+      expect(l9.textColor).assertEqual('#0E1116');
+
+      const l10 = ShuYoSignageHelpers.shanghaiMetroColorForScore(10.0, 2);
+      expect(l10.lineNumber).assertEqual(10);
+      expect(l10.bgColor).assertEqual('#C1A7E2');
+      expect(l10.textColor).assertEqual('#111419');
+    });
+
+    it('showerLowBalanceAlertThresholdCheck', 0, () => {
+      expect(ShuYoSignageHelpers.shouldShowShowerPressureAlert(true, true, 9.99)).assertEqual(true);
+      expect(ShuYoSignageHelpers.shouldShowShowerPressureAlert(true, true, 0)).assertEqual(true);
+      expect(ShuYoSignageHelpers.shouldShowShowerPressureAlert(true, true, 10.0)).assertEqual(false);
+      expect(ShuYoSignageHelpers.shouldShowShowerPressureAlert(true, true, 25.5)).assertEqual(false);
+      expect(ShuYoSignageHelpers.shouldShowShowerPressureAlert(false, true, 3.0)).assertEqual(false);
+      expect(ShuYoSignageHelpers.shouldShowShowerPressureAlert(true, false, 3.0)).assertEqual(false);
+      expect(ShuYoSignageHelpers.shouldShowShowerPressureAlert(true, true, Number.NaN)).assertEqual(false);
+    });
+
+    it('solariSplitWeekDigitsFormatting', 0, () => {
+      expect(ShuYoSignageHelpers.splitWeekDigits(0).join('')).assertEqual('00');
+      expect(ShuYoSignageHelpers.splitWeekDigits(1).join('')).assertEqual('01');
+      expect(ShuYoSignageHelpers.splitWeekDigits(8).join('')).assertEqual('08');
+      expect(ShuYoSignageHelpers.splitWeekDigits(16).join('')).assertEqual('16');
+      expect(ShuYoSignageHelpers.splitWeekDigits(20).join('')).assertEqual('20');
+      expect(ShuYoSignageHelpers.splitWeekDigits(120).join('')).assertEqual('99');
+    });
+
+    it('performanceCachesAndAmbientMotionGate', 0, () => {
+      ShuYoSignageHelpers.clearRuntimeCaches();
+      const first = ShuYoSignageHelpers.parseRoomBadge('DJ 302', '宝山校区');
+      const second = ShuYoSignageHelpers.parseRoomBadge('DJ 302', '宝山校区');
+      expect(first === second).assertEqual(true);
+      expect(second.code).assertEqual('DJ 302');
+
+      ShuYoSignageHelpers.clearRuntimeCaches();
+      const rebuilt = ShuYoSignageHelpers.parseRoomBadge('DJ 302', '宝山校区');
+      expect(rebuilt.code).assertEqual('DJ 302');
+
+      // 上海地铁色返回静态只读常量引用，零 GC 分配
+      const s1 = ShuYoSignageHelpers.shanghaiMetroColorForScore(9.2, 5);
+      const s2 = ShuYoSignageHelpers.shanghaiMetroColorForScore(9.8, 1);
+      expect(s1 === s2).assertEqual(true);
+
+      // 课程色缓存一致性
+      const c1 = ShuYoThemes.courseColorFor('高等数学');
+      const c2 = ShuYoThemes.courseColorFor('高等数学');
+      expect(c1).assertEqual(c2);
+
+      // 全局常驻动效总闸验证
+      const store = new ShuYoAppStore();
+      store.isAppForeground = true;
+      store.reducedMotion = false;
+      expect(store.canRunAmbientMotion).assertEqual(true);
+      store.isAppForeground = false;
+      expect(store.canRunAmbientMotion).assertEqual(false);
+      store.isAppForeground = true;
+      store.reducedMotion = true;
+      expect(store.canRunAmbientMotion).assertEqual(false);
+    });
+
+    it('campusShanghaiMetroColorsAndTransitMeta', 0, () => {
+      expect(ShuYoSignageHelpers.baoshanColor).assertEqual('#FF6900');
+      expect(ShuYoSignageHelpers.yanchangColor).assertEqual('#E4002B');
+      expect(ShuYoSignageHelpers.jiadingColor).assertEqual('#76232F');
+
+      const bs = ShuYoSignageHelpers.campusTransitMeta('baoshan');
+      expect(bs.lineCode).assertEqual('7');
+      expect(bs.lineColor).assertEqual('#FF6900');
+      expect(bs.stationsText).assertEqual('上海大学站 / 南陈路站');
+
+      const yc = ShuYoSignageHelpers.campusTransitMeta('yanchang');
+      expect(yc.lineCode).assertEqual('1');
+      expect(yc.lineColor).assertEqual('#E4002B');
+      expect(yc.stationsText).assertEqual('延长路站');
+
+      const jd = ShuYoSignageHelpers.campusTransitMeta('jiading');
+      expect(jd.lineCode).assertEqual('11');
+      expect(jd.lineColor).assertEqual('#76232F');
+      expect(jd.stationsText).assertEqual('嘉定北 / 嘉定西');
+    });
+
+    it('buildingTransitColorRulesAcrossAllCampuses', 0, () => {
+      // 宝山校区：A/AJ楼红、B/BJ楼绿、D/DJ/D1-D19楼蓝
+      expect(ShuYoSignageHelpers.buildingTransitColor('A201', '宝山校区')).assertEqual('#E4002B');
+      expect(ShuYoSignageHelpers.buildingTransitColor('AJ105', '宝山校区')).assertEqual('#E4002B');
+      expect(ShuYoSignageHelpers.buildingTransitColor('B101', '宝山校区')).assertEqual('#1E9E49');
+      expect(ShuYoSignageHelpers.buildingTransitColor('BJ204', '宝山校区')).assertEqual('#1E9E49');
+      expect(ShuYoSignageHelpers.buildingTransitColor('D101', '宝山校区')).assertEqual('#0078BE');
+      expect(ShuYoSignageHelpers.buildingTransitColor('DJ302', '宝山校区')).assertEqual('#0078BE');
+      expect(ShuYoSignageHelpers.buildingTransitColor('D14楼201', '宝山校区')).assertEqual('#0078BE');
+
+      // 宝山其余楼宇 -> 莫斯科地铁 4–16 号线色盘
+      const moscowSet = new Set<string>(ShuYoSignageHelpers.moscowOtherPalette);
+      expect(moscowSet.has(ShuYoSignageHelpers.buildingTransitColor('CJ101', '宝山校区'))).assertEqual(true);
+      expect(moscowSet.has(ShuYoSignageHelpers.buildingTransitColor('EJ202', '宝山校区'))).assertEqual(true);
+      expect(moscowSet.has(ShuYoSignageHelpers.buildingTransitColor('FJ303', '宝山校区'))).assertEqual(true);
+      expect(moscowSet.has(ShuYoSignageHelpers.buildingTransitColor('GJ101', '宝山校区'))).assertEqual(true);
+      expect(moscowSet.has(ShuYoSignageHelpers.buildingTransitColor('HA101', '宝山校区'))).assertEqual(true);
+      expect(moscowSet.has(ShuYoSignageHelpers.buildingTransitColor('伟长楼', '宝山校区'))).assertEqual(true);
+      expect(moscowSet.has(ShuYoSignageHelpers.buildingTransitColor('钱伟长图书馆', '宝山校区'))).assertEqual(true);
+
+      // 延长校区 -> 圣彼得堡地铁色盘
+      const spbSet = new Set<string>(ShuYoSignageHelpers.stPetersburgPalette);
+      expect(spbSet.has(ShuYoSignageHelpers.buildingTransitColor('延长一教202', ''))).assertEqual(true);
+      expect(spbSet.has(ShuYoSignageHelpers.buildingTransitColor('延长二教301', ''))).assertEqual(true);
+      expect(spbSet.has(ShuYoSignageHelpers.buildingTransitColor('延长三教101', ''))).assertEqual(true);
+      expect(spbSet.has(ShuYoSignageHelpers.buildingTransitColor('延长科技楼401', ''))).assertEqual(true);
+      expect(spbSet.has(ShuYoSignageHelpers.buildingTransitColor('延长文荟图书馆', ''))).assertEqual(true);
+
+      // 嘉定校区 -> 北京地铁色盘
+      const bjSet = new Set<string>(ShuYoSignageHelpers.beijingPalette);
+      expect(bjSet.has(ShuYoSignageHelpers.buildingTransitColor('嘉定文德楼305', ''))).assertEqual(true);
+      expect(bjSet.has(ShuYoSignageHelpers.buildingTransitColor('嘉定文荟楼201', ''))).assertEqual(true);
+      expect(bjSet.has(ShuYoSignageHelpers.buildingTransitColor('嘉定文商楼101', ''))).assertEqual(true);
+      expect(bjSet.has(ShuYoSignageHelpers.buildingTransitColor('嘉定微电子A楼', ''))).assertEqual(true);
+
+      // parseRoomBadge 同步返回校区上海地铁色 + 楼宇世界地铁色
+      ShuYoSignageHelpers.clearRuntimeCaches();
+      const bj204 = ShuYoSignageHelpers.parseRoomBadge('BJ 204', '宝山校区');
+      expect(bj204.campusColor).assertEqual('#FF6900');
+      expect(bj204.buildingColor).assertEqual('#1E9E49');
+    });
+
+    it('trainArrivalModeAndHeadlineClassification', 0, () => {
+      const baseSession: ShuYoCourseSession = {
+        id: 't1', courseName: '线性代数', courseCode: 'M2', teachingClassId: 'tc1',
+        teacherName: '王老师', campus: '宝山校区', location: 'DJ302',
+        weekday: 1, startSection: 1, endSection: 2, sections: [1, 2],
+        weeks: [1], weekText: '1', credit: '3', note: '', isManual: false
+      };
+
+      const ongoingMode = ShuYoSignageHelpers.classifyTrainArrivalMode({
+        state: 'ongoing', activeIndex: 0, session: baseSession,
+        statusLabel: '进行中', countdownMinutes: 35, isUrgent: true, totalCount: 2, completedCount: 0
+      });
+      expect(ongoingMode).assertEqual('ongoing');
+      expect(ShuYoSignageHelpers.buildTrainArrivalHeadline(ongoingMode, 35).includes('已停靠')).assertEqual(true);
+
+      const arrivingMode = ShuYoSignageHelpers.classifyTrainArrivalMode({
+        state: 'upcoming', activeIndex: 0, session: baseSession,
+        statusLabel: '12 分钟后', countdownMinutes: 12, isUrgent: true, totalCount: 2, completedCount: 0
+      });
+      expect(arrivingMode).assertEqual('arriving');
+      const arrivingText = ShuYoSignageHelpers.buildTrainArrivalHeadline(arrivingMode, 12);
+      expect(arrivingText.includes('即将进站')).assertEqual(true);
+      expect(arrivingText.includes('12')).assertEqual(true);
+
+      const upcomingMode = ShuYoSignageHelpers.classifyTrainArrivalMode({
+        state: 'upcoming', activeIndex: 0, session: baseSession,
+        statusLabel: '45 分钟后', countdownMinutes: 45, isUrgent: false, totalCount: 2, completedCount: 0
+      });
+      expect(upcomingMode).assertEqual('upcoming');
+      const upcomingText = ShuYoSignageHelpers.buildTrainArrivalHeadline(upcomingMode, 45);
+      expect(upcomingText.includes('下一班次')).assertEqual(true);
+      expect(upcomingText.includes('45')).assertEqual(true);
+
+      expect(ShuYoSignageHelpers.classifyTrainArrivalMode({
+        state: 'finished', activeIndex: -1, statusLabel: '已结束',
+        countdownMinutes: 0, isUrgent: false, totalCount: 2, completedCount: 2
+      })).assertEqual('idle');
+
+      expect(ShuYoSignageHelpers.classifyTrainArrivalMode({
+        state: 'empty', activeIndex: -1, statusLabel: '无课',
+        countdownMinutes: 0, isUrgent: false, totalCount: 0, completedCount: 0
+      })).assertEqual('idle');
     });
   });
 }

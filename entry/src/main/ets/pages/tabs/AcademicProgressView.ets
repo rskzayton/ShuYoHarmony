@@ -1,11 +1,18 @@
 import {
   ShuYoLoginPageParam,
   ShuYoProgressCourse,
-  ShuYoProgressNode
+  ShuYoProgressNode,
+  ShuYoTabId
 } from '../../models/ShuYoModels';
 import { ShuYoGlass, ShuYoMotion } from '../../core/ShuYoMotionGlass';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { ShuYoEmptyState } from '../../components/ShuYoCommonViews';
+import { ShuYoRoomBoxBadge } from '../../components/ShuYoSignageBadges';
+import {
+  ShuYoFlipCounter,
+  ShuYoStationAmbientBar,
+  ShuYoTransitHeaderStrip
+} from '../../components/ShuYoTransitMotion';
 
 interface ShuYoProgressFlatRow {
   rowKey: string;
@@ -20,7 +27,14 @@ export struct AcademicProgressView {
   @Param navStack: NavPathStack = new NavPathStack();
   @Local statusFilter: string = 'all'; // 'all' | '1' | '4' | '3' | '2'
   @Local collapsedNodeIds: string[] = [];
+  @Local progressReplayTrigger: number = 0;
+  @Local heroShiftY: number = 0;
+  @Local heroOpacity: number = 1;
+  @Local trackScaleX: number = 1;
+  @Local filterShiftY: number = 0;
   private store: ShuYoAppStore = ShuYoAppStore.instance();
+  private enterTimerId: number = -1;
+  private isAlive: boolean = false;
 
   private isNodeCollapsed(nodeId: string): boolean {
     return this.collapsedNodeIds.includes(nodeId);
@@ -43,7 +57,85 @@ export struct AcademicProgressView {
   }
 
   aboutToAppear(): void {
+    this.isAlive = true;
     this.loadCachedThenSyncIfNeeded();
+    if (this.isProgressActive) {
+      this.playTabEntranceMotion();
+    }
+  }
+
+  aboutToDisappear(): void {
+    this.isAlive = false;
+    if (this.enterTimerId !== -1) {
+      clearTimeout(this.enterTimerId);
+      this.enterTimerId = -1;
+    }
+  }
+
+  @Monitor('isProgressActive')
+  onProgressActiveChanged(): void {
+    if (this.isAlive && this.isProgressActive) {
+      this.playTabEntranceMotion();
+    }
+  }
+
+  private playTabEntranceMotion(): void {
+    if (!this.isAlive) {
+      return;
+    }
+    if (this.enterTimerId !== -1) {
+      clearTimeout(this.enterTimerId);
+      this.enterTimerId = -1;
+    }
+    if (this.store.reducedMotion) {
+      this.heroShiftY = 0;
+      this.heroOpacity = 1;
+      this.trackScaleX = 1;
+      this.filterShiftY = 0;
+      return;
+    }
+    this.progressReplayTrigger++;
+    this.heroShiftY = 14;
+    this.heroOpacity = 0.25;
+    this.trackScaleX = 0.06;
+    this.filterShiftY = 8;
+    this.enterTimerId = setTimeout(() => {
+      this.enterTimerId = -1;
+      if (!this.isAlive) {
+        return;
+      }
+      try {
+        this.getUIContext().animateTo(
+          {
+            duration: 360,
+            curve: ShuYoMotion.gentleSpring
+          },
+          () => {
+            if (this.isAlive) {
+              this.heroShiftY = 0;
+              this.heroOpacity = 1;
+              this.filterShiftY = 0;
+            }
+          }
+        );
+        this.getUIContext().animateTo(
+          {
+            duration: 480,
+            curve: Curve.FastOutSlowIn
+          },
+          () => {
+            if (this.isAlive) {
+              this.trackScaleX = 1;
+            }
+          }
+        );
+      } catch (_err) {
+        this.heroShiftY = 0;
+        this.heroOpacity = 1;
+        this.trackScaleX = 1;
+        this.filterShiftY = 0;
+      }
+    }, 24);
   }
 
   private async loadCachedThenSyncIfNeeded(): Promise<void> {
@@ -187,27 +279,40 @@ export struct AcademicProgressView {
     return Number.isInteger(val) ? String(val) : val.toFixed(1);
   }
 
+  @Computed
+  get isProgressActive(): boolean {
+    const tabs = this.store.supportedTabs;
+    const idx = this.store.activeTabIndex;
+    const curTab = idx >= 0 && idx < tabs.length ? tabs[idx] : undefined;
+    return this.store.isAppForeground && curTab === ShuYoTabId.PROGRESS;
+  }
+
+  private getCourseTotalRatio(count: number): number {
+    const s = this.store.progressSummary;
+    const total = s.passedCourses + s.ongoingCourses + s.notTakenCourses;
+    if (total <= 0) {
+      return 0;
+    }
+    return Math.round((count / total) * 100);
+  }
+
   build() {
     List({ space: 10 }) {
-      // Title Bar
+      // 莫斯科线路 3 风格顶栏
       ListItem() {
         Row({ space: 10 }) {
-          Column({ space: 2 }) {
-            Text('学业修读')
-              .fontSize(20)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.store.colors.textPrimary)
-            Text(this.getHeaderSubtitle())
-              .fontSize(12)
-              .fontColor(this.store.colors.textTertiary)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Column() {
+            ShuYoTransitHeaderStrip({
+              lineCode: 'L3',
+              lineColor: '#15803D',
+              titleText: '学业修读',
+              codeSubtitle: this.getHeaderSubtitle()
+            })
           }
-          .alignItems(HorizontalAlign.Start)
           .layoutWeight(1)
 
           if (!this.store.isDemoMode) {
-            Button({ type: ButtonType.Circle }) {
+            Button({ type: ButtonType.Normal }) {
               SymbolGlyph($r('sys.symbol.arrow_clockwise'))
                 .fontSize(16)
                 .minFontScale(1)
@@ -216,8 +321,9 @@ export struct AcademicProgressView {
             }
             .width(34)
             .height(34)
-            .backgroundColor(Color.Transparent)
-            .systemMaterial(ShuYoGlass.interactiveButtonMaterial(this.store.colors.isDark))
+            .borderRadius(8)
+            .backgroundColor(this.store.colors.surface)
+            .border({ width: 0.8, color: this.store.colors.gridLine })
             .clickEffect(ShuYoMotion.snappyClick)
             .onClick(() => {
               this.handleRefresh();
@@ -332,97 +438,151 @@ export struct AcademicProgressView {
           }
         }
 
-        // GPA & Ranking Hero Card
+        // 莫斯科综合枢纽总控仪表盘：GPA 翻牌 + 黑盒排名 + 三段式轨道比例条
         ListItem() {
-          Column({ space: 14 }) {
-            Row() {
-              Column({ space: 4 }) {
-                Text('平均学分绩点 (GPA)')
-                  .fontSize(12)
-                  .fontColor(this.store.colors.textTertiary)
-                Text(this.store.progressSummary.gpa)
-                  .fontSize(32)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(this.store.colors.accent)
-              }
-              .alignItems(HorizontalAlign.Start)
-              .layoutWeight(1)
+          Column({ space: 0 }) {
+            ShuYoStationAmbientBar({
+              barHeight: 3,
+              primaryColor: '#15803D',
+              secondaryColor: '#1A5FD0',
+              active: this.isProgressActive
+            })
 
-              Column({ space: 4 }) {
-                Text('专业排名')
-                  .fontSize(12)
-                  .fontColor(this.store.colors.textTertiary)
-                Text(this.getMajorRankText())
-                  .fontSize(18)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(this.store.colors.textPrimary)
-                if (this.getCollegeRankText().length > 0) {
-                  Text(this.getCollegeRankText())
-                    .fontSize(11)
-                    .fontColor(this.store.colors.textMuted)
+            Column({ space: 12 }) {
+              Row({ space: 12 }) {
+                Column({ space: 3 }) {
+                  Text('GPA · 平均学分绩点')
+                    .fontSize(10.5)
+                    .fontWeight(FontWeight.Bold)
+                    .letterSpacing(0.8)
+                    .fontColor(this.store.colors.textTertiary)
+                  ShuYoFlipCounter({
+                    valueText: this.store.progressSummary.gpa,
+                    fontSize: 34,
+                    fontColor: this.store.colors.accent,
+                    replayTrigger: this.progressReplayTrigger
+                  })
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+
+                Column({ space: 5 }) {
+                  Text('专业排名')
+                    .fontSize(10.5)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor(this.store.colors.textTertiary)
+                  ShuYoRoomBoxBadge({
+                    text: this.getMajorRankText(),
+                    sizeMode: 'normal',
+                    accentStripeColor: '#15803D'
+                  })
+                  if (this.getCollegeRankText().length > 0) {
+                    Text(this.getCollegeRankText())
+                      .fontSize(10)
+                      .fontColor(this.store.colors.textMuted)
+                      .fontFeature('"tnum" 1')
+                  }
+                }
+                .alignItems(HorizontalAlign.End)
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+
+              // 三段式莫斯科轨道毕业进度条
+              Row({ space: 2 }) {
+                if (this.getCourseTotalRatio(this.store.progressSummary.passedCourses) > 0) {
+                  Row()
+                    .layoutWeight(Math.max(1, this.store.progressSummary.passedCourses))
+                    .height(6)
+                    .borderRadius(2)
+                    .backgroundColor('#15803D')
+                }
+                if (this.getCourseTotalRatio(this.store.progressSummary.ongoingCourses) > 0) {
+                  Row()
+                    .layoutWeight(Math.max(1, this.store.progressSummary.ongoingCourses))
+                    .height(6)
+                    .borderRadius(2)
+                    .backgroundColor(this.store.colors.accent)
+                }
+                if (this.getCourseTotalRatio(this.store.progressSummary.notTakenCourses) > 0) {
+                  Row()
+                    .layoutWeight(Math.max(1, this.store.progressSummary.notTakenCourses))
+                    .height(6)
+                    .borderRadius(2)
+                    .backgroundColor(this.store.colors.gridLine)
                 }
               }
-              .alignItems(HorizontalAlign.End)
+              .width('100%')
+              .height(6)
+              .scale({ x: this.trackScaleX, y: 1, centerX: '0%', centerY: '50%' })
+
+              Row({ space: 8 }) {
+                Column({ space: 2 }) {
+                  ShuYoFlipCounter({
+                    valueText: String(this.store.progressSummary.passedCourses),
+                    fontSize: 18,
+                    fontColor: this.store.colors.success,
+                    replayTrigger: this.progressReplayTrigger
+                  })
+                  Text('已通过')
+                    .fontSize(10.5)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.store.colors.textTertiary)
+                }
+                .layoutWeight(1)
+                .padding(10)
+                .borderRadius(8)
+                .backgroundColor(this.store.colors.surfaceAlt)
+                .border({ width: 0.7, color: this.store.colors.gridLine })
+
+                Column({ space: 2 }) {
+                  ShuYoFlipCounter({
+                    valueText: String(this.store.progressSummary.ongoingCourses),
+                    fontSize: 18,
+                    fontColor: this.store.colors.accent,
+                    replayTrigger: this.progressReplayTrigger
+                  })
+                  Text('在修中')
+                    .fontSize(10.5)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.store.colors.textTertiary)
+                }
+                .layoutWeight(1)
+                .padding(10)
+                .borderRadius(8)
+                .backgroundColor(this.store.colors.surfaceAlt)
+                .border({ width: 0.7, color: this.store.colors.gridLine })
+
+                Column({ space: 2 }) {
+                  ShuYoFlipCounter({
+                    valueText: String(this.store.progressSummary.notTakenCourses),
+                    fontSize: 18,
+                    fontColor: this.store.colors.textSecondary,
+                    replayTrigger: this.progressReplayTrigger
+                  })
+                  Text('待修读')
+                    .fontSize(10.5)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.store.colors.textTertiary)
+                }
+                .layoutWeight(1)
+                .padding(10)
+                .borderRadius(8)
+                .backgroundColor(this.store.colors.surfaceAlt)
+                .border({ width: 0.7, color: this.store.colors.gridLine })
+              }
+              .width('100%')
             }
             .width('100%')
-
-            Row({ space: 8 }) {
-              Column({ space: 2 }) {
-                Text(String(this.store.progressSummary.passedCourses))
-                  .fontSize(17)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(this.store.colors.success)
-                Text('已通过')
-                  .fontSize(11)
-                  .fontColor(this.store.colors.textTertiary)
-              }
-              .layoutWeight(1)
-              .padding(10)
-              .borderRadius(10)
-              .backgroundColor(this.store.colors.surfaceAlt)
-
-              Column({ space: 2 }) {
-                Text(String(this.store.progressSummary.ongoingCourses))
-                  .fontSize(17)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(this.store.colors.accent)
-                Text('在修中')
-                  .fontSize(11)
-                  .fontColor(this.store.colors.textTertiary)
-              }
-              .layoutWeight(1)
-              .padding(10)
-              .borderRadius(10)
-              .backgroundColor(this.store.colors.surfaceAlt)
-
-              Column({ space: 2 }) {
-                Text(String(this.store.progressSummary.notTakenCourses))
-                  .fontSize(17)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(this.store.colors.textSecondary)
-                Text('待修读')
-                  .fontSize(11)
-                  .fontColor(this.store.colors.textTertiary)
-              }
-              .layoutWeight(1)
-              .padding(10)
-              .borderRadius(10)
-              .backgroundColor(this.store.colors.surfaceAlt)
-            }
-            .width('100%')
+            .padding(14)
           }
           .width('100%')
-          .padding(16)
-          .borderRadius(18)
-          .linearGradient({
-            angle: 135,
-            colors: this.store.colors.isDark
-              ? [['#D8162332', 0.0], ['#CC141C24', 1.0]]
-              : [['#F5FAFF', 0.0], ['#E6F1FD', 1.0]]
-          })
-          .border({ width: 1, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
-          .shadow(ShadowStyle.OUTER_DEFAULT_SM)
-          .transition(ShuYoMotion.cardEnterTransition(0))
+          .borderRadius(12)
+          .backgroundColor(this.store.colors.surface)
+          .border({ width: 1, color: this.store.colors.gridLine })
+          .clip(true)
+          .translate({ x: 0, y: this.heroShiftY })
+          .opacity(this.heroOpacity)
         }
 
         // Filter row
@@ -494,6 +654,7 @@ export struct AcademicProgressView {
           .scrollable(ScrollDirection.Horizontal)
           .scrollBar(BarState.Off)
           .width('100%')
+          .translate({ x: 0, y: this.filterShiftY })
         }
 
         if (this.flatProgressRows.length === 0) {

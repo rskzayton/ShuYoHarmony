@@ -2,12 +2,19 @@ import {
   ShuYoRateDetailParam,
   ShuYoRatePublishParam,
   ShuYoRateRankingCategory,
-  ShuYoRateUnitItem
+  ShuYoRateUnitItem,
+  ShuYoTabId
 } from '../../models/ShuYoModels';
 import { ShuYoGlass, ShuYoMotion } from '../../core/ShuYoMotionGlass';
+import {
+  ShuYoShanghaiMetroLineColor,
+  ShuYoSignageHelpers
+} from '../../core/ShuYoSignageHelpers';
 import { CourseReviewService } from '../../services/CourseReviewService';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { ShuYoEmptyState } from '../../components/ShuYoCommonViews';
+import { ShuYoRoomBoxBadge } from '../../components/ShuYoSignageBadges';
+import { ShuYoTransitHeaderStrip } from '../../components/ShuYoTransitMotion';
 
 @ComponentV2
 export struct RateHomeView {
@@ -19,14 +26,85 @@ export struct RateHomeView {
   @Local isSearching: boolean = false;
   @Local hasSearched: boolean = false;
   @Local searchError: string = '';
+  @Local listShiftY: number = 0;
+  @Local listOpacity: number = 1;
   private store: ShuYoAppStore = ShuYoAppStore.instance();
+  private enterTimerId: number = -1;
+  private isAlive: boolean = false;
+
+  @Computed
+  get isRateActive(): boolean {
+    const tabs = this.store.supportedTabs;
+    const idx = this.store.activeTabIndex;
+    const curTab = idx >= 0 && idx < tabs.length ? tabs[idx] : undefined;
+    return this.store.isAppForeground && curTab === ShuYoTabId.RATE;
+  }
 
   aboutToAppear(): void {
+    this.isAlive = true;
     if (!this.store.isDemoMode &&
       this.store.rateHome.recent.length === 0 &&
       !this.store.isSyncingRate) {
       this.store.syncRateHome();
     }
+    if (this.isRateActive) {
+      this.playRateEntranceMotion();
+    }
+  }
+
+  aboutToDisappear(): void {
+    this.isAlive = false;
+    if (this.enterTimerId !== -1) {
+      clearTimeout(this.enterTimerId);
+      this.enterTimerId = -1;
+    }
+  }
+
+  @Monitor('isRateActive')
+  onRateActiveChanged(): void {
+    if (this.isAlive && this.isRateActive) {
+      this.playRateEntranceMotion();
+    }
+  }
+
+  private playRateEntranceMotion(): void {
+    if (!this.isAlive) {
+      return;
+    }
+    if (this.enterTimerId !== -1) {
+      clearTimeout(this.enterTimerId);
+      this.enterTimerId = -1;
+    }
+    if (this.store.reducedMotion) {
+      this.listShiftY = 0;
+      this.listOpacity = 1;
+      return;
+    }
+    this.listShiftY = 12;
+    this.listOpacity = 0.3;
+    this.enterTimerId = setTimeout(() => {
+      this.enterTimerId = -1;
+      if (!this.isAlive) {
+        return;
+      }
+      try {
+        this.getUIContext().animateTo(
+          {
+            duration: 300,
+            curve: ShuYoMotion.gentleSpring
+          },
+          () => {
+            if (this.isAlive) {
+              this.listShiftY = 0;
+              this.listOpacity = 1;
+            }
+          }
+        );
+      } catch (_err) {
+        this.listShiftY = 0;
+        this.listOpacity = 1;
+      }
+    }, 20);
   }
 
   private async handleRefresh(): Promise<void> {
@@ -149,23 +227,25 @@ export struct RateHomeView {
     return unit.average.toFixed(1);
   }
 
+  private scoreLineColor(unit: ShuYoRateUnitItem): ShuYoShanghaiMetroLineColor {
+    return ShuYoSignageHelpers.shanghaiMetroColorForScore(unit.average, unit.reviewCount);
+  }
+
   build() {
     Column({ space: 10 }) {
-      // Header
+      // 莫斯科线路 2 风格顶栏
       Row({ space: 8 }) {
-        Column({ space: 2 }) {
-          Text('课程评价')
-            .fontSize(20)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.store.colors.textPrimary)
-          Text('基于选课记录与同学真实反馈')
-            .fontSize(12)
-            .fontColor(this.store.colors.textTertiary)
+        Column() {
+          ShuYoTransitHeaderStrip({
+            lineCode: 'L2',
+            lineColor: '#D97706',
+            titleText: '课程评价',
+            codeSubtitle: 'COURSE REVIEWS · RANKINGS'
+          })
         }
-        .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
 
-        Button({ type: ButtonType.Circle }) {
+        Button({ type: ButtonType.Normal }) {
           SymbolGlyph($r('sys.symbol.arrow_clockwise'))
             .fontSize(16)
             .minFontScale(1)
@@ -174,8 +254,9 @@ export struct RateHomeView {
         }
         .width(34)
         .height(34)
-        .backgroundColor(Color.Transparent)
-        .systemMaterial(ShuYoGlass.interactiveButtonMaterial(this.store.colors.isDark))
+        .borderRadius(8)
+        .backgroundColor(this.store.colors.surface)
+        .border({ width: 0.8, color: this.store.colors.gridLine })
         .clickEffect(ShuYoMotion.snappyClick)
         .onClick(() => {
           this.handleRefresh();
@@ -184,11 +265,12 @@ export struct RateHomeView {
         if (this.getDefaultWriteTarget() !== undefined) {
           Button('写评课')
             .height(34)
-            .fontSize(13)
-            .fontColor(this.store.colors.onAccent)
-            .backgroundColor(this.store.colors.accent)
-            .borderRadius(17)
-            .padding({ left: 14, right: 14 })
+            .fontSize(12.5)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.store.colors.signageBoxText)
+            .backgroundColor(this.store.colors.signageBoxBg)
+            .borderRadius(8)
+            .padding({ left: 12, right: 12 })
             .clickEffect(ShuYoMotion.snappyClick)
             .onClick(() => {
               if (this.getDefaultWriteTarget() !== undefined) {
@@ -198,7 +280,7 @@ export struct RateHomeView {
         }
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 14 })
+      .padding({ left: 14, right: 14, top: 14 })
       .alignItems(VerticalAlign.Center)
 
       // 外层包裹 padding，避免内部 width('100%') 叠加 margin 导致水平溢出 32vp
@@ -279,6 +361,7 @@ export struct RateHomeView {
             .clickEffect(ShuYoMotion.lightClick)
             .onClick(() => {
               this.selectedTab = 0;
+              this.playRateEntranceMotion();
             })
           Button('排行榜单')
             .height(32)
@@ -290,6 +373,7 @@ export struct RateHomeView {
             .clickEffect(ShuYoMotion.lightClick)
             .onClick(() => {
               this.selectedTab = 1;
+              this.playRateEntranceMotion();
             })
         }
         .width('100%')
@@ -309,6 +393,7 @@ export struct RateHomeView {
                   .clickEffect(ShuYoMotion.lightClick)
                   .onClick(() => {
                     this.selectedRankIndex = idx;
+                    this.playRateEntranceMotion();
                   })
               }, (cat: ShuYoRateRankingCategory, idx: number): string => `rcat-${cat.key}-${idx}`)
             }
@@ -379,26 +464,25 @@ export struct RateHomeView {
                     .alignItems(HorizontalAlign.Start)
                     .layoutWeight(1)
 
-                    Column({ space: 2 }) {
-                      Row({ space: 4 }) {
-                        SymbolGlyph($r('sys.symbol.star_fill'))
-                          .fontSize(16)
-                          .minFontScale(1)
-                          .constraintSize({ minWidth: 16, minHeight: 16 })
-                          .flexShrink(0)
-                          .fontColor([ri.item.reviewCount > 0 && ri.item.average > 0
-                            ? this.store.colors.warning
-                            : this.store.colors.textMuted])
-                        Text(this.formatUnitScore(ri.item))
-                          .fontSize(18)
-                          .fontWeight(FontWeight.Bold)
-                          .fontColor(this.store.colors.textPrimary)
-                      }
+                    Column({ space: 3 }) {
+                      ShuYoRoomBoxBadge({
+                        text: this.formatUnitScore(ri.item),
+                        sizeMode: 'hero',
+                        customBgColor: this.scoreLineColor(ri.item).lineNumber > 0
+                          ? this.scoreLineColor(ri.item).bgColor
+                          : this.store.colors.surfaceAlt,
+                        customTextColor: this.scoreLineColor(ri.item).lineNumber > 0
+                          ? this.scoreLineColor(ri.item).textColor
+                          : this.store.colors.textMuted
+                      })
                       Text(`${ri.item.reviewCount} 条评价`)
-                        .fontSize(11)
+                        .fontSize(10)
+                        .fontWeight(FontWeight.Medium)
                         .fontColor(this.store.colors.textMuted)
+                        .fontFeature('"tnum" 1')
                     }
                     .alignItems(HorizontalAlign.End)
+                    .flexShrink(0)
                   }
                   .width('100%')
 
@@ -429,10 +513,9 @@ export struct RateHomeView {
                 }
                 .width('100%')
                 .padding(14)
-                .borderRadius(16)
-                .backgroundColor(ShuYoGlass.cardSurfaceBg(this.store.colors))
-                .border({ width: 0.8, color: ShuYoGlass.cardGlassBorder(this.store.colors) })
-                .shadow(ShadowStyle.OUTER_DEFAULT_XS)
+                .borderRadius(10)
+                .backgroundColor(this.store.colors.surface)
+                .border({ width: 1, color: this.store.colors.gridLine })
                 .clickEffect(ShuYoMotion.lightClick)
                 .onClick(() => {
                   this.openDetail(ri.item);
@@ -447,6 +530,8 @@ export struct RateHomeView {
         .layoutWeight(1)
         .padding({ left: 16, right: 16, bottom: 94 })
         .scrollBar(BarState.Off)
+        .translate({ x: 0, y: this.listShiftY })
+        .opacity(this.listOpacity)
       }
     }
     .width('100%')

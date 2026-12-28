@@ -63,6 +63,8 @@ export class ShuYoAppStore {
   private static readonly keyCampusSystem: string = 'shuyo_campus_system';
   private static readonly keyThemeId: string = 'shuyo_theme_id';
   private static readonly keyFollowSystem: string = 'shuyo_follow_system';
+  private static readonly keyReducedMotion: string = 'shuyo_reduced_motion';
+  private static readonly keyShowerLowBalanceAlert: string = 'shuyo_shower_low_balance_alert';
   private static readonly keyUseWebVpn: string = 'shuyo_use_webvpn';
   private static readonly keyHomeLayout: string = 'shuyo_home_layout_v1';
   private static readonly keyCollections: string = 'shuyo_schedule_collections_v1';
@@ -87,7 +89,11 @@ export class ShuYoAppStore {
   @Trace campusSystem: ShuYoCampusSystem = ShuYoCampusSystem.UNDERGRADUATE;
   @Trace themeId: string = ShuYoThemes.defaultId;
   @Trace followSystemTheme: boolean = false;
+  @Trace reducedMotion: boolean = false;
+  @Trace showerLowBalanceAlertEnabled: boolean = true;
   @Trace systemIsDark: boolean = false;
+  @Trace isAppForeground: boolean = NativeSystemService.isAppForeground();
+  private hasRegisteredForegroundListener: boolean = false;
   @Trace useWebVpn: boolean = false;
   @Trace activeTabIndex: number = 0;
   @Trace currentWeek: number = 1;
@@ -171,16 +177,35 @@ export class ShuYoAppStore {
       if (baseSpec.colors.isDark) {
         return this.themeId;
       }
-      return this.themeId.includes('material3') ? 'material3_dark' : ShuYoThemes.systemDarkId;
+      if (this.themeId.includes('material3')) {
+        return 'material3_dark';
+      }
+      if (this.themeId === 'metro_day') {
+        return 'metro_night';
+      }
+      return ShuYoThemes.systemDarkId;
     }
     if (!baseSpec.colors.isDark) {
       return this.themeId;
     }
-    return this.themeId.includes('material3') ? 'material3_light' : ShuYoThemes.defaultId;
+    if (this.themeId.includes('material3')) {
+      return 'material3_light';
+    }
+    if (this.themeId === 'metro_night') {
+      return 'metro_day';
+    }
+    return ShuYoThemes.defaultId;
   }
 
   get colors(): ShuYoColorPalette {
     return ShuYoThemes.byId(this.getEffectiveThemeId()).colors;
+  }
+
+  /**
+   * 全站常驻动画/扫光/呼吸点/跑马灯统一总闸：退后台或开启减弱动效时立即休眠。
+   */
+  get canRunAmbientMotion(): boolean {
+    return this.isAppForeground && !this.reducedMotion;
   }
 
   get themeSpec(): ShuYoThemeSpec {
@@ -308,6 +333,13 @@ export class ShuYoAppStore {
   }
 
   initIfNeeded(): void {
+    if (!this.hasRegisteredForegroundListener) {
+      this.hasRegisteredForegroundListener = true;
+      NativeSystemService.addForegroundListener((inForeground: boolean) => {
+        this.isAppForeground = inForeground;
+      });
+    }
+    this.isAppForeground = NativeSystemService.isAppForeground();
     // 提前向 HttpClientService 注册 WebVPN 自动握手引导器
     try {
       WebVpnAuthService.installBootstrapper();
@@ -320,6 +352,8 @@ export class ShuYoAppStore {
     try {
       this.themeId = PreferencesService.getString(ShuYoAppStore.keyThemeId, ShuYoThemes.defaultId);
       this.followSystemTheme = PreferencesService.getBoolean(ShuYoAppStore.keyFollowSystem, false);
+      this.reducedMotion = PreferencesService.getBoolean(ShuYoAppStore.keyReducedMotion, false);
+      this.showerLowBalanceAlertEnabled = PreferencesService.getBoolean(ShuYoAppStore.keyShowerLowBalanceAlert, true);
       this.useWebVpn = PreferencesService.getBoolean(ShuYoAppStore.keyUseWebVpn, false);
       this.betaLabEnabled = PreferencesService.getBoolean(ShuYoAppStore.keyBetaLabEnabled, false);
       const sysRaw = PreferencesService.getString(ShuYoAppStore.keyCampusSystem, ShuYoCampusSystem.UNDERGRADUATE);
@@ -763,6 +797,16 @@ export class ShuYoAppStore {
     PreferencesService.setBoolean(ShuYoAppStore.keyFollowSystem, enabled);
     this.syncSystemColorMode(undefined);
     this.refreshScheduleWidgets(false).catch(() => {});
+  }
+
+  setReducedMotion(enabled: boolean): void {
+    this.reducedMotion = enabled;
+    PreferencesService.setBoolean(ShuYoAppStore.keyReducedMotion, enabled);
+  }
+
+  setShowerLowBalanceAlertEnabled(enabled: boolean): void {
+    this.showerLowBalanceAlertEnabled = enabled;
+    PreferencesService.setBoolean(ShuYoAppStore.keyShowerLowBalanceAlert, enabled);
   }
 
   setUseWebVpn(enabled: boolean): void {

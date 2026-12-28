@@ -3,6 +3,7 @@ import { formBindingData, formProvider } from '@kit.FormKit';
 import { common } from '@kit.AbilityKit';
 import { ShanghaiClock } from '../core/ShanghaiClock';
 import { ShuYoConstants } from '../core/ShuYoConstants';
+import { ShuYoSignageHelpers } from '../core/ShuYoSignageHelpers';
 import { ShuYoColorPalette, ShuYoThemes } from '../core/ShuYoTheme';
 import { ShuYoCourseSession, ShuYoScheduleData } from '../models/ShuYoModels';
 import { JsonHelpers } from './JsonHelpers';
@@ -27,6 +28,8 @@ interface ShuYoWidgetPayload {
   subBgColor: string;
   textColor: string;
   subTextColor: string;
+  boxBgColor: string;
+  boxTextColor: string;
   sessions: ShuYoWidgetCourseRaw[];
 }
 
@@ -41,18 +44,26 @@ export interface ShuYoWidgetSnapshot {
   cardSubBgColor: string;
   cardTextColor: string;
   cardSubTextColor: string;
+  cardBoxBgColor: string;
+  cardBoxTextColor: string;
   isCompact: boolean;
   hasCourse1: boolean;
   course1Name: string;
   course1Meta: string;
+  course1Room: string;
+  course1Time: string;
   course1Color: string;
   hasCourse2: boolean;
   course2Name: string;
   course2Meta: string;
+  course2Room: string;
+  course2Time: string;
   course2Color: string;
   hasCourse3: boolean;
   course3Name: string;
   course3Meta: string;
+  course3Room: string;
+  course3Time: string;
   course3Color: string;
 }
 
@@ -206,6 +217,15 @@ export class ScheduleWidgetService {
       return timeRange.length > 0 ? `${timeRange} · ${room}` : `第${s.startSection}-${s.endSection}节 · ${room}`;
     };
 
+    const formatRoomCode = (s: ShuYoWidgetCourseRaw): string => {
+      return ShuYoSignageHelpers.parseRoomBadge(s.location, '').code;
+    };
+
+    const formatTime = (s: ShuYoWidgetCourseRaw): string => {
+      const t = ShuYoConstants.getPeriodTimeText(s.startSection, s.endSection);
+      return t.length > 0 ? t : `第${s.startSection}-${s.endSection}节`;
+    };
+
     const s1 = todaySessions.length > 0 ? todaySessions[0] : undefined;
     const s2 = todaySessions.length > 1 ? todaySessions[1] : undefined;
     const s3 = !isCompact && todaySessions.length > 2 ? todaySessions[2] : undefined;
@@ -221,18 +241,26 @@ export class ScheduleWidgetService {
       cardSubBgColor: payload.subBgColor,
       cardTextColor: payload.textColor,
       cardSubTextColor: payload.subTextColor,
+      cardBoxBgColor: payload.boxBgColor,
+      cardBoxTextColor: payload.boxTextColor,
       isCompact: isCompact,
       hasCourse1: s1 !== undefined,
       course1Name: s1 !== undefined ? s1.courseName : '',
       course1Meta: s1 !== undefined ? formatMeta(s1) : '',
+      course1Room: s1 !== undefined ? formatRoomCode(s1) : '',
+      course1Time: s1 !== undefined ? formatTime(s1) : '',
       course1Color: s1 !== undefined ? ShuYoThemes.courseColorFor(s1.courseName) : payload.accentColor,
       hasCourse2: s2 !== undefined,
       course2Name: s2 !== undefined ? s2.courseName : '',
       course2Meta: s2 !== undefined ? formatMeta(s2) : '',
+      course2Room: s2 !== undefined ? formatRoomCode(s2) : '',
+      course2Time: s2 !== undefined ? formatTime(s2) : '',
       course2Color: s2 !== undefined ? ShuYoThemes.courseColorFor(s2.courseName) : payload.accentColor,
       hasCourse3: s3 !== undefined,
       course3Name: s3 !== undefined ? s3.courseName : '',
       course3Meta: s3 !== undefined ? formatMeta(s3) : '',
+      course3Room: s3 !== undefined ? formatRoomCode(s3) : '',
+      course3Time: s3 !== undefined ? formatTime(s3) : '',
       course3Color: s3 !== undefined ? ShuYoThemes.courseColorFor(s3.courseName) : payload.accentColor
     };
   }
@@ -266,6 +294,8 @@ export class ScheduleWidgetService {
       subBgColor: colors.surfaceAlt,
       textColor: colors.textPrimary,
       subTextColor: colors.textTertiary,
+      boxBgColor: colors.signageBoxBg,
+      boxTextColor: colors.signageBoxText,
       sessions: rawSessions
     };
     return ScheduleWidgetService.buildSnapshotFromPayload(payload, dimension);
@@ -307,6 +337,8 @@ export class ScheduleWidgetService {
       subBgColor: colors.surfaceAlt,
       textColor: colors.textPrimary,
       subTextColor: colors.textTertiary,
+      boxBgColor: colors.signageBoxBg,
+      boxTextColor: colors.signageBoxText,
       sessions: rawSessions
     };
     const payloadJson = JSON.stringify(payload);
@@ -370,6 +402,8 @@ export class ScheduleWidgetService {
       subBgColor: JsonHelpers.str(obj, 'subBgColor', fallbackColors.surfaceAlt),
       textColor: JsonHelpers.str(obj, 'textColor', fallbackColors.textPrimary),
       subTextColor: JsonHelpers.str(obj, 'subTextColor', fallbackColors.textTertiary),
+      boxBgColor: JsonHelpers.str(obj, 'boxBgColor', fallbackColors.signageBoxBg),
+      boxTextColor: JsonHelpers.str(obj, 'boxTextColor', fallbackColors.signageBoxText),
       sessions: sessions
     };
   }
@@ -396,18 +430,26 @@ export class ScheduleWidgetService {
           cardSubBgColor: JsonHelpers.str(obj, 'cardSubBgColor', fallbackColors.surfaceAlt),
           cardTextColor: JsonHelpers.str(obj, 'cardTextColor', fallbackColors.textPrimary),
           cardSubTextColor: JsonHelpers.str(obj, 'cardSubTextColor', fallbackColors.textTertiary),
+          cardBoxBgColor: JsonHelpers.str(obj, 'cardBoxBgColor', fallbackColors.signageBoxBg),
+          cardBoxTextColor: JsonHelpers.str(obj, 'cardBoxTextColor', fallbackColors.signageBoxText),
           isCompact: dimension === 2,
           hasCourse1: JsonHelpers.bool(obj, 'hasCourse1', false),
           course1Name: JsonHelpers.str(obj, 'course1Name', ''),
           course1Meta: JsonHelpers.str(obj, 'course1Meta', ''),
+          course1Room: JsonHelpers.str(obj, 'course1Room', ''),
+          course1Time: JsonHelpers.str(obj, 'course1Time', ''),
           course1Color: JsonHelpers.str(obj, 'course1Color', fallbackColors.accent),
           hasCourse2: JsonHelpers.bool(obj, 'hasCourse2', false),
           course2Name: JsonHelpers.str(obj, 'course2Name', ''),
           course2Meta: JsonHelpers.str(obj, 'course2Meta', ''),
+          course2Room: JsonHelpers.str(obj, 'course2Room', ''),
+          course2Time: JsonHelpers.str(obj, 'course2Time', ''),
           course2Color: JsonHelpers.str(obj, 'course2Color', fallbackColors.accent),
           hasCourse3: dimension !== 2 && JsonHelpers.bool(obj, 'hasCourse3', false),
           course3Name: JsonHelpers.str(obj, 'course3Name', ''),
           course3Meta: JsonHelpers.str(obj, 'course3Meta', ''),
+          course3Room: JsonHelpers.str(obj, 'course3Room', ''),
+          course3Time: JsonHelpers.str(obj, 'course3Time', ''),
           course3Color: JsonHelpers.str(obj, 'course3Color', fallbackColors.accent)
         };
       }
@@ -437,18 +479,26 @@ export class ScheduleWidgetService {
       'cardSubBgColor': snap.cardSubBgColor,
       'cardTextColor': snap.cardTextColor,
       'cardSubTextColor': snap.cardSubTextColor,
+      'cardBoxBgColor': snap.cardBoxBgColor,
+      'cardBoxTextColor': snap.cardBoxTextColor,
       'isCompact': snap.isCompact,
       'hasCourse1': snap.hasCourse1,
       'course1Name': snap.course1Name,
       'course1Meta': snap.course1Meta,
+      'course1Room': snap.course1Room,
+      'course1Time': snap.course1Time,
       'course1Color': snap.course1Color,
       'hasCourse2': snap.hasCourse2,
       'course2Name': snap.course2Name,
       'course2Meta': snap.course2Meta,
+      'course2Room': snap.course2Room,
+      'course2Time': snap.course2Time,
       'course2Color': snap.course2Color,
       'hasCourse3': snap.hasCourse3,
       'course3Name': snap.course3Name,
       'course3Meta': snap.course3Meta,
+      'course3Room': snap.course3Room,
+      'course3Time': snap.course3Time,
       'course3Color': snap.course3Color
     };
     return formBindingData.createFormBindingData(record);

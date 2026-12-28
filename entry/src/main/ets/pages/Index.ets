@@ -5,6 +5,8 @@ import {
   ShuYoTabId
 } from '../models/ShuYoModels';
 import { ShuYoGlass, ShuYoMotion } from '../core/ShuYoMotionGlass';
+import { ShuYoLineCircleBadge, ShuYoRoomBoxBadge } from '../components/ShuYoSignageBadges';
+import { ShuYoStationAmbientBar } from '../components/ShuYoTransitMotion';
 import { NativeSystemService } from '../services/NativeSystemService';
 import { ShuYoAppStore } from '../store/ShuYoAppStore';
 import { HomeDashboardView } from './tabs/HomeDashboardView';
@@ -22,8 +24,13 @@ struct Index {
   @Local mountedProgress: boolean = false;
   @Local mountedSchedule: boolean = false;
   @Local dockInnerWidth: number = 0;
+  @Local tabBounceHome: number = -1;
+  @Local tabBounceRate: number = -1;
+  @Local tabBounceProgress: number = -1;
+  @Local tabBounceSchedule: number = -1;
   private store: ShuYoAppStore = ShuYoAppStore.instance();
   private tabsController: TabsController = new TabsController();
+  private readonly tabBounceEffect: BounceSymbolEffect = new BounceSymbolEffect(EffectScope.WHOLE, EffectDirection.UP);
 
   aboutToAppear(): void {
     try {
@@ -50,12 +57,42 @@ struct Index {
     }
   }
 
+  private bumpTabBounce(tabId: ShuYoTabId): void {
+    if (this.store.reducedMotion) {
+      return;
+    }
+    if (tabId === ShuYoTabId.HOME) {
+      this.tabBounceHome++;
+    } else if (tabId === ShuYoTabId.RATE) {
+      this.tabBounceRate++;
+    } else if (tabId === ShuYoTabId.PROGRESS) {
+      this.tabBounceProgress++;
+    } else {
+      this.tabBounceSchedule++;
+    }
+  }
+
+  private getTabBounce(tabId: ShuYoTabId): number {
+    if (tabId === ShuYoTabId.HOME) {
+      return this.tabBounceHome;
+    }
+    if (tabId === ShuYoTabId.RATE) {
+      return this.tabBounceRate;
+    }
+    if (tabId === ShuYoTabId.PROGRESS) {
+      return this.tabBounceProgress;
+    }
+    return this.tabBounceSchedule;
+  }
+
   private switchTabWithMotion(idx: number): void {
     const tabs = this.store.supportedTabs;
     if (idx < 0 || idx >= tabs.length) {
       return;
     }
-    this.markTabMounted(tabs[idx]);
+    const targetTab = tabs[idx];
+    this.markTabMounted(targetTab);
+    this.bumpTabBounce(targetTab);
     this.store.setActiveTabIndex(idx);
     this.tabsController.changeIndex(idx);
   }
@@ -78,34 +115,53 @@ struct Index {
     return pillW * clampedIdx;
   }
 
-  private getTabLabel(tabId: ShuYoTabId): string {
+  private getTabLineColor(tabId: ShuYoTabId): string {
     if (tabId === ShuYoTabId.HOME) {
-      return '首页';
+      return '#1A5FD0';
     }
     if (tabId === ShuYoTabId.RATE) {
-      return '课评';
+      return '#D97706';
     }
     if (tabId === ShuYoTabId.PROGRESS) {
-      return '学业';
+      return '#15803D';
     }
-    return '日程';
+    return '#0D9488';
+  }
+
+  private getActiveLineColor(): string {
+    return this.getTabLineColor(this.getActiveTabId());
+  }
+
+  private getTabLabel(tabId: ShuYoTabId): string {
+    if (tabId === ShuYoTabId.HOME) {
+      return '01 首页';
+    }
+    if (tabId === ShuYoTabId.RATE) {
+      return '02 课评';
+    }
+    if (tabId === ShuYoTabId.PROGRESS) {
+      return '03 学业';
+    }
+    return '04 日程';
   }
 
   private getTabColor(idx: number): string {
-    return this.store.activeTabIndex === idx
-      ? this.store.colors.navSelected
-      : this.store.colors.navUnselected;
+    const tabs = this.store.supportedTabs;
+    if (this.store.activeTabIndex === idx && idx >= 0 && idx < tabs.length) {
+      return this.store.colors.navSelected;
+    }
+    return this.store.colors.navUnselected;
   }
 
   private getSystemBtnBg(sys: ShuYoCampusSystem): string {
     return this.selectedSystemOnboard === sys
-      ? this.store.colors.selectedFill
+      ? this.store.colors.signageBoxBg
       : this.store.colors.surfaceAlt;
   }
 
   private getSystemBtnText(sys: ShuYoCampusSystem): string {
     return this.selectedSystemOnboard === sys
-      ? this.store.colors.onSelectedFill
+      ? this.store.colors.signageBoxText
       : this.store.colors.textSecondary;
   }
 
@@ -138,139 +194,164 @@ struct Index {
 
   @Builder
   private renderOnboarding() {
-    Scroll() {
-      Column({ space: 20 }) {
-        Column({ space: 12 }) {
-          Image($rawfile('images/icon.png'))
-            .width(84)
-            .height(84)
-            .borderRadius(22)
-          Text('SHU友')
-            .fontSize(30)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.store.colors.textPrimary)
-          Text('专为上海大学师生设计的校园一站式服务原生鸿蒙应用')
-            .fontSize(14)
-            .fontColor(this.store.colors.textTertiary)
-            .textAlign(TextAlign.Center)
-        }
-        .width('100%')
-        .padding({ top: 36, bottom: 12 })
-        .alignItems(HorizontalAlign.Center)
+    Column({ space: 0 }) {
+      ShuYoStationAmbientBar({ barHeight: 4 })
 
-        // Feature summary card
-        Column({ space: 12 }) {
-          this.featureRow('课表与日程同步', '教务课表自动同步、周视图展示、自定义课程与分享')
-          this.featureRow('课程评价与学业', '查看历届评课统计、成绩 GPA 绩点与培养方案进度')
-          this.featureRow('校园工具箱', '空教室查询、校园一卡通、图书馆预约、三校区矢量地图与动态口令')
-        }
-        .width('100%')
-        .padding(16)
-        .borderRadius(18)
-        .backgroundColor(Color.Transparent)
-        .systemMaterial(ShuYoGlass.floatingCardMaterial(this.store.colors.isDark))
-
-        // Campus system selection
-        Column({ space: 8 }) {
-          Text('选择您的学籍身份')
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.store.colors.textSecondary)
-          Row({ space: 10 }) {
-            Button('本科生系统')
-              .layoutWeight(1)
-              .height(42)
-              .fontSize(14)
-              .fontColor(this.getSystemBtnText(ShuYoCampusSystem.UNDERGRADUATE))
-              .backgroundColor(this.getSystemBtnBg(ShuYoCampusSystem.UNDERGRADUATE))
-              .borderRadius(12)
-              .clickEffect(ShuYoMotion.lightClick)
-              .onClick(() => {
-                this.selectedSystemOnboard = ShuYoCampusSystem.UNDERGRADUATE;
+      Scroll() {
+        Column({ space: 20 }) {
+          Column({ space: 12 }) {
+            Row({ space: 6 }) {
+              ShuYoLineCircleBadge({ label: '1', badgeColor: '#1A5FD0', diameter: 18 })
+              ShuYoLineCircleBadge({ label: '2', badgeColor: '#14B8A6', diameter: 18 })
+              ShuYoLineCircleBadge({ label: '3', badgeColor: '#D97706', diameter: 18 })
+              ShuYoLineCircleBadge({ label: '4', badgeColor: '#15803D', diameter: 18 })
+              ShuYoRoomBoxBadge({
+                text: 'SHU TRANSIT OS',
+                sizeMode: 'compact',
+                accentStripeColor: this.store.colors.transitTeal
               })
-            Button('研究生系统')
-              .layoutWeight(1)
-              .height(42)
-              .fontSize(14)
-              .fontColor(this.getSystemBtnText(ShuYoCampusSystem.GRADUATE))
-              .backgroundColor(this.getSystemBtnBg(ShuYoCampusSystem.GRADUATE))
-              .borderRadius(12)
+            }
+            .alignItems(VerticalAlign.Center)
+
+            Image($rawfile('images/icon.png'))
+              .width(78)
+              .height(78)
+              .borderRadius(16)
+              .border({ width: 1.5, color: this.store.colors.gridLine })
+
+            Text('SHU友 Next')
+              .fontSize(30)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.store.colors.textPrimary)
+
+            Text('上海大学校园数字导视与一站式服务终端')
+              .fontSize(13.5)
+              .fontColor(this.store.colors.textTertiary)
+              .textAlign(TextAlign.Center)
+          }
+          .width('100%')
+          .padding({ top: 28, bottom: 8 })
+          .alignItems(HorizontalAlign.Center)
+
+          // 莫斯科瑞士栅格能力卡
+          Column({ space: 0 }) {
+            this.featureRow('01', '#1A5FD0', '实时课表与站台导视', '下一站黑盒教室牌、翻牌倒计时与校园地图直达')
+            this.featureRow('02', '#D97706', '课程评价与学业仪表', '评分黑盒铭牌、GPA 翻牌与培养方案轨道条')
+            this.featureRow('03', '#0D9488', '校园综合换乘枢纽', '空教室 1-12 节矩阵、图书馆预约轴与安全闸口令')
+          }
+          .width('100%')
+          .borderRadius(12)
+          .backgroundColor(this.store.colors.surface)
+          .border({ width: 1, color: this.store.colors.gridLine })
+          .clip(true)
+
+          // 学籍系统黑盒选择
+          Column({ space: 8 }) {
+            Text('选择您的学籍身份 · SYSTEM')
+              .fontSize(11)
+              .fontWeight(FontWeight.Bold)
+              .letterSpacing(0.8)
+              .fontColor(this.store.colors.textTertiary)
+            Row({ space: 10 }) {
+              Button('本科生系统')
+                .layoutWeight(1)
+                .height(42)
+                .fontSize(14)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.getSystemBtnText(ShuYoCampusSystem.UNDERGRADUATE))
+                .backgroundColor(this.getSystemBtnBg(ShuYoCampusSystem.UNDERGRADUATE))
+                .borderRadius(8)
+                .border({ width: 1, color: this.store.colors.gridLine })
+                .clickEffect(ShuYoMotion.lightClick)
+                .onClick(() => {
+                  this.selectedSystemOnboard = ShuYoCampusSystem.UNDERGRADUATE;
+                })
+              Button('研究生系统')
+                .layoutWeight(1)
+                .height(42)
+                .fontSize(14)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.getSystemBtnText(ShuYoCampusSystem.GRADUATE))
+                .backgroundColor(this.getSystemBtnBg(ShuYoCampusSystem.GRADUATE))
+                .borderRadius(8)
+                .border({ width: 1, color: this.store.colors.gridLine })
+                .clickEffect(ShuYoMotion.lightClick)
+                .onClick(() => {
+                  this.selectedSystemOnboard = ShuYoCampusSystem.GRADUATE;
+                })
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+
+          Column({ space: 10 }) {
+            Button('登录上海大学统一身份认证')
+              .width('100%')
+              .height(48)
+              .fontSize(15)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.store.colors.signageBoxText)
+              .backgroundColor(this.store.colors.signageBoxBg)
+              .borderRadius(9)
               .clickEffect(ShuYoMotion.lightClick)
               .onClick(() => {
-                this.selectedSystemOnboard = ShuYoCampusSystem.GRADUATE;
+                this.openLoginFromOnboard();
+              })
+
+            Button('先体验一下（演示模式）')
+              .width('100%')
+              .height(46)
+              .fontSize(14.5)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.store.colors.textPrimary)
+              .backgroundColor(this.store.colors.surface)
+              .border({ width: 1, color: this.store.colors.borderStrong })
+              .borderRadius(9)
+              .clickEffect(ShuYoMotion.lightClick)
+              .onClick(() => {
+                this.store.enterDemoMode(this.selectedSystemOnboard);
               })
           }
           .width('100%')
+          .margin({ top: 4 })
         }
         .width('100%')
-        .alignItems(HorizontalAlign.Start)
-
-        Column({ space: 10 }) {
-          Button('登录上海大学统一身份认证')
-            .width('100%')
-            .height(48)
-            .fontSize(15)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.store.colors.onAccent)
-            .backgroundColor(this.store.colors.accent)
-            .borderRadius(14)
-            .clickEffect(ShuYoMotion.lightClick)
-            .onClick(() => {
-              this.openLoginFromOnboard();
-            })
-
-          Button('先体验一下（演示模式）')
-            .width('100%')
-            .height(46)
-            .fontSize(15)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.store.colors.textPrimary)
-            .backgroundColor(ShuYoGlass.cardSurfaceBg(this.store.colors))
-            .border({ width: 1, color: this.store.colors.borderStrong })
-            .borderRadius(14)
-            .clickEffect(ShuYoMotion.lightClick)
-            .onClick(() => {
-              this.store.enterDemoMode(this.selectedSystemOnboard);
-            })
-        }
-        .width('100%')
-        .margin({ top: 6 })
+        .padding({ left: 20, right: 20, bottom: 32 })
       }
+      .layoutWeight(1)
       .width('100%')
-      .padding({ left: 22, right: 22, bottom: 32 })
+      .scrollBar(BarState.Off)
     }
     .width('100%')
     .height('100%')
-    .linearGradient({
-      angle: 165,
-      colors: ShuYoGlass.ambientGradientColors(this.store.colors)
-    })
-    .scrollBar(BarState.Off)
+    .backgroundColor(this.store.colors.background)
   }
 
   @Builder
-  private featureRow(titleText: string, descText: string) {
+  private featureRow(codeText: string, lineColor: string, titleText: string, descText: string) {
     Row({ space: 12 }) {
-      SymbolGlyph($r('sys.symbol.checkmark_circle'))
-        .fontSize(20)
-        .minFontScale(1)
-        .constraintSize({ minWidth: 20, minHeight: 20 })
-        .flexShrink(0)
-        .fontColor([this.store.colors.accent])
+      ShuYoLineCircleBadge({
+        label: codeText,
+        badgeColor: lineColor,
+        diameter: 26
+      })
       Column({ space: 2 }) {
         Text(titleText)
           .fontSize(14)
           .fontWeight(FontWeight.Bold)
           .fontColor(this.store.colors.textPrimary)
         Text(descText)
-          .fontSize(12)
+          .fontSize(11.5)
           .fontColor(this.store.colors.textTertiary)
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
     }
     .width('100%')
-    .alignItems(VerticalAlign.Top)
+    .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+    .border({ width: { bottom: 0.7 }, color: this.store.colors.gridLine })
+    .alignItems(VerticalAlign.Center)
   }
 
   build() {
@@ -279,7 +360,6 @@ struct Index {
         this.renderOnboarding()
       } else {
         Stack({ alignContent: Alignment.Bottom }) {
-          // 原生 Tabs 横向滑动切换，彻底隔离各页面卡片阴影避免切换瞬间重叠
           Tabs({
             barPosition: BarPosition.End,
             index: this.store.activeTabIndex,
@@ -318,7 +398,7 @@ struct Index {
           }
           .barHeight(0)
           .scrollable(false)
-          .animationDuration(260)
+          .animationDuration(this.store.reducedMotion ? 120 : 260)
           .onChange((idx: number) => {
             const tabs = this.store.supportedTabs;
             if (idx >= 0 && idx < tabs.length) {
@@ -330,55 +410,68 @@ struct Index {
           })
           .width('100%')
           .height('100%')
-          .linearGradient({
-            angle: 165,
-            colors: ShuYoGlass.ambientGradientColors(this.store.colors)
-          })
+          .backgroundColor(this.store.colors.background)
 
-          // Floating HarmonyOS liquid glass bottom dock with single sliding pill indicator
+          // 莫斯科悬浮站台轨道导航栏（Transit Rail Dock）
           Row() {
             Stack({ alignContent: Alignment.Start }) {
-              // 唯一滑动指示胶囊，切换时横向平滑移动，彻底杜绝双阴影同时出现
               if (this.getActiveDockPillWidth() > 0) {
-                Row()
-                  .width(this.getActiveDockPillWidth())
-                  .height(50)
-                  .borderRadius(25)
-                  .backgroundColor(this.store.colors.isDark ? '#32FFFFFF' : '#F2FFFFFF')
-                  .border({
-                    width: 0.6,
-                    color: this.store.colors.isDark ? '#28FFFFFF' : '#CCFFFFFF'
-                  })
-                  .shadow({
-                    radius: 10,
-                    color: this.store.colors.isDark ? '#3D000000' : '#140F172A',
-                    offsetX: 0,
-                    offsetY: 2
-                  })
-                  .translate({ x: this.getActiveDockPillOffset() })
-                  .animation({ duration: 280, curve: ShuYoMotion.snappySpring })
+                Column() {
+                  // 顶部对应线路色导轨条
+                  Row()
+                    .width('64%')
+                    .height(2.5)
+                    .borderRadius(1.5)
+                    .backgroundColor(this.getActiveLineColor())
+                }
+                .width(this.getActiveDockPillWidth())
+                .height(52)
+                .borderRadius(10)
+                .backgroundColor(this.store.colors.isDark ? '#24FFFFFF' : '#EBF1F8')
+                .border({
+                  width: 0.7,
+                  color: this.store.colors.isDark ? '#2EFFFFFF' : '#CFD8E6'
+                })
+                .alignItems(HorizontalAlign.Center)
+                .justifyContent(FlexAlign.Start)
+                .translate({ x: this.getActiveDockPillOffset() })
+                .animation({
+                  duration: this.store.reducedMotion ? 120 : 280,
+                  curve: ShuYoMotion.snappySpring
+                })
               }
 
               Row() {
                 ForEach(this.store.supportedTabs, (tabId: ShuYoTabId, idx: number) => {
-                  Column({ space: 2 }) {
+                  Column({ space: 3 }) {
                     SymbolGlyph(this.getTabSymbolResource(tabId, this.store.activeTabIndex === idx))
-                      .fontSize(22)
+                      .fontSize(21)
                       .minFontScale(1)
-                      .constraintSize({ minWidth: 22, minHeight: 22 })
-                      .fontColor([this.getTabColor(idx)])
-                      .scale({
-                        x: this.store.activeTabIndex === idx ? 1.08 : 1.0,
-                        y: this.store.activeTabIndex === idx ? 1.08 : 1.0
+                      .constraintSize({ minWidth: 21, minHeight: 21 })
+                      .fontColor([this.store.activeTabIndex === idx
+                        ? this.getTabLineColor(tabId)
+                        : this.getTabColor(idx)])
+                      .symbolEffect(
+                        this.tabBounceEffect,
+                        this.getTabBounce(tabId)
+                      )
+                      .scale(ShuYoMotion.anchoredBottomScale(
+                        this.store.activeTabIndex === idx,
+                        this.store.reducedMotion ? 1.0 : 1.08
+                      ))
+                      .animation({
+                        duration: this.store.reducedMotion ? 120 : 220,
+                        curve: ShuYoMotion.snappySpring
                       })
-                      .animation({ duration: 220, curve: ShuYoMotion.snappySpring })
                     Text(this.getTabLabel(tabId))
-                      .fontSize(10.5)
+                      .fontSize(9.5)
                       .fontWeight(this.store.activeTabIndex === idx ? FontWeight.Bold : FontWeight.Medium)
                       .fontColor(this.getTabColor(idx))
+                      .fontFeature('"tnum" 1')
+                      .maxLines(1)
                   }
                   .layoutWeight(1)
-                  .height(50)
+                  .height(52)
                   .justifyContent(FlexAlign.Center)
                   .alignItems(HorizontalAlign.Center)
                   .backgroundColor(Color.Transparent)
@@ -389,10 +482,10 @@ struct Index {
                 }, (tabId: ShuYoTabId): string => tabId)
               }
               .width('100%')
-              .height(50)
+              .height(52)
             }
             .width('100%')
-            .height(50)
+            .height(52)
             .onSizeChange((_oldVal: SizeOptions, newVal: SizeOptions) => {
               const w = Number(newVal.width);
               if (Number.isFinite(w) && w > 0 && Math.abs(w - this.dockInnerWidth) >= 0.5) {
@@ -400,22 +493,22 @@ struct Index {
               }
             })
           }
-          .height(62)
-          .borderRadius(31)
-          .margin({ left: 16, right: 16, bottom: 10 })
-          .padding({ left: 8, right: 8 })
+          .height(64)
+          .borderRadius(14)
+          .margin({ left: 14, right: 14, bottom: 10 })
+          .padding({ left: 6, right: 6 })
           .alignItems(VerticalAlign.Center)
           .backgroundColor(Color.Transparent)
           .backgroundEffect(ShuYoGlass.floatingDockBlur(this.store.colors.isDark))
           .border({
             width: 1,
-            color: this.store.colors.isDark ? '#38FFFFFF' : '#E6FFFFFF'
+            color: this.store.colors.isDark ? '#34FFFFFF' : '#CFD8E6'
           })
           .shadow({
-            radius: 24,
-            color: this.store.colors.isDark ? '#66000000' : '#1E0F172A',
+            radius: 20,
+            color: this.store.colors.isDark ? '#66000000' : '#1A0F172A',
             offsetX: 0,
-            offsetY: 8
+            offsetY: 6
           })
         }
         .width('100%')

@@ -13,6 +13,10 @@ import { PreferencesService } from '../../services/PreferencesService';
 import { SecureStorageService } from '../../services/SecureStorageService';
 import { ShuYoAppStore } from '../../store/ShuYoAppStore';
 import { ShuYoTopBar } from '../../components/ShuYoCommonViews';
+import { ShuYoKineticArrow, ShuYoRoomBoxBadge } from '../../components/ShuYoSignageBadges';
+import { ShuYoSolariCharFlap } from '../../components/ShuYoSolariFlap';
+import { ShuYoTrainArrivalBanner } from '../../components/ShuYoTrainArrivalBanner';
+import { ShuYoFlipCounter } from '../../components/ShuYoTransitMotion';
 import { ShuYoTriviaSheetContent } from '../../components/ShuYoTriviaSheet';
 
 @Builder
@@ -32,6 +36,8 @@ export struct SettingsPage {
   @Local showUpdateSheet: boolean = false;
   @Local showTriviaSheet: boolean = false;
   @Local triviaInitialIndex: number = ShuYoTrivia.pickRandomIndex();
+  @Local motionDemoTrigger: number = 0;
+  @Local motionDemoCount: number = 18;
   @Local bundleMeta: ShuYoBundleMeta = NativeSystemService.getBundleMeta();
   private store: ShuYoAppStore = ShuYoAppStore.instance();
   private updateGuard: ShuYoAsyncRequestGuard = new ShuYoAsyncRequestGuard();
@@ -464,7 +470,7 @@ export struct SettingsPage {
       Column() {
         ShuYoTopBar({
           headerTitle: '设置与外观',
-          subtitleText: 'SHU友 原生鸿蒙版',
+          subtitleText: 'SHU友 Next 数字导视实验版',
           showBack: true,
           rightLabel: '',
           rightSymbolName: '',
@@ -609,16 +615,21 @@ export struct SettingsPage {
                     Column({ space: 6 }) {
                       Row({ space: 4 }) {
                         Column()
-                          .width(14)
-                          .height(14)
-                          .borderRadius(7)
-                          .backgroundColor(spec.colors.background)
+                          .width(12)
+                          .height(12)
+                          .borderRadius(3)
+                          .backgroundColor(spec.colors.signageBoxBg)
                           .border({ width: 0.5, color: spec.colors.borderStrong })
                         Column()
-                          .width(14)
-                          .height(14)
-                          .borderRadius(7)
+                          .width(12)
+                          .height(12)
+                          .borderRadius(6)
                           .backgroundColor(spec.colors.accent)
+                        Column()
+                          .width(12)
+                          .height(12)
+                          .borderRadius(6)
+                          .backgroundColor(spec.colors.transitTeal)
                       }
                       Text(spec.name)
                         .fontSize(11)
@@ -645,7 +656,138 @@ export struct SettingsPage {
               .columnsGap(8)
               .rowsGap(8)
               .width('100%')
-              .height(222)
+              .height(292)
+
+              // 动效模式开关：减弱动态效果
+              Row({ space: 10 }) {
+                Column({ space: 2 }) {
+                  Text('减弱动态效果')
+                    .fontSize(13.5)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.store.colors.textPrimary)
+                  Text('关闭箭头接力、扫光与翻牌，保留极简淡入')
+                    .fontSize(11)
+                    .fontColor(this.store.colors.textTertiary)
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+
+                Toggle({ type: ToggleType.Switch, isOn: this.store.reducedMotion })
+                  .selectedColor(this.store.colors.accent)
+                  .onChange((val: boolean) => {
+                    if (val !== this.store.reducedMotion) {
+                      this.store.setReducedMotion(val);
+                    }
+                  })
+              }
+              .width('100%')
+              .padding({ top: 8 })
+              .border({ width: { top: 0.6 }, color: this.store.colors.gridLine })
+
+              // 上大淋浴低余额警告开关（默认开启，可关闭）
+              Row({ space: 10 }) {
+                Column({ space: 2 }) {
+                  Text('淋浴余额低位警告（< ¥10）')
+                    .fontSize(13.5)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.store.colors.textPrimary)
+                  Text('一卡通余额低于 10 元时提示「水箱压力过低，无法淋浴」')
+                    .fontSize(11)
+                    .fontColor(this.store.colors.textTertiary)
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+
+                Toggle({ type: ToggleType.Switch, isOn: this.store.showerLowBalanceAlertEnabled })
+                  .selectedColor(this.store.colors.accent)
+                  .onChange((val: boolean) => {
+                    if (val !== this.store.showerLowBalanceAlertEnabled) {
+                      this.store.setShowerLowBalanceAlertEnabled(val);
+                    }
+                  })
+              }
+              .width('100%')
+              .padding({ top: 8 })
+              .border({ width: { top: 0.6 }, color: this.store.colors.gridLine })
+
+              // 数字导视动效实时体验台
+              Row({ space: 10 }) {
+                ShuYoRoomBoxBadge({ text: 'DEMO', sizeMode: 'compact', accentStripeColor: this.store.colors.transitTeal })
+                ShuYoKineticArrow({
+                  arrowColor: this.store.colors.accent,
+                  arrowSize: 24,
+                  variant: 'diagonal',
+                  triggerCount: this.motionDemoTrigger
+                })
+                ShuYoKineticArrow({
+                  arrowColor: this.store.colors.warning,
+                  arrowSize: 24,
+                  variant: 'uturn',
+                  triggerCount: this.motionDemoTrigger
+                })
+                Row({ space: 4 }) {
+                  ShuYoSolariCharFlap({
+                    charText: String(Math.floor(this.motionDemoCount / 10) % 10),
+                    flapBg: '#1A5FD0',
+                    flapTextColor: '#FFFFFF',
+                    flapWidth: 26,
+                    flapHeight: 32,
+                    fontSize: 17,
+                    delayMs: 0
+                  })
+                  ShuYoSolariCharFlap({
+                    charText: String(this.motionDemoCount % 10),
+                    flapBg: '#0F766E',
+                    flapTextColor: '#FFFFFF',
+                    flapWidth: 26,
+                    flapHeight: 32,
+                    fontSize: 17,
+                    delayMs: 55
+                  })
+                }
+                .alignItems(VerticalAlign.Center)
+                Blank()
+                Button('演示一次')
+                  .height(28)
+                  .fontSize(11)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(this.store.colors.signageBoxText)
+                  .backgroundColor(this.store.colors.signageBoxBg)
+                  .borderRadius(6)
+                  .padding({ left: 10, right: 10 })
+                  .onClick(() => {
+                    this.motionDemoTrigger++;
+                    this.motionDemoCount = this.motionDemoCount >= 95 ? 12 : this.motionDemoCount + 7;
+                  })
+              }
+              .width('100%')
+              .padding(10)
+              .borderRadius(9)
+              .backgroundColor(this.store.colors.surfaceAlt)
+              .border({ width: 0.8, color: this.store.colors.gridLine })
+              .alignItems(VerticalAlign.Center)
+
+              // 列车进站 · 下节课播报动效实时预览
+              Column() {
+                ShuYoTrainArrivalBanner({
+                  mode: this.motionDemoCount % 2 === 0 ? 'arriving' : 'upcoming',
+                  courseName: '高等数学 · 下节进站演示',
+                  roomCode: 'DJ 302',
+                  buildingColor: '#0078BE',
+                  campusLineCode: '7',
+                  campusLineColor: '#FF6900',
+                  periodText: '1-2节 · 08:00-09:40',
+                  countdownMinutes: Math.max(3, this.motionDemoCount % 25),
+                  replayTrigger: this.motionDemoTrigger,
+                  active: true,
+                  compact: true
+                })
+              }
+              .width('100%')
+              .padding(10)
+              .borderRadius(9)
+              .backgroundColor(this.store.colors.surfaceAlt)
+              .border({ width: 0.8, color: this.store.colors.gridLine })
             }
             .width('100%')
             .padding(16)
