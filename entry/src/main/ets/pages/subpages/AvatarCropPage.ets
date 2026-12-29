@@ -81,7 +81,7 @@ export struct AvatarCropPage {
     let file: fileIo.File | undefined = undefined;
     let imgSrc: image.ImageSource | undefined = undefined;
     try {
-      file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
+      file = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
       imgSrc = image.createImageSource(file.fd);
       const info = await imgSrc.getImageInfo();
       const rawW = info.size.width;
@@ -128,7 +128,7 @@ export struct AvatarCropPage {
       }
       if (file !== undefined) {
         try {
-          fileIo.closeSync(file);
+          await fileIo.close(file);
         } catch (_e) {
           // Ignore close failure
         }
