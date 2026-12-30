@@ -29,6 +29,14 @@ interface HtmlNode {
   children: HtmlNode[];
 }
 
+interface ParsedImageMetrics {
+  width: number;
+  height: number;
+  isHidden: boolean;
+  isTracker: boolean;
+  isSmallIcon: boolean;
+}
+
 export class AnnouncementService {
   static readonly filterSources: string[] = [
     '全部',
@@ -805,11 +813,230 @@ export class AnnouncementService {
     return out;
   }
 
+  private static readonly SMALL_INLINE_ICON_MAX_PX: number = 48;
+  private static readonly TRACKER_IMAGE_MAX_PX: number = 4;
+
+  private static isExplicitZeroLength(raw: string): boolean {
+    const cleaned = raw.trim().toLowerCase();
+    if (cleaned.length === 0) {
+      return false;
+    }
+    return new RegExp('^0+(?:\\.0+)?\\s*(?:px|pt|em|rem|%)?$').test(cleaned);
+  }
+
+  private static parsePixelLength(raw: string): number {
+    let cleaned = raw.trim().toLowerCase();
+    if (cleaned.endsWith('!important')) {
+      cleaned = cleaned.substring(0, cleaned.length - '!important'.length).trim();
+    }
+    if (cleaned.length === 0 || cleaned === 'auto' || cleaned === 'inherit' || cleaned === 'initial') {
+      return 0;
+    }
+    if (cleaned.endsWith('%') || cleaned.endsWith('vw') || cleaned.endsWith('vh')) {
+      return 0;
+    }
+    const m = new RegExp('^(\\d+(?:\\.\\d+)?)\\s*(px|pt|em|rem)?$').exec(cleaned);
+    if (m === null) {
+      return 0;
+    }
+    const value = parseFloat(m[1]);
+    if (!Number.isFinite(value) || value <= 0) {
+      return 0;
+    }
+    const unit = m[2] !== undefined ? m[2] : 'px';
+    let px = value;
+    if (unit === 'pt') {
+      px = value * 1.333;
+    } else if (unit === 'em' || unit === 'rem') {
+      px = value * 16;
+    }
+    return Math.max(1, Math.round(px));
+  }
+
+  private static isHiddenNode(node: HtmlNode): boolean {
+    if (node.isText) {
+      return false;
+    }
+    if (node.attrs.has('hidden')) {
+      return true;
+    }
+    const styleVal = node.attrs.get('style') ?? '';
+    if (styleVal.length === 0) {
+      return false;
+    }
+    const rules = styleVal.split(';');
+    for (let i = 0; i < rules.length; i++) {
+      const rule = rules[i];
+      const colonIdx = rule.indexOf(':');
+      if (colonIdx < 0) {
+        continue;
+      }
+      const prop = rule.substring(0, colonIdx).trim().toLowerCase();
+      let val = rule.substring(colonIdx + 1).trim().toLowerCase();
+      if (val.endsWith('!important')) {
+        val = val.substring(0, val.length - '!important'.length).trim();
+      }
+      if (prop === 'display' && val === 'none') {
+        return true;
+      }
+      if (prop === 'visibility' && val === 'hidden') {
+        return true;
+      }
+      if (prop === 'opacity') {
+        const opacityVal = parseFloat(val);
+        if (Number.isFinite(opacityVal) && opacityVal === 0) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private static extractImageMetrics(imgNode: HtmlNode): ParsedImageMetrics {
+    let isHidden = AnnouncementService.isHiddenNode(imgNode);
+    let styleWidth = 0;
+    let styleHeight = 0;
+    const styleVal = imgNode.attrs.get('style') ?? '';
+    if (styleVal.length > 0) {
+      const rules = styleVal.split(';');
+      for (let i = 0; i < rules.length; i++) {
+        const rule = rules[i];
+        const colonIdx = rule.indexOf(':');
+        if (colonIdx < 0) {
+          continue;
+        }
+        const prop = rule.substring(0, colonIdx).trim().toLowerCase();
+        let val = rule.substring(colonIdx + 1).trim().toLowerCase();
+        if (val.endsWith('!important')) {
+          val = val.substring(0, val.length - '!important'.length).trim();
+        }
+        if (prop === 'width') {
+          if (AnnouncementService.isExplicitZeroLength(val)) {
+            isHidden = true;
+          } else {
+            const px = AnnouncementService.parsePixelLength(val);
+            if (px > 0) {
+              styleWidth = px;
+            }
+          }
+        } else if (prop === 'height') {
+          if (AnnouncementService.isExplicitZeroLength(val)) {
+            isHidden = true;
+          } else {
+            const px = AnnouncementService.parsePixelLength(val);
+            if (px > 0) {
+              styleHeight = px;
+            }
+          }
+        }
+      }
+    }
+
+    const attrWidthRaw = imgNode.attrs.get('width') ?? '';
+    const attrVWidthRaw = imgNode.attrs.get('vwidth') ?? '';
+    const attrDataWRaw = imgNode.attrs.get('data-w') ?? '';
+    const attrHeightRaw = imgNode.attrs.get('height') ?? '';
+    const attrVHeightRaw = imgNode.attrs.get('vheight') ?? '';
+    const attrDataHRaw = imgNode.attrs.get('data-h') ?? '';
+
+    if (AnnouncementService.isExplicitZeroLength(attrWidthRaw) ||
+      AnnouncementService.isExplicitZeroLength(attrHeightRaw)) {
+      isHidden = true;
+    }
+
+    const width = styleWidth > 0 ? styleWidth :
+      (AnnouncementService.parsePixelLength(attrWidthRaw) > 0 ? AnnouncementService.parsePixelLength(attrWidthRaw) :
+        (AnnouncementService.parsePixelLength(attrVWidthRaw) > 0 ? AnnouncementService.parsePixelLength(attrVWidthRaw) :
+          AnnouncementService.parsePixelLength(attrDataWRaw)));
+    const height = styleHeight > 0 ? styleHeight :
+      (AnnouncementService.parsePixelLength(attrHeightRaw) > 0 ? AnnouncementService.parsePixelLength(attrHeightRaw) :
+        (AnnouncementService.parsePixelLength(attrVHeightRaw) > 0 ? AnnouncementService.parsePixelLength(attrVHeightRaw) :
+          AnnouncementService.parsePixelLength(attrDataHRaw)));
+
+    const isTracker = !isHidden &&
+      ((width > 0 && width <= AnnouncementService.TRACKER_IMAGE_MAX_PX) ||
+        (height > 0 && height <= AnnouncementService.TRACKER_IMAGE_MAX_PX));
+    const isSmallIcon = !isHidden && !isTracker &&
+      ((width > 0 && height > 0 &&
+        width <= AnnouncementService.SMALL_INLINE_ICON_MAX_PX &&
+        height <= AnnouncementService.SMALL_INLINE_ICON_MAX_PX) ||
+        (width > 0 && height === 0 && width <= AnnouncementService.SMALL_INLINE_ICON_MAX_PX) ||
+        (height > 0 && width === 0 && height <= AnnouncementService.SMALL_INLINE_ICON_MAX_PX));
+
+    return {
+      width: width,
+      height: height,
+      isHidden: isHidden,
+      isTracker: isTracker,
+      isSmallIcon: isSmallIcon
+    };
+  }
+
+  private static isContentImage(imgNode: HtmlNode): boolean {
+    const m = AnnouncementService.extractImageMetrics(imgNode);
+    return !m.isHidden && !m.isTracker && !m.isSmallIcon;
+  }
+
+  private static hasDescendantContentImage(node: HtmlNode): boolean {
+    for (let i = 0; i < node.children.length; i++) {
+      const child = node.children[i];
+      if (!child.isText && !AnnouncementService.isHiddenNode(child)) {
+        if (child.tag === 'img') {
+          if (AnnouncementService.isContentImage(child)) {
+            return true;
+          }
+        } else if (AnnouncementService.hasDescendantContentImage(child)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private static scanLeadingVisual(node: HtmlNode): string {
+    if (node.isText) {
+      const cleaned = AnnouncementService.decodeEntities(node.text)
+        .replace(new RegExp('\\u00a0', 'g'), ' ')
+        .trim();
+      return cleaned.length > 0 ? 'other' : 'none';
+    }
+    if (node.tag === 'script' || node.tag === 'style' || node.tag === 'br' ||
+      AnnouncementService.isHiddenNode(node)) {
+      return 'none';
+    }
+    if (node.tag === 'img') {
+      const m = AnnouncementService.extractImageMetrics(node);
+      if (m.isHidden || m.isTracker) {
+        return 'none';
+      }
+      return m.isSmallIcon ? 'icon' : 'other';
+    }
+    for (let i = 0; i < node.children.length; i++) {
+      const res = AnnouncementService.scanLeadingVisual(node.children[i]);
+      if (res === 'icon' || res === 'other') {
+        return res;
+      }
+    }
+    return 'none';
+  }
+
+  private static startsWithSmallInlineIcon(node: HtmlNode): boolean {
+    return AnnouncementService.scanLeadingVisual(node) === 'icon';
+  }
+
+  private static hasLeadingBullet(text: string): boolean {
+    if (text.length === 0) {
+      return false;
+    }
+    const bullets = '◆◇•▪●■‣◦·';
+    return bullets.indexOf(text.charAt(0)) >= 0;
+  }
+
   private static collectVisibleNodeTextRaw(node: HtmlNode): string {
     if (node.isText) {
       return node.text;
     }
-    if (node.tag === 'script' || node.tag === 'style') {
+    if (node.tag === 'script' || node.tag === 'style' || AnnouncementService.isHiddenNode(node)) {
       return '';
     }
     if (node.tag === 'br') {
@@ -856,7 +1083,7 @@ export class AnnouncementService {
     return HttpClientService.isHttpOrHttpsUrl(resolved) ? resolved : '';
   }
 
-  private static parseContentBlocks(
+  static parseContentBlocks(
     contentHtml: string,
     pageUrl: string,
     fullHtml: string
@@ -867,6 +1094,10 @@ export class AnnouncementService {
     const root = AnnouncementService.parseHtmlTree(contentHtml);
 
     const addImage = (imgNode: HtmlNode): void => {
+      const metrics = AnnouncementService.extractImageMetrics(imgNode);
+      if (metrics.isHidden || metrics.isTracker || metrics.isSmallIcon) {
+        return;
+      }
       const src = imgNode.attrs.get('orisrc') ??
         imgNode.attrs.get('data-src') ??
         imgNode.attrs.get('src') ??
@@ -882,7 +1113,9 @@ export class AnnouncementService {
       blocks.push({
         blockType: 'image',
         blockValue: imageUrl,
-        alt: altText.length > 0 ? altText : undefined
+        alt: altText.length > 0 ? altText : undefined,
+        imageWidth: metrics.width > 0 ? metrics.width : undefined,
+        imageHeight: metrics.height > 0 ? metrics.height : undefined
       });
     };
 
@@ -951,7 +1184,7 @@ export class AnnouncementService {
       }
 
       const tag = node.tag;
-      if (tag === 'script' || tag === 'style') {
+      if (tag === 'script' || tag === 'style' || AnnouncementService.isHiddenNode(node)) {
         return;
       }
 
@@ -1029,9 +1262,15 @@ export class AnnouncementService {
         const onlySingleLinkText = anchors.length === 1 &&
           AnnouncementService.cleanNodeText(anchors[0]) === text;
         if (text.length > 0 && !onlySingleLinkText) {
+          let displayText = text;
+          if (tag === 'li') {
+            displayText = `• ${text}`;
+          } else if (AnnouncementService.startsWithSmallInlineIcon(node) && !AnnouncementService.hasLeadingBullet(text)) {
+            displayText = `◆ ${text}`;
+          }
           blocks.push({
             blockType: 'text',
-            blockValue: tag === 'li' ? `• ${text}` : text
+            blockValue: displayText
           });
         }
         const imgs = AnnouncementService.collectNodesByTag(node, ['img']);
@@ -1074,7 +1313,11 @@ export class AnnouncementService {
         const onlySingleLink = anchors.length === 1 &&
           AnnouncementService.cleanNodeText(anchors[0]) === text;
         if (text.length > 0 && !onlySingleLink) {
-          blocks.push({ blockType: 'text', blockValue: text });
+          const displayText = AnnouncementService.startsWithSmallInlineIcon(wrapper) &&
+            !AnnouncementService.hasLeadingBullet(text)
+            ? `◆ ${text}`
+            : text;
+          blocks.push({ blockType: 'text', blockValue: displayText });
         }
         const imgs = AnnouncementService.collectNodesByTag(wrapper, ['img']);
         for (let k = 0; k < imgs.length; k++) {
@@ -1088,9 +1331,11 @@ export class AnnouncementService {
       for (let i = 0; i < node.children.length; i++) {
         const child = node.children[i];
         const isBlockLike = !child.isText &&
-          (AnnouncementService.htmlBlockTags.has(child.tag) ||
+          ((child.tag === 'img'
+            ? AnnouncementService.isContentImage(child)
+            : AnnouncementService.htmlBlockTags.has(child.tag)) ||
             AnnouncementService.hasDescendantTag(child, 'table') ||
-            AnnouncementService.hasDescendantTag(child, 'img'));
+            AnnouncementService.hasDescendantContentImage(child));
         if (isBlockLike) {
           flushInlineGroup();
           visit(child);

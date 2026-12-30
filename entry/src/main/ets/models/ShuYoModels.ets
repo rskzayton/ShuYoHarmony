@@ -122,6 +122,8 @@ export interface ShuYoAnnouncementBlock {
   alt?: string;
   label?: string;
   rows?: string[][];
+  imageWidth?: number;
+  imageHeight?: number;
 }
 
 export interface ShuYoAnnouncementItem {

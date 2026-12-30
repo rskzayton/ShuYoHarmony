@@ -115,6 +115,101 @@ struct AnnouncementTableView {
 }
 
 @ComponentV2
+struct AnnouncementImageBlockView {
+  @Param imageUrl: string = '';
+  @Param altText: string = '';
+  @Param htmlWidth: number = 0;
+  @Param htmlHeight: number = 0;
+  @Param surfaceAltColor: string = '#F8FAFC';
+  @Param textMutedColor: string = '#64748B';
+  @Event onImageTap: () => void = () => {};
+
+  @Local naturalWidth: number = 0;
+  @Local naturalHeight: number = 0;
+
+  @Monitor('imageUrl')
+  onImageUrlChanged(): void {
+    this.naturalWidth = 0;
+    this.naturalHeight = 0;
+  }
+
+  @Computed
+  get effectiveWidth(): number {
+    return this.htmlWidth > 0 ? this.htmlWidth : this.naturalWidth;
+  }
+
+  @Computed
+  get effectiveHeight(): number {
+    return this.htmlHeight > 0 ? this.htmlHeight : this.naturalHeight;
+  }
+
+  @Computed
+  get isTinyIcon(): boolean {
+    const w = this.effectiveWidth;
+    const h = this.effectiveHeight;
+    return (w > 0 && h > 0 && w <= 48 && h <= 48) ||
+      (w > 0 && h === 0 && w <= 48) ||
+      (h > 0 && w === 0 && h <= 48);
+  }
+
+  @Computed
+  get isCompactImage(): boolean {
+    return !this.isTinyIcon && this.effectiveWidth > 0 && this.effectiveWidth < 320;
+  }
+
+  private resolvedWidth(): Length {
+    if (this.isTinyIcon) {
+      return Math.max(16, this.effectiveWidth > 0 ? this.effectiveWidth : this.effectiveHeight);
+    }
+    if (this.isCompactImage) {
+      return this.effectiveWidth;
+    }
+    return '100%';
+  }
+
+  private resolvedConstraintSize(): ConstraintSizeOptions {
+    if (this.isTinyIcon) {
+      const tw = Math.max(16, this.effectiveWidth > 0 ? this.effectiveWidth : this.effectiveHeight);
+      const th = Math.max(16, this.effectiveHeight > 0 ? this.effectiveHeight : this.effectiveWidth);
+      return { maxWidth: tw, minHeight: th, maxHeight: th };
+    }
+    if (this.isCompactImage) {
+      return { maxWidth: '100%', minHeight: 0, maxHeight: 420 };
+    }
+    return { maxWidth: '100%', minHeight: this.naturalWidth > 0 ? 0 : 80, maxHeight: 420 };
+  }
+
+  build() {
+    Column({ space: 6 }) {
+      Image(this.imageUrl)
+        .width(this.resolvedWidth())
+        .constraintSize(this.resolvedConstraintSize())
+        .objectFit(ImageFit.Contain)
+        .borderRadius(this.isTinyIcon ? 4 : 10)
+        .backgroundColor(this.isTinyIcon ? Color.Transparent : this.surfaceAltColor)
+        .onComplete((event) => {
+          if (event !== undefined && event.width > 0 && event.height > 0) {
+            this.naturalWidth = event.width;
+            this.naturalHeight = event.height;
+          }
+        })
+        .onClick(() => {
+          if (!this.isTinyIcon) {
+            this.onImageTap();
+          }
+        })
+      if (this.altText.length > 0 && !this.isTinyIcon) {
+        Text(this.altText)
+          .fontSize(11)
+          .fontColor(this.textMutedColor)
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+}
+
+@ComponentV2
 export struct AnnouncementsPage {
   @Local navStack: NavPathStack = new NavPathStack();
   @Local items: ShuYoAnnouncementItem[] = [];
@@ -327,29 +422,6 @@ export struct AnnouncementsPage {
   }
 
   @Builder
-  private imageBlockView(blk: ShuYoAnnouncementBlock) {
-    Column({ space: 6 }) {
-      Image(blk.blockValue)
-        .width('100%')
-        .constraintSize({ minHeight: 100, maxHeight: 420 })
-        .objectFit(ImageFit.Contain)
-        .borderRadius(10)
-        .backgroundColor(this.store.colors.surfaceAlt)
-        .onClick(() => {
-          this.previewImageUrl = blk.blockValue;
-          this.showImagePreview = true;
-        })
-      if (blk.alt !== undefined && blk.alt.length > 0) {
-        Text(blk.alt)
-          .fontSize(11)
-          .fontColor(this.store.colors.textMuted)
-      }
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
-  }
-
-  @Builder
   private imagePreviewSheetBuilder() {
     Column({ space: 12 }) {
       Row() {
@@ -404,43 +476,77 @@ export struct AnnouncementsPage {
 
   @Builder
   private detailSheetBuilder() {
-    // 外层 Column 承接半模态剩余可视高度，避免 showClose 栏挤压导致 Scroll 无法滑到底
+    // 关闭系统悬浮 showClose，改在文档流顶部绘制标题栏与关闭按钮，防止遮挡长标题及操作按钮
     Column() {
+      Row({ space: 12 }) {
+        Text('公告详情')
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.store.colors.textSecondary)
+          .layoutWeight(1)
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(16)
+            .minFontScale(1)
+            .constraintSize({ minWidth: 16, minHeight: 16 })
+            .fontColor([this.store.colors.textPrimary])
+        }
+        .width(36)
+        .height(36)
+        .flexShrink(0)
+        .backgroundColor(this.store.colors.surfaceAlt)
+        .accessibilityText('关闭公告详情')
+        .onClick(() => {
+          this.showDetailSheet = false;
+        })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+      .padding({ left: 20, right: 16, top: 8, bottom: 8 })
+
+      Divider()
+        .color(this.store.colors.border)
+        .strokeWidth(0.5)
+
       Scroll() {
         Column({ space: 12 }) {
           if (this.selectedDetail !== undefined) {
             Text(this.selectedDetail.title)
+              .width('100%')
               .fontSize(18)
+              .lineHeight(26)
               .fontWeight(FontWeight.Bold)
               .fontColor(this.store.colors.textPrimary)
 
-            Row({ space: 6 }) {
-              Text(`${this.selectedDetail.sourceName} · ${this.selectedDetail.dateText}`)
-                .fontSize(12)
-                .fontColor(this.store.colors.textTertiary)
-                .layoutWeight(1)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(`${this.selectedDetail.sourceName} · ${this.selectedDetail.dateText}`)
+              .width('100%')
+              .fontSize(12)
+              .lineHeight(18)
+              .fontColor(this.store.colors.textTertiary)
+
+            Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
               if (this.selectedDetail.url.length > 0) {
                 Button('打开')
-                  .height(26)
-                  .fontSize(11)
+                  .height(30)
+                  .fontSize(12)
                   .fontColor(this.store.colors.onAccent)
                   .backgroundColor(this.store.colors.accent)
-                  .borderRadius(13)
-                  .padding({ left: 10, right: 10 })
+                  .borderRadius(15)
+                  .padding({ left: 12, right: 12 })
+                  .margin({ right: 8, bottom: 8 })
                   .onClick(() => {
                     if (this.selectedDetail !== undefined) {
                       NativeSystemService.openExternalUrl(this.selectedDetail.url, this.getUIContext());
                     }
                   })
                 Button('分享')
-                  .height(26)
-                  .fontSize(11)
+                  .height(30)
+                  .fontSize(12)
                   .fontColor(this.store.colors.accent)
                   .backgroundColor(this.store.colors.accentSoft)
-                  .borderRadius(13)
-                  .padding({ left: 10, right: 10 })
+                  .borderRadius(15)
+                  .padding({ left: 12, right: 12 })
+                  .margin({ right: 8, bottom: 8 })
                   .onClick(() => {
                     if (this.selectedDetail !== undefined) {
                       NativeSystemService.shareLink(
@@ -452,13 +558,14 @@ export struct AnnouncementsPage {
                     }
                   })
                 Button('复制链接')
-                  .height(26)
-                  .fontSize(11)
+                  .height(30)
+                  .fontSize(12)
                   .fontColor(this.store.colors.textSecondary)
                   .backgroundColor(this.store.colors.surfaceAlt)
                   .border({ width: 1, color: this.store.colors.border })
-                  .borderRadius(13)
-                  .padding({ left: 8, right: 8 })
+                  .borderRadius(15)
+                  .padding({ left: 12, right: 12 })
+                  .margin({ right: 8, bottom: 8 })
                   .onClick(() => {
                     if (this.selectedDetail !== undefined) {
                       this.copyUrlToClipboard(this.selectedDetail.url);
@@ -466,13 +573,14 @@ export struct AnnouncementsPage {
                   })
               }
               Button('复制正文')
-                .height(26)
-                .fontSize(11)
+                .height(30)
+                .fontSize(12)
                 .fontColor(this.store.colors.textSecondary)
                 .backgroundColor(this.store.colors.surfaceAlt)
                 .border({ width: 1, color: this.store.colors.border })
-                .borderRadius(13)
-                .padding({ left: 8, right: 8 })
+                .borderRadius(15)
+                .padding({ left: 12, right: 12 })
+                .margin({ right: 8, bottom: 8 })
                 .onClick(() => {
                   this.copyDetailFullText();
                 })
@@ -534,7 +642,18 @@ export struct AnnouncementsPage {
                   captionMutedColor: this.store.colors.textMuted
                 })
               } else if (blk.blockType === 'image' && blk.blockValue.length > 0) {
-                this.imageBlockView(blk)
+                AnnouncementImageBlockView({
+                  imageUrl: blk.blockValue,
+                  altText: blk.alt ?? '',
+                  htmlWidth: blk.imageWidth ?? 0,
+                  htmlHeight: blk.imageHeight ?? 0,
+                  surfaceAltColor: this.store.colors.surfaceAlt,
+                  textMutedColor: this.store.colors.textMuted,
+                  onImageTap: () => {
+                    this.previewImageUrl = blk.blockValue;
+                    this.showImagePreview = true;
+                  }
+                })
               } else if (blk.blockType === 'link') {
                 Row({ space: 8 }) {
                   SymbolGlyph($r('sys.symbol.paperclip'))
@@ -579,7 +698,7 @@ export struct AnnouncementsPage {
           }
         }
         .width('100%')
-        .padding({ left: 20, right: 20, top: 8, bottom: 36 })
+        .padding({ left: 20, right: 20, top: 12, bottom: 36 })
         .alignItems(HorizontalAlign.Start)
       }
       .layoutWeight(1)
@@ -753,7 +872,7 @@ export struct AnnouncementsPage {
         height: SheetSize.LARGE,
         preferType: this.win.preferredSheetType,
         dragBar: true,
-        showClose: true,
+        showClose: false,
         backgroundColor: Color.Transparent,
         systemMaterial: ShuYoGlass.sheetMaterial()
       })

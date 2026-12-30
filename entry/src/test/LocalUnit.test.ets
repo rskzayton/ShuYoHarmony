@@ -88,6 +88,79 @@ export default function localUnitTest() {
       expect(AnnouncementService.decodeEntities('&#x1F600;')).assertEqual('😀');
     });
 
+    it('announcementParseContentBlocksFiltersInlineIconsAndPreservesBullets', 0, () => {
+      const pageUrl = 'https://lib.shu.edu.cn/info/1022/7204.htm';
+
+      // 1. Real HTML pattern from lib.shu.edu.cn/info/1022/7204.htm
+      const libHtml =
+        '<p><span style="font-size:24px"><img src="/__local/3/53/A6/A3A3691E29CE3D855F336A23735_BF4C5125_140.png" width="26" vwidth="26" vheight="" class="img_vsb_content">&nbsp;1月1日（元旦）全天闭馆，1月2日（周六）起正常开放。</span></p>' +
+        '<p><span style="font-size:24px"><img src="/__local/3/53/A6/A3A3691E29CE3D855F336A23735_BF4C5125_140.png" width="26" vwidth="26" vheight="" class="img_vsb_content">&nbsp;宝山校区24小时学习空间元旦放假期间正常开放。</span></p>';
+      const libBlocks = AnnouncementService.parseContentBlocks(libHtml, pageUrl, libHtml);
+      let libImageCount = 0;
+      const libTexts: string[] = [];
+      for (let i = 0; i < libBlocks.length; i++) {
+        if (libBlocks[i].blockType === 'image') {
+          libImageCount++;
+        } else if (libBlocks[i].blockType === 'text') {
+          libTexts.push(libBlocks[i].blockValue);
+        }
+      }
+      expect(libImageCount).assertEqual(0);
+      expect(libTexts.length).assertEqual(2);
+      expect(libTexts[0].startsWith('◆ ')).assertEqual(true);
+      expect(libTexts[1].startsWith('◆ ')).assertEqual(true);
+      expect(libTexts[0].includes('1月1日')).assertEqual(true);
+      expect(libTexts[1].includes('宝山校区24小时学习空间')).assertEqual(true);
+
+      // 2. Hidden images and tracking pixels
+      const hiddenHtml =
+        '<p><img src="/hidden1.png" style="display:none">隐藏图片后正文</p>' +
+        '<p><img src="/hidden2.png" style="visibility: hidden">可见性隐藏后正文</p>' +
+        '<p><img src="/hidden3.png" width="0">零宽图片后正文</p>' +
+        '<p><img src="/tracker.gif" width="1" height="1">追踪像素后正文</p>';
+      const hiddenBlocks = AnnouncementService.parseContentBlocks(hiddenHtml, pageUrl, hiddenHtml);
+      let hiddenImageCount = 0;
+      for (let i = 0; i < hiddenBlocks.length; i++) {
+        if (hiddenBlocks[i].blockType === 'image') {
+          hiddenImageCount++;
+        } else if (hiddenBlocks[i].blockType === 'text') {
+          expect(hiddenBlocks[i].blockValue.startsWith('◆ ')).assertEqual(false);
+        }
+      }
+      expect(hiddenImageCount).assertEqual(0);
+
+      // 3. Inline small icon after text (not a leading bullet)
+      const trailingIconHtml = '<p>更新说明 <img src="/icon/new.gif" style="width: 24px; height: 14px;"></p>';
+      const trailingBlocks = AnnouncementService.parseContentBlocks(trailingIconHtml, pageUrl, trailingIconHtml);
+      expect(trailingBlocks.length).assertEqual(1);
+      expect(trailingBlocks[0].blockType).assertEqual('text');
+      expect(trailingBlocks[0].blockValue).assertEqual('更新说明');
+
+      // 4. Real content images keep dimensions and deduplicate identical URLs
+      const contentImgHtml =
+        '<p><img src="/__local/a/poster.jpg" width="800" height="600" alt="海报"></p>' +
+        '<p><img src="/__local/a/poster.jpg" width="800" height="600" alt="重复海报"></p>' +
+        '<p><img src="/__local/b/qr.png" style="width: 120px; height: 120px"></p>' +
+        '<p><img src="/__local/c/nodim.jpg"></p>';
+      const contentBlocks = AnnouncementService.parseContentBlocks(contentImgHtml, pageUrl, contentImgHtml);
+      const imageBlocks = contentBlocks.filter((b) => b.blockType === 'image');
+      expect(imageBlocks.length).assertEqual(3);
+      expect(imageBlocks[0].imageWidth).assertEqual(800);
+      expect(imageBlocks[0].imageHeight).assertEqual(600);
+      expect(imageBlocks[0].alt).assertEqual('海报');
+      expect(imageBlocks[1].imageWidth).assertEqual(120);
+      expect(imageBlocks[1].imageHeight).assertEqual(120);
+      expect(imageBlocks[2].imageWidth).assertEqual(undefined);
+      expect(imageBlocks[2].imageHeight).assertEqual(undefined);
+
+      // 5. Small icon grouped inside inline div/span run
+      const inlineDivHtml = '<div><span><img src="/icon/dot.png" width="20"></span><span>条目文本</span></div>';
+      const inlineDivBlocks = AnnouncementService.parseContentBlocks(inlineDivHtml, pageUrl, inlineDivHtml);
+      expect(inlineDivBlocks.length).assertEqual(1);
+      expect(inlineDivBlocks[0].blockType).assertEqual('text');
+      expect(inlineDivBlocks[0].blockValue).assertEqual('◆ 条目文本');
+    });
+
     it('httpClientToWebVpnUrlPreservesPortAndExemptsSso', 0, () => {
       expect(HttpClientService.toWebVpnUrl('https://jwxt.shu.edu.cn/jwglxt/index'))
         .assertEqual('https://https-jwxt-shu-edu-cn-443.webvpn.shu.edu.cn/jwglxt/index');
