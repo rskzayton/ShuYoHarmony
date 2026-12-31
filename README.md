@@ -1,17 +1,40 @@
-# ShuYoHarmony（SHU友 · 鸿蒙个人移植版）
+<div align="center">
 
-![Language](https://img.shields.io/badge/Language-ArkTS-0080FF) ![Platform](https://img.shields.io/badge/Platform-HarmonyOS-0A59F7) ![License](https://img.shields.io/badge/License-GPL--3.0-green)
+<img src="assets/promo/01_hero_banner_social_preview.png" alt="SHU友 — 上海大学校园生活助手（原生 HarmonyOS）" width="100%" />
 
-基于开源项目 [shuosc/ShuYo](https://github.com/shuosc/ShuYo) 移植的上海大学校园一站式服务原生 HarmonyOS 应用，采用 ArkTS 与 ArkUI 状态管理 V2 开发。
+# SHU友（ShuYoHarmony）
 
-> **声明**：本应用为**个人移植版**，非上海大学官方出品，也**并非原开源项目的完全复刻**。
+**上海大学校园生活助手 · 原生 HarmonyOS（ArkTS / ArkUI V2）**
+
+[![Version](https://img.shields.io/badge/Release-v0.9.2-1A5FD0?style=flat-square&logo=github)](https://github.com/rskzayton/ShuYoHarmony/releases)
+[![HarmonyOS](https://img.shields.io/badge/HarmonyOS-26.0.0-0A59F7?style=flat-square)](https://github.com/rskzayton/ShuYoHarmony)
+[![ArkUI V2](https://img.shields.io/badge/ArkTS-ArkUI%20V2-14B8A6?style=flat-square)](https://github.com/rskzayton/ShuYoHarmony)
+[![Website](https://img.shields.io/badge/官网-GitHub%20Pages-FF6900?style=flat-square)](https://rskzayton.github.io/ShuYoHarmony/)
+[![License](https://img.shields.io/badge/License-GPL--3.0-15803D?style=flat-square)](LICENSE)
+
+[下载最新版本](https://github.com/rskzayton/ShuYoHarmony/releases) · [项目官网](https://rskzayton.github.io/ShuYoHarmony/) · [界面一览](#-界面与特色一览) · [核心功能](#-核心功能) · [更新要点](#-v092-更新要点) · [构建说明](#-项目信息与构建)
+
+</div>
+
+> **声明**：本应用为基于开源项目 [shuosc/ShuYo](https://github.com/shuosc/ShuYo) 移植的**个人移植版**，非上海大学官方出品，也**并非原开源项目的完全复刻**。
 
 > [!IMPORTANT]
 > **包名变更声明**：由于近期准备上架 AppTest 邀测，应用包名已由 `com.rsk2ayton.shuyo.harmony` 更改为 `com.rinzemorino.shuyo`。旧版本用户升级时需卸载原包后重新安装，请注意提前备份数据。
 
+## 界面与特色一览
+
+| 物理级 Solari 翻页 × 列车进站播报 | 日间 / 暗夜双主题 × 真实校园矢量地图 |
+| :---: | :---: |
+| <img src="assets/promo/02_feature_solari_train.png" alt="Solari 机械翻页与列车进站播报" width="100%" /> | <img src="assets/promo/03_day_night_dual_themes.png" alt="日间与暗夜双主题及真实宝山校园地图" width="100%" /> |
+| **地铁线路 `SHU` 字标 × 独立黑盒与组件** | **Phone / Foldable / Tablet 多形态适配** |
+| <img src="assets/promo/04_campus_lines_bento.png" alt="地铁线路 SHU 字标与核心模块 Bento" width="100%" /> | <img src="assets/promo/05_harmonyos_multi_device.png" alt="HarmonyOS 手机折叠屏平板平面适配" width="100%" /> |
+
+<details>
+<summary>安装前提示：如何切换为鸿蒙模式</summary>
 <p align="center">
   <img src="assets/harmonyos-mode.jpg" alt="切换为鸿蒙模式" width="320" />
 </p>
+</details>
 
 ## 核心功能
 
@@ -56,7 +79,7 @@
 ## 项目信息与构建
 
 | 项目属性 | 说明 |
-|---|---|
+| :--- | :--- |
 | 应用名称 | `SHU友`（鸿蒙个人移植版） |
 | Bundle Name | `com.rinzemorino.shuyo`（原 `com.rsk2ayton.shuyo.harmony`） |
 | 当前版本 | `v0.9.2`（`versionCode: 1000026`） |
@@ -64,10 +87,17 @@
 | 支持设备 | `phone`（含折叠屏 / 阔折叠）、`tablet` |
 | 开源协议 | `GNU GPL v3.0`（见根目录 [LICENSE](LICENSE)） |
 
-- 一键 CI 校验：`powershell -ExecutionPolicy Bypass -File .\scripts\ci-verify.ps1`
-- 签名发行打包：`powershell -ExecutionPolicy Bypass -File .\scripts\release-package.ps1 -BuildMode release`
-- Debug 构建：`devecocli build`
-- 代码检查：`devecocli check lint`
+```powershell
+# 一键 CI 校验
+powershell -ExecutionPolicy Bypass -File .\scripts\ci-verify.ps1
+
+# 签名发行打包
+powershell -ExecutionPolicy Bypass -File .\scripts\release-package.ps1 -BuildMode release
+
+# Debug 构建与代码检查
+devecocli build
+devecocli check lint
+```
 
 ## 开源许可与致谢
 

@@ -34,7 +34,7 @@ jobs:
         run: |
           mkdir -p ../dist/pages
           cp --parents index.html {privacy,privacy-rights,terms,feedback}/index.html \
-            assets/{icon.png,style.css,campus.svg,site.js} ../dist/pages/
+            assets/{icon.png,style.css,campus.svg,site.js} assets/promo/*.webp ../dist/pages/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist/pages
